@@ -1,12 +1,15 @@
+mod depth;
 mod graph_context;
 mod graph_cycles;
 mod graph_formats;
 mod graph_traits;
 
+pub use depth::*;
 pub use graph_context::*;
 pub use graph_cycles::*;
 pub use graph_formats::*;
 pub use graph_traits::*;
+pub use petgraph::Direction;
 
 use serde::de::{self, Visitor};
 use serde::de::{Deserialize, Deserializer};

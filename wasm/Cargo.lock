@@ -787,7 +787,7 @@ checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
 name = "moon_common"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "dirs 6.0.0",
  "miette",
@@ -802,7 +802,7 @@ dependencies = [
 
 [[package]]
 name = "moon_config"
-version = "2.2.2"
+version = "2.2.3"
 dependencies = [
  "indexmap",
  "miette",
@@ -814,17 +814,18 @@ dependencies = [
  "schematic",
  "serde",
  "serde_json",
+ "starbase_utils",
  "version_spec",
  "warpgate_api",
 ]
 
 [[package]]
 name = "moon_feature_flags"
-version = "2.0.2"
+version = "2.0.3"
 
 [[package]]
 name = "moon_file_group"
-version = "2.0.5"
+version = "2.0.6"
 dependencies = [
  "common-path",
  "miette",
@@ -838,7 +839,7 @@ dependencies = [
 
 [[package]]
 name = "moon_pdk"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "clap",
  "extism-pdk",
@@ -853,7 +854,7 @@ dependencies = [
 
 [[package]]
 name = "moon_pdk_api"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "bitflags",
  "derive_setters",
@@ -871,7 +872,7 @@ dependencies = [
 
 [[package]]
 name = "moon_project"
-version = "2.0.8"
+version = "2.0.9"
 dependencies = [
  "miette",
  "moon_common",
@@ -884,7 +885,7 @@ dependencies = [
 
 [[package]]
 name = "moon_target"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "compact_str 0.10.0",
  "miette",
@@ -898,7 +899,7 @@ dependencies = [
 
 [[package]]
 name = "moon_task"
-version = "2.1.2"
+version = "2.1.3"
 dependencies = [
  "miette",
  "moon_common",
@@ -1483,9 +1484,9 @@ dependencies = [
 
 [[package]]
 name = "starbase_utils"
-version = "0.14.7"
+version = "0.14.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f90f1393ab1277e490c09cc12e085e9d3b1dc855a37694d29fe78180c7e4fed"
+checksum = "8ff97b2b5f7fb8aa1878151a8f9f5927dc79e1b193ea3f36073699acd8700ce3"
 dependencies = [
  "dirs 7.0.0",
  "ec4rs",
@@ -1881,9 +1882,9 @@ dependencies = [
 
 [[package]]
 name = "warpgate_api"
-version = "0.20.0"
+version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32f0809fdab9202c17d928f96cca004313e1e4bb8fb94b70beee75ea215b5011"
+checksum = "29478d6ebfe1024e677b4a6e86df4a3dc9c2a490b4c126afac453cef3ad43439"
 dependencies = [
  "anyhow",
  "derive_setters",

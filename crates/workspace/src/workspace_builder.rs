@@ -19,14 +19,13 @@ use moon_config::{
 };
 use moon_config_loader::ConfigLoader;
 use moon_extension_plugin::ExtensionRegistry;
+use moon_graph_utils::{find_cycle_in_scope, would_cycle_in_scope};
 use moon_hash::Digest;
 use moon_pdk_api::{ExtendProjectGraphInput, ExtendProjectGraphOutput};
 use moon_project::{Project, ProjectAlias, ProjectError};
 use moon_project_builder::{ProjectBuilder, ProjectBuilderContext};
 use moon_project_constraints::{enforce_layer_relationships, enforce_tag_relationships};
-use moon_project_graph::{
-    ProjectGraph, ProjectGraphError, ProjectNode, find_cycle_in_scope, would_cycle_in_scope,
-};
+use moon_project_graph::{ProjectGraph, ProjectGraphError, ProjectNode};
 use moon_task::{Target, Task};
 use moon_task_builder::TaskDepsBuilder;
 use moon_task_graph::{GraphExpanderContext, NodeState, TaskGraph, TaskGraphError, TaskNode};

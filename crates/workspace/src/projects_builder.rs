@@ -12,14 +12,14 @@ use moon_config::{
     DependencyScope, ProjectConfig, ProjectDependencyConfig, WorkspaceProjectGlobFormat,
     WorkspaceProjects, finalize_config,
 };
-use moon_graph_utils::{GraphExpanderContext, NodeState};
+use moon_graph_utils::{
+    GraphExpanderContext, NodeState, find_cycle_in_scope, would_cycle_in_scope,
+};
 use moon_pdk_api::{ExtendProjectGraphInput, ExtendProjectGraphOutput, ExtendProjectOutput};
 use moon_project::{Project, ProjectAlias};
 use moon_project_builder::{ProjectBuilder, ProjectBuilderContext};
 use moon_project_constraints::{enforce_layer_relationships, enforce_tag_relationships};
-use moon_project_graph::{
-    ProjectGraph, ProjectGraphError, ProjectNode, find_cycle_in_scope, would_cycle_in_scope,
-};
+use moon_project_graph::{ProjectGraph, ProjectGraphError, ProjectNode};
 use moon_task::{Target, Task, TaskOptions};
 use moon_task_builder::TaskDepsBuilder;
 use petgraph::prelude::*;

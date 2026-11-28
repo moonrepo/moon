@@ -16,6 +16,11 @@
   `project!~*utils` kept `@acme/utils`. For identifiers (project IDs and aliases, tags, task IDs,
   and toolchain IDs), a `*` now also matches `/`. `projectSource` is a path, so a `*` still doesn't
   match `/` there.
+- Fixed an issue where a dependencies workspace member with characters that are glob syntax to moon,
+  but not to its ecosystem, like the parentheses of `apps/my app (1)` in the `workspaces` of a
+  `package.json`, failed every command with "Failed to create glob from pattern". A member without
+  glob syntax (`*`, `?`, `[`, or `{`) is now matched as a literal path. A member that still isn't a
+  valid glob fails with an error that names the toolchain and the member.
 
 ## 2.6.6
 

@@ -67,7 +67,7 @@ nothing is fixed yet. What to tell the suite is collected in
 | Item                                                                                                                            | Cases                                                                                    | Status                                                                 |
 | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | [`*` in a query doesn't match the `/` of a scoped ID](#-in-a-query-doesnt-match-the--of-a-scoped-id)                            | `129zd9`, `9sdepe`, `819een`                                                             | Fixed                                                                  |
-| [Workspace members with parentheses fail every command](#workspace-members-with-parentheses-fail-every-command)                 | `02etfh`                                                                                 | Planned for master                                                     |
+| [Workspace members with parentheses fail every command](#workspace-members-with-parentheses-fail-every-command)                 | `02etfh`                                                                                 | Fixed                                                                  |
 | [A package that lists itself fails the project graph](#a-package-that-lists-itself-fails-the-project-graph)                     | None in the list (the suite's `iqehcx`)                                                  | Fixed                                                                  |
 | [Package cycles fail the project graph](#package-cycles-fail-the-project-graph)                                                 | `2tqi78`, `g0td5n`, `hjccqa`, `u9fs3j`                                                   | Clearer error fixed on master, allowing cycles not yet decided for 3.0 |
 | [Servers behind `wait` dependencies](#servers-behind-wait-dependencies)                                                         | `ex25la`, `fkw67u`, `k37bt6`, `1mpfs0`, `vgz3dt`, `o3vvy5`, `rt8xgr`, `bdocfp`, `m2vx9r` | Planned for 3.0                                                        |
@@ -473,22 +473,17 @@ command fails with "Failed to create glob from pattern apps/my app (1)". wax tre
 Yarn, Bun, and Cargo members use treat `$ : < > ( )` and a `,` outside braces as literal characters
 (apart from extglobs like `@(a|b)`, which are rare in workspace configs).
 
-### Plan
+### Fix
 
-Decided on 2026-11-28: fix on `master`.
-
-1. A member with no glob syntax (no `*`, `?`, `[`, or `{`), like `apps/my app (1)`, is a literal
-   path: escape it whole with the existing `starbase_utils::glob::escape` before compiling it. A
-   member with glob syntax is compiled as is. This covers `02etfh`, and workspaces that list their
-   members one by one, without a new helper or a starbase release.
-2. Do it in both places that compile or walk members: `in_dependencies_workspace`, and
-   `hash_manifest_contents` (`crates/actions/src/actions/install_dependencies.rs:341`).
-3. A member that still fails to compile, like `apps/(legacy)/*`, stays an error, but one that names
-   the toolchain and the member, so it's clear which `workspaces` entry to fix.
-4. Document on `LocateDependenciesRootOutput.members` that members are the manifest's own globs.
-
-Tests: a toolchain plugin test with a literal member that holds parentheses, and one with a glob
-member, and a `moon_cli` run test with the JavaScript toolchain.
+Fixed on `master` (decided on 2026-11-28). `normalize_member_globs` runs on the members that
+`locate_dependencies_root` returns, so both places that compile or walk them
+(`in_dependencies_workspace`, and `hash_manifest_contents` in the install action) get the same
+globs. A member with no glob syntax (no `*`, `?`, `[`, or `{`), like `apps/my app (1)`, is a literal
+path, escaped whole with the existing `starbase_utils::glob::escape`. A member with glob syntax is
+kept as is, and one that still doesn't compile, like `apps/(legacy)/*`, stays an error, which names
+the toolchain and the member. `LocateDependenciesRootOutput.members` documents it. Tests:
+`moon_toolchain_plugin`, `member_globs::*` and
+`in_dependencies_workspace::matches_a_literal_member_with_glob_syntax`.
 
 ## A package that lists itself fails the project graph
 
@@ -696,8 +691,9 @@ For a later comment on moonrepo/moon#2818, from the Task graph audit:
   moon's output for the tag cases is no longer needed.
 - **`0jnt83`:** `moon run` stops at the first failure, so the task waiting for the mutex is skipped.
   It passes when the run continues past failures (`moon exec --on-failure continue`).
-- **Planned in moon:** the scoped ID queries (`129zd9`, `9sdepe`, `819een`), `02etfh` with the
-  JavaScript toolchain, and `iqehcx` on `master`, and the servers on 3.0. A clearer error for
-  package cycles on `master`.
+- **Fixed on `master`, for the next 2.6 release:** the scoped ID queries (`129zd9`, `9sdepe`,
+  `819een`), `02etfh` with the JavaScript toolchain, and `iqehcx`, plus a clearer error for package
+  cycles.
+- **Planned for 3.0:** the servers.
 - **Deferred to 3.0:** the cases that skip dependencies (`o4zr1e`, `5j29d1`, `5hxanr`, `edgwlb`,
   `uv1h3v`).

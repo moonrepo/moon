@@ -110,15 +110,15 @@ windows-sys = { version = "0.61.2", default-features = false }
 # proto/plugin related
 extism = "=1.41.0"
 extism-pdk = "1.4.1"
-proto_core = "0.64.3"
-proto_pdk_api = "0.36.2"
-proto_pdk_test_utils = "0.52.2"
+proto_core = "0.64.4"
+proto_pdk_api = "0.36.3"
+proto_pdk_test_utils = "0.52.3"
 proto_shim = "0.10.0"
-system_env = "0.11.0"
-version_spec = "0.12.0"
-warpgate = "0.38.1"
-warpgate_api = "0.21.2"
-warpgate_pdk = "0.20.1"
+system_env = "0.12.0"
+version_spec = "0.13.0"
+warpgate = "0.38.2"
+warpgate_api = "0.21.3"
+warpgate_pdk = "0.20.2"
 
 # proto_core = { path = "../proto/crates/core" }
 # proto_pdk_api = { path = "../proto/crates/pdk-api" }

@@ -14,7 +14,7 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.1d2a7682.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.89667d1e.js" defer="defer"></script>
 <script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
 </head>
 <body>
@@ -43,6 +43,10 @@ using <a class="" href="/docs/concepts/file-pattern#globs">glob syntax</a>.</p>
 <blockquote>
 <p>Like comparisons can only be used on non-enum fields.</p>
 </blockquote>
+<p>For identifiers, like project IDs and aliases, tags, task IDs, and toolchain IDs, a <code>*</code> also matches
+<code>/</code>, as identifiers are often scoped package names. For example, <code>project~*core*</code> matches
+<code>@acme/core</code>. For <code>projectSource</code>, which is a path, a <code>*</code> doesn&#x27;t match <code>/</code>, so
+<code>projectSource~packages/*</code> doesn&#x27;t match <code>packages/a/b</code>.</p>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="conditions">Conditions<a href="#conditions" class="hash-link" aria-label="Direct link to Conditions" title="Direct link to Conditions" translate="no">​</a></h3>
 <p>The <code>&amp;&amp;</code> and <code>||</code> logical operators can be used to combine multiple comparisons into a condition.
 The <code>&amp;&amp;</code> operator is used to combine comparisons into a logical AND, and the <code>||</code> operator is used

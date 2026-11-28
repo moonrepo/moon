@@ -1119,9 +1119,19 @@ tasks:
             }
 
             #[tokio::test(flavor = "multi_thread")]
-            #[should_panic(expected = "project_graph::would_cycle")]
-            async fn errors_for_self_dependencies() {
-                build_graph_from_fixture_for_builder("self-loop", true).await;
+            async fn skips_self_dependencies() {
+                let (_sandbox, graph) =
+                    build_graph_from_fixture_for_builder("self-loop", true).await;
+
+                assert_eq!(
+                    map_ids(
+                        graph
+                            .projects
+                            .dependencies_of(&graph.get_project("a").unwrap())
+                    ),
+                    string_vec![]
+                );
+                assert_eq!(graph.projects.get_graph().edge_count(), 0);
             }
 
             #[tokio::test(flavor = "multi_thread")]

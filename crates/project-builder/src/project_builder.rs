@@ -354,6 +354,19 @@ impl<'app> ProjectBuilder<'app> {
                     ProjectDependsOn::Object(config) => config.to_owned(),
                 };
 
+                // A project can't depend on itself, like a package that lists
+                // itself in its manifest, so skip it, instead of failing the
+                // project graph with a cycle
+                if self.is_own_id(&dep_config.id) {
+                    debug!(
+                        project_id = self.id.as_str(),
+                        dependency_id = dep_config.id.as_str(),
+                        "Skipping a dependency on the project itself",
+                    );
+
+                    continue;
+                }
+
                 deps.insert(dep_config.id.clone(), dep_config);
             }
         }
@@ -368,6 +381,15 @@ impl<'app> ProjectBuilder<'app> {
         }
 
         Ok(deps.into_values().collect::<Vec<_>>())
+    }
+
+    /// Whether the ID, or alias, is this project's own.
+    fn is_own_id(&self, id: &Id) -> bool {
+        id == self.id
+            || self
+                .aliases
+                .iter()
+                .any(|alias| alias.alias.as_str() == id.as_str())
     }
 
     #[instrument(skip_all)]

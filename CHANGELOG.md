@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+#### 🐞 Fixes
+
+- Fixed an issue where a project that depends on itself, like a package that lists itself in its
+  `package.json` dependencies, failed every command with "adding a relationship from a to a would
+  introduce a cycle". A dependency on the project itself, by its ID or an alias, is now skipped.
+
 ## 2.6.6
 
 #### 🐞 Fixes

@@ -68,7 +68,7 @@ nothing is fixed yet. What to tell the suite is collected in
 | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | [`*` in a query doesn't match the `/` of a scoped ID](#-in-a-query-doesnt-match-the--of-a-scoped-id)                            | `129zd9`, `9sdepe`, `819een`                                                             | Planned for master                                                        |
 | [Workspace members with parentheses fail every command](#workspace-members-with-parentheses-fail-every-command)                 | `02etfh`                                                                                 | Planned for master                                                        |
-| [A package that lists itself fails the project graph](#a-package-that-lists-itself-fails-the-project-graph)                     | None in the list (the suite's `iqehcx`)                                                  | Planned for master                                                        |
+| [A package that lists itself fails the project graph](#a-package-that-lists-itself-fails-the-project-graph)                     | None in the list (the suite's `iqehcx`)                                                  | Fixed                                                                     |
 | [Package cycles fail the project graph](#package-cycles-fail-the-project-graph)                                                 | `2tqi78`, `g0td5n`, `hjccqa`, `u9fs3j`                                                   | Clearer error planned for master, allowing cycles not yet decided for 3.0 |
 | [Servers behind `wait` dependencies](#servers-behind-wait-dependencies)                                                         | `ex25la`, `fkw67u`, `k37bt6`, `1mpfs0`, `vgz3dt`, `o3vvy5`, `rt8xgr`, `bdocfp`, `m2vx9r` | Planned for 3.0                                                           |
 | [Skipped dependencies hash as a constant](#skipped-dependencies-hash-as-a-constant)                                             | `o4zr1e`, `5j29d1`, `5hxanr`                                                             | Deferred to 3.0, with everything about `--upstream`                       |
@@ -506,15 +506,13 @@ lists itself in its `dependencies` depends on itself, and every command fails wi
 relationship from a to a would introduce a cycle". The adapter already leaves self entries out of
 `dependsOn`.
 
-### Plan
+### Fix
 
-Decided on 2026-11-28: fix on `master`, entirely in moon, so the plugin doesn't change.
-
-1. Skip a dependency on the project itself, wherever it comes from (`dependsOn` in `moon.yml`, or a
-   plugin), in `WorkspaceProjectsBuilder` and the sync `WorkspaceBuilder`, before the cycle check.
-2. Log it at the debug level only.
-
-Tests: a workspace builder test with a self dependency from `dependsOn` and from a plugin.
+Fixed on `master` (decided on 2026-11-28), entirely in moon, so the plugin doesn't change.
+`ProjectBuilder::build_dependencies` skips a dependency on the project's own ID or one of its
+aliases, wherever it comes from (`dependsOn` in `moon.yml`, or a plugin), and logs it at the debug
+level. Both workspace builders build projects with it, so neither sees the edge. Tests:
+`moon_project_builder`, `graph_extending::skips_*`.
 
 ## `^:` stops at a dependency without the task
 

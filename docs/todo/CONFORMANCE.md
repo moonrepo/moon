@@ -64,22 +64,22 @@ since removed were checked against its older source. Each item was decided on 20
 nothing is fixed yet. What to tell the suite is collected in
 [Feedback for the suite](#feedback-for-the-suite).
 
-| Item                                                                                                                            | Cases                                                                                    | Status                                                                    |
-| ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [`*` in a query doesn't match the `/` of a scoped ID](#-in-a-query-doesnt-match-the--of-a-scoped-id)                            | `129zd9`, `9sdepe`, `819een`                                                             | Planned for master                                                        |
-| [Workspace members with parentheses fail every command](#workspace-members-with-parentheses-fail-every-command)                 | `02etfh`                                                                                 | Planned for master                                                        |
-| [A package that lists itself fails the project graph](#a-package-that-lists-itself-fails-the-project-graph)                     | None in the list (the suite's `iqehcx`)                                                  | Fixed                                                                     |
-| [Package cycles fail the project graph](#package-cycles-fail-the-project-graph)                                                 | `2tqi78`, `g0td5n`, `hjccqa`, `u9fs3j`                                                   | Clearer error planned for master, allowing cycles not yet decided for 3.0 |
-| [Servers behind `wait` dependencies](#servers-behind-wait-dependencies)                                                         | `ex25la`, `fkw67u`, `k37bt6`, `1mpfs0`, `vgz3dt`, `o3vvy5`, `rt8xgr`, `bdocfp`, `m2vx9r` | Planned for 3.0                                                           |
-| [Skipped dependencies hash as a constant](#skipped-dependencies-hash-as-a-constant)                                             | `o4zr1e`, `5j29d1`, `5hxanr`                                                             | Deferred to 3.0, with everything about `--upstream`                       |
-| [Skipping dependencies drops the order between requested tasks](#skipping-dependencies-drops-the-order-between-requested-tasks) | `edgwlb`                                                                                 | Deferred to 3.0, with everything about `--upstream`                       |
-| [A package linked under another name isn't a dependency](#a-package-linked-under-another-name-isnt-a-dependency)                | `5q1vzj`                                                                                 | Plugins repository, later                                                 |
-| [`^:` stops at a dependency without the task](#-stops-at-a-dependency-without-the-task)                                         | `clhf25`, `c8zxlx`, `wj0sbn`, `hjccqa`, `u9fs3j`                                         | Not applicable, won't be supported                                        |
-| [A task that depends on itself runs](#a-task-that-depends-on-itself-runs)                                                       | `j4guwx`                                                                                 | Not applicable, by design                                                 |
-| [Task names with `:`, `[`, `]`, or spaces](#task-names-with----or-spaces)                                                       | `cdkejl`, `mk8gsy`, `8vbzr6`, `dmrgy4`                                                   | Not applicable, by design                                                 |
-| [A bare name doesn't select a scoped project](#a-bare-name-doesnt-select-a-scoped-project)                                      | `b2d5f9` (since removed from the suite)                                                  | Not applicable, by design                                                 |
-| [A `^:` task that no project declares passes](#a--task-that-no-project-declares-passes)                                         | `45ns7h` (since removed from the suite)                                                  | Won't fix                                                                 |
-| [Cases that pass with moon 2.6.6](#cases-that-pass-with-moon-266)                                                               | `y2biw5`, `j3e9fc`, `hy9v5c`, `oubn7u`                                                   | No moon change                                                            |
+| Item                                                                                                                            | Cases                                                                                    | Status                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [`*` in a query doesn't match the `/` of a scoped ID](#-in-a-query-doesnt-match-the--of-a-scoped-id)                            | `129zd9`, `9sdepe`, `819een`                                                             | Planned for master                                                     |
+| [Workspace members with parentheses fail every command](#workspace-members-with-parentheses-fail-every-command)                 | `02etfh`                                                                                 | Planned for master                                                     |
+| [A package that lists itself fails the project graph](#a-package-that-lists-itself-fails-the-project-graph)                     | None in the list (the suite's `iqehcx`)                                                  | Fixed                                                                  |
+| [Package cycles fail the project graph](#package-cycles-fail-the-project-graph)                                                 | `2tqi78`, `g0td5n`, `hjccqa`, `u9fs3j`                                                   | Clearer error fixed on master, allowing cycles not yet decided for 3.0 |
+| [Servers behind `wait` dependencies](#servers-behind-wait-dependencies)                                                         | `ex25la`, `fkw67u`, `k37bt6`, `1mpfs0`, `vgz3dt`, `o3vvy5`, `rt8xgr`, `bdocfp`, `m2vx9r` | Planned for 3.0                                                        |
+| [Skipped dependencies hash as a constant](#skipped-dependencies-hash-as-a-constant)                                             | `o4zr1e`, `5j29d1`, `5hxanr`                                                             | Deferred to 3.0, with everything about `--upstream`                    |
+| [Skipping dependencies drops the order between requested tasks](#skipping-dependencies-drops-the-order-between-requested-tasks) | `edgwlb`                                                                                 | Deferred to 3.0, with everything about `--upstream`                    |
+| [A package linked under another name isn't a dependency](#a-package-linked-under-another-name-isnt-a-dependency)                | `5q1vzj`                                                                                 | Plugins repository, later                                              |
+| [`^:` stops at a dependency without the task](#-stops-at-a-dependency-without-the-task)                                         | `clhf25`, `c8zxlx`, `wj0sbn`, `hjccqa`, `u9fs3j`                                         | Not applicable, won't be supported                                     |
+| [A task that depends on itself runs](#a-task-that-depends-on-itself-runs)                                                       | `j4guwx`                                                                                 | Not applicable, by design                                              |
+| [Task names with `:`, `[`, `]`, or spaces](#task-names-with----or-spaces)                                                       | `cdkejl`, `mk8gsy`, `8vbzr6`, `dmrgy4`                                                   | Not applicable, by design                                              |
+| [A bare name doesn't select a scoped project](#a-bare-name-doesnt-select-a-scoped-project)                                      | `b2d5f9` (since removed from the suite)                                                  | Not applicable, by design                                              |
+| [A `^:` task that no project declares passes](#a--task-that-no-project-declares-passes)                                         | `45ns7h` (since removed from the suite)                                                  | Won't fix                                                              |
+| [Cases that pass with moon 2.6.6](#cases-that-pass-with-moon-266)                                                               | `y2biw5`, `j3e9fc`, `hy9v5c`, `oubn7u`                                                   | No moon change                                                         |
 
 ## Env inputs with lowercase names are file inputs
 
@@ -569,16 +569,15 @@ for 3.0, not yet decided. `hjccqa` and `u9fs3j` keep failing either way, as they
 pass through dependencies without the task, which
 [won't be supported](#-stops-at-a-dependency-without-the-task).
 
-### Plan for `master`
+### Fix on `master`
 
-1. Name the whole cycle in `ProjectGraphError::WouldCycle`, like `a → b → a`, instead of one edge:
-   find the path from the dependency back to the project in the partition, where the cycle check
-   already looks for one.
-2. Add a hint to move one of the edges to the `development` scope, which the partitions allow.
-3. Leave the sync `WorkspaceBuilder` as it is, as 3.0 removes it.
-
-Tests: workspace builder tests for a two-project and a three-project cycle, with the snapshot of the
-error.
+`ProjectGraphError::WouldCycle` now names every project in the cycle, like `a → b → c → a`, found
+with `find_cycle_in_scope` (a breadth first search in the partition, only when the cycle check
+fails), and its help suggests making one of the dependencies a development dependency, or a
+production one for a cycle of development dependencies. Each place that raises it does so, but the
+sync `WorkspaceBuilder` still drops the edge instead when it finds the cycle while loading, as 3.0
+removes it. Tests: `moon_project_graph`, `cycles::async_builder::names_the_whole_cycle` and
+`suggests_the_production_scope_for_a_development_cycle`.
 
 ### Option for 3.0
 

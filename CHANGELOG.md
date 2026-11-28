@@ -7,6 +7,10 @@
 - Fixed an issue where a project that depends on itself, like a package that lists itself in its
   `package.json` dependencies, failed every command with "adding a relationship from a to a would
   introduce a cycle". A dependency on the project itself, by its ID or an alias, is now skipped.
+- Fixed an issue where the error for a cycle of project dependencies only named the dependency that
+  closed it. It now names every project in the cycle, like `a → b → c → a`, and suggests making one
+  of its dependencies a development (or production) dependency, as cycles between the two are
+  allowed.
 
 ## 2.6.6
 

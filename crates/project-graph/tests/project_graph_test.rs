@@ -10,7 +10,7 @@ use moon_task::{Target, TaskFileInput, TaskFileOutput, TaskGlobInput};
 use moon_test_utils::{
     MoonSandbox, WorkspaceGraph, WorkspaceMockOptions, WorkspaceMocker, create_moon_sandbox,
 };
-use moon_workspace::WorkspaceGraphCacheState;
+use moon_workspace::{WorkspaceBuilderAsync, WorkspaceGraphCacheState};
 use rustc_hash::FxHashMap;
 use starbase_sandbox::assert_snapshot;
 use starbase_utils::{fs, json, string_vec};
@@ -1104,6 +1104,52 @@ tasks:
             #[should_panic(expected = "project_graph::would_cycle")]
             async fn errors_for_same_scope_cycle() {
                 build_graph_from_fixture_for_builder("cycle", true).await;
+            }
+
+            async fn get_cycle_error(fixture: &str) -> (String, String) {
+                let sandbox = create_moon_sandbox(fixture);
+                let mocker = create_workspace_mocker(sandbox.path());
+                let mut builder =
+                    WorkspaceBuilderAsync::new(mocker.mock_workspace_builder_context())
+                        .await
+                        .unwrap();
+                let error = builder.load_graphs().await.unwrap_err();
+
+                (
+                    error.to_string(),
+                    error
+                        .help()
+                        .map(|help| help.to_string())
+                        .unwrap_or_default(),
+                )
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn names_the_whole_cycle() {
+                let (message, help) = get_cycle_error("cycle").await;
+
+                // Projects are built in parallel, so which edge closes the
+                // cycle isn't deterministic
+                assert!(
+                    ["a → b → c → a", "b → c → a → b", "c → a → b → c"]
+                        .iter()
+                        .any(|cycle| message.contains(cycle)),
+                    "{message}"
+                );
+                assert!(help.contains("a development dependency"), "{help}");
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn suggests_the_production_scope_for_a_development_cycle() {
+                let (message, help) = get_cycle_error("build-dev-loop").await;
+
+                assert!(
+                    ["a → b → a", "b → a → b"]
+                        .iter()
+                        .any(|cycle| message.contains(cycle)),
+                    "{message}"
+                );
+                assert!(help.contains("a production dependency"), "{help}");
             }
 
             #[tokio::test(flavor = "multi_thread")]

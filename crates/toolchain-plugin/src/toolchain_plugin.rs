@@ -31,6 +31,43 @@ use tracing::instrument;
 
 pub type ToolchainMetadata = RegisterToolchainOutput;
 
+/// Normalize the members of a dependencies workspace into globs that moon can
+/// compile. Members are globs in the ecosystem's own syntax, like the
+/// `workspaces` of a `package.json`, where characters like `(`, `)`, or `$` are
+/// literal, but are glob syntax to moon. So a member without glob syntax (`*`,
+/// `?`, `[`, or `{`) is a literal path, and is escaped, like
+/// `apps/my app \(1\)`. A member that still doesn't compile is an error, which
+/// names the toolchain and the member.
+pub fn normalize_member_globs(
+    toolchain_id: &Id,
+    members: Vec<String>,
+) -> miette::Result<Vec<String>> {
+    members
+        .into_iter()
+        .map(|member| {
+            let (negation, path) = match member.strip_prefix('!') {
+                Some(path) => ("!", path),
+                None => ("", member.as_str()),
+            };
+
+            let member = if path.contains(['*', '?', '[', '{']) {
+                member
+            } else {
+                format!("{negation}{}", glob::escape(path))
+            };
+
+            if let Err(error) = glob::create_glob(member.trim_start_matches('!')) {
+                return Err(miette::miette!(
+                    code = "toolchain::invalid_workspace_member",
+                    "The {toolchain_id} toolchain's dependencies workspace has a member that isn't a valid glob, {member}: {error}"
+                ));
+            }
+
+            Ok(member)
+        })
+        .collect()
+}
+
 pub struct ToolchainPlugin {
     pub id: Id,
     pub locator: PluginLocator,
@@ -562,7 +599,10 @@ impl ToolchainPlugin {
             if let Some(root) = output.root {
                 return Ok(Some(DependenciesWorkspace {
                     root: self.to_real_path(&root).to_path_buf(),
-                    members: output.members,
+                    members: output
+                        .members
+                        .map(|members| normalize_member_globs(&self.id, members))
+                        .transpose()?,
                 }));
             }
         }

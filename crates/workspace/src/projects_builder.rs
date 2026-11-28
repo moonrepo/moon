@@ -12,12 +12,14 @@ use moon_config::{
     DependencyScope, ProjectConfig, ProjectDependencyConfig, WorkspaceProjectGlobFormat,
     WorkspaceProjects, finalize_config,
 };
-use moon_graph_utils::{GraphExpanderContext, NodeState};
+use moon_graph_utils::{
+    GraphExpanderContext, NodeState, find_cycle_in_scope, would_cycle_in_scope,
+};
 use moon_pdk_api::{ExtendProjectGraphInput, ExtendProjectGraphOutput, ExtendProjectOutput};
 use moon_project::{Project, ProjectAlias};
 use moon_project_builder::{ProjectBuilder, ProjectBuilderContext};
 use moon_project_constraints::{enforce_layer_relationships, enforce_tag_relationships};
-use moon_project_graph::{ProjectGraph, ProjectGraphError, ProjectNode, would_cycle_in_scope};
+use moon_project_graph::{ProjectGraph, ProjectGraphError, ProjectNode};
 use moon_task::{Target, Task, TaskOptions};
 use moon_task_builder::TaskDepsBuilder;
 use petgraph::prelude::*;
@@ -272,6 +274,15 @@ impl WorkspaceProjectsBuilder {
         }
     }
 
+    /// Return the ID of the project at the provided index, for errors.
+    fn get_id_of_index(&self, index: NodeIndex) -> String {
+        self.ids_to_indexes
+            .iter()
+            .find(|(_, other_index)| **other_index == index)
+            .map(|(id, _)| id.to_string())
+            .unwrap_or_else(|| index.index().to_string())
+    }
+
     pub fn insert_or_update_node(&mut self, project: Project) {
         // Project node may have been inserted through an edge first,
         // so we need to update the state from loading to loaded
@@ -479,10 +490,21 @@ impl WorkspaceProjectsBuilder {
                             to_index,
                             &dep_config.scope,
                         ) {
-                            return Err(ProjectGraphError::WouldCycle {
-                                source_id: project.id.to_string(),
-                                target_id: dep_config.id.to_string(),
-                            }
+                            let cycle = find_cycle_in_scope(
+                                &self.graph,
+                                from_index,
+                                to_index,
+                                &dep_config.scope,
+                            )
+                            .unwrap_or_else(|| vec![from_index, to_index]);
+
+                            return Err(ProjectGraphError::would_cycle(
+                                cycle
+                                    .into_iter()
+                                    .map(|index| self.get_id_of_index(index))
+                                    .collect(),
+                                &dep_config.scope,
+                            )
                             .into());
                         }
 

@@ -108,6 +108,9 @@ api_struct!(
         /// A list of relative globs for all members (packages, libs, etc)
         /// within the current dependencies workspace. If not defined,
         /// the current project is the root, or there is no workspace.
+        /// Globs are in the ecosystem's own syntax, as written in its
+        /// manifest, so a member without glob syntax (`*`, `?`, `[`, or `{`)
+        /// is matched as a literal path, even with characters like `(`.
         #[serde(skip_serializing_if = "Option::is_none")]
         pub members: Option<Vec<String>>,
 

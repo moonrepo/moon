@@ -46,6 +46,11 @@ projectSource~packages/* && tag!~*-app
 
 > Like comparisons can only be used on non-enum fields.
 
+For identifiers, like project IDs and aliases, tags, task IDs, and toolchain IDs, a `*` also matches
+`/`, as identifiers are often scoped package names. For example, `project~*core*` matches
+`@acme/core`. For `projectSource`, which is a path, a `*` doesn't match `/`, so
+`projectSource~packages/*` doesn't match `packages/a/b`.
+
 ### Conditions
 
 The `&&` and `||` logical operators can be used to combine multiple comparisons into a condition.

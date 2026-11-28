@@ -11,6 +11,23 @@
   reported as passed, though its command never ran, and on subsequent runs as cached, as it was
   hashed and archived like a task that ran. It's now reported as skipped (in the terminal and the
   run report), and is not hashed or cached. Tasks that depend on it still run.
+- Fixed an issue where a project that depends on itself, like a package that lists itself in its
+  `package.json` dependencies, failed every command with "adding a relationship from a to a would
+  introduce a cycle". A dependency on the project itself, by its ID or an alias, is now skipped.
+- Fixed an issue where the error for a cycle of project dependencies only named the dependency that
+  closed it. It now names every project in the cycle, like `a → b → c → a`, and suggests making one
+  of its dependencies a development (or production) dependency, as cycles between the two are
+  allowed.
+- Fixed an issue where a `*` in a like query (`~` or `!~`) didn't match the `/` of a scoped ID, like
+  `@acme/core`. So `project~*` left out scoped projects, `project~*core*` matched nothing, and
+  `project!~*utils` kept `@acme/utils`. For identifiers (project IDs and aliases, tags, task IDs,
+  and toolchain IDs), a `*` now also matches `/`. `projectSource` is a path, so a `*` still doesn't
+  match `/` there.
+- Fixed an issue where a dependencies workspace member with characters that are glob syntax to moon,
+  but not to its ecosystem, like the parentheses of `apps/my app (1)` in the `workspaces` of a
+  `package.json`, failed every command with "Failed to create glob from pattern". A member without
+  glob syntax (`*`, `?`, `[`, or `{`) is now matched as a literal path. A member that still isn't a
+  valid glob fails with an error that names the toolchain and the member.
 
 ## 2.6.6
 

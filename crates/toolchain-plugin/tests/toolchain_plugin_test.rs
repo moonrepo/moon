@@ -5,6 +5,7 @@ use moon_pdk_api::{
 };
 use moon_test_utils::WorkspaceMocker;
 use moon_toolchain::{DependenciesWorkspace, DependenciesWorkspaceRole};
+use moon_toolchain_plugin::normalize_member_globs;
 use starbase_sandbox::{Sandbox, create_empty_sandbox};
 use std::fs;
 
@@ -287,6 +288,30 @@ mod toolchain_plugin {
                     .in_dependencies_workspace(&workspace, &ws.workspace_root.join("apps/foo"))
                     .unwrap(),
                 None
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn matches_a_literal_member_with_glob_syntax() {
+            let (_sandbox, ws) = create_workspace();
+            let registry = ws.mock_toolchain_registry();
+            let toolchain = registry.load("tc-tier1").await.unwrap();
+
+            let workspace = DependenciesWorkspace {
+                root: ws.workspace_root.clone(),
+                members: Some(
+                    normalize_member_globs(&toolchain.id, vec!["apps/my app (1)".into()]).unwrap(),
+                ),
+            };
+
+            assert_eq!(
+                toolchain
+                    .in_dependencies_workspace(
+                        &workspace,
+                        &ws.workspace_root.join("apps/my app (1)")
+                    )
+                    .unwrap(),
+                Some(DependenciesWorkspaceRole::WorkspaceMember)
             );
         }
 

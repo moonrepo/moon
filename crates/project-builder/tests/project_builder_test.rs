@@ -5,7 +5,7 @@ use moon_config::{
     TaskConfig,
 };
 use moon_file_group::FileGroup;
-use moon_project::Project;
+use moon_project::{Project, ProjectAlias};
 use moon_project_builder::ProjectBuilder;
 use moon_test_utils::WorkspaceMocker;
 use starbase_sandbox::create_sandbox;
@@ -702,6 +702,72 @@ mod project_builder {
                     id: "foo".try_into().unwrap(),
                     scope: DependencyScope::Development,
                     source: DependencySource::Implicit,
+                    ..ProjectDependencyConfig::default()
+                }]
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn skips_a_dependency_on_itself() {
+            let sandbox = create_sandbox("builder");
+            let container = ProjectBuilderContainer::new(sandbox.path());
+
+            let project = container
+                .build_project_with("bar", |builder| {
+                    builder.extend_with_dependency(ProjectDependencyConfig {
+                        id: "bar".try_into().unwrap(),
+                        ..ProjectDependencyConfig::default()
+                    });
+                })
+                .await;
+
+            assert_eq!(project.dependencies, vec![]);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn skips_a_dependency_on_its_own_alias() {
+            let sandbox = create_sandbox("builder");
+            let container = ProjectBuilderContainer::new(sandbox.path());
+
+            let project = container
+                .build_project_with("bar", |builder| {
+                    builder.set_aliases(vec![ProjectAlias {
+                        alias: "@scope/bar".into(),
+                        plugin: Id::raw("javascript"),
+                    }]);
+                    builder.extend_with_dependency(ProjectDependencyConfig {
+                        id: "@scope/bar".try_into().unwrap(),
+                        ..ProjectDependencyConfig::default()
+                    });
+                    builder.extend_with_dependency(ProjectDependencyConfig {
+                        id: "foo".try_into().unwrap(),
+                        ..ProjectDependencyConfig::default()
+                    });
+                })
+                .await;
+
+            assert_eq!(
+                project.dependencies,
+                vec![ProjectDependencyConfig {
+                    id: "foo".try_into().unwrap(),
+                    source: DependencySource::Implicit,
+                    ..ProjectDependencyConfig::default()
+                }]
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn skips_a_configured_dependency_on_itself() {
+            let sandbox = create_sandbox("builder");
+            sandbox.create_file("bar/moon.yml", "dependsOn: ['bar', 'foo']");
+
+            let project = build_project_without_inherited("bar", sandbox.path()).await;
+
+            assert_eq!(
+                project.dependencies,
+                vec![ProjectDependencyConfig {
+                    id: "foo".try_into().unwrap(),
+                    source: DependencySource::Explicit,
                     ..ProjectDependencyConfig::default()
                 }]
             );

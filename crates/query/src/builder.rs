@@ -144,7 +144,13 @@ fn matches_id_patterns(patterns: &FieldValues, id: &str) -> miette::Result<bool>
         return Ok(true);
     }
 
-    // Without separators, nothing stops a `*` from matching all of the rest
+    // Everything a path glob matches still matches, like `**/core` matching
+    // `core`, as a `**` can match zero components
+    if GlobSet::new(patterns)?.is_included(id) {
+        return Ok(true);
+    }
+
+    // And without separators, nothing stops a `*` from matching `/` too
     let patterns = patterns
         .iter()
         .map(|pattern| create_id_glob(pattern))
@@ -155,19 +161,42 @@ fn matches_id_patterns(patterns: &FieldValues, id: &str) -> miette::Result<bool>
 
 /// Create a glob for matching an identifier: each `/` is swapped for
 /// [`ID_SEPARATOR`], and each `**` becomes a `*`, as without separators, it
-/// isn't a whole component, but means the same.
+/// isn't a whole component, but means the same. A `/` within a character
+/// class, like `[/-0]`, or after an escape, is kept, so the class matches the
+/// same characters.
 fn create_id_glob(pattern: &str) -> String {
     let mut glob = String::with_capacity(pattern.len());
     let mut after_star = false;
+    let mut in_class = false;
+    let mut escaped = false;
 
     for ch in pattern.chars() {
+        if escaped {
+            glob.push(ch);
+            escaped = false;
+            after_star = false;
+            continue;
+        }
+
         match ch {
-            '/' => glob.push(ID_SEPARATOR),
-            '*' if after_star => {}
+            '\\' => {
+                escaped = true;
+                glob.push(ch);
+            }
+            '[' if !in_class => {
+                in_class = true;
+                glob.push(ch);
+            }
+            ']' if in_class => {
+                in_class = false;
+                glob.push(ch);
+            }
+            '/' if !in_class => glob.push(ID_SEPARATOR),
+            '*' if after_star && !in_class => {}
             _ => glob.push(ch),
         };
 
-        after_star = ch == '*';
+        after_star = ch == '*' && !in_class;
     }
 
     glob

@@ -446,10 +446,13 @@ contain `/` too.
 
 Fixed on `master` (decided on 2026-11-28), for every ID field, with starbase's globs only.
 `Condition::matches` now matches like patterns so that `*` (and `?`) also match `/`: a bare `*`
-matches every ID without a glob, and other patterns are matched with starbase's `GlobSet`, with `/`
-swapped for a character that isn't a separator, in both the pattern and the ID, and `**` collapsed
-into `*`. The rest of the glob syntax (`?`, `[...]`, `{a,b}`) keeps working. It's used for the ID
-fields (`project`, `projectAlias`, `projectId`, `projectTag` or `tag`, `task`, `taskTag`, and
+matches every ID without a glob, and other patterns match as path globs first, so a `**` still
+matches zero components (`**/core` matches `core`). Then they match with starbase's `GlobSet`, with
+`/` swapped for a character that isn't a separator, in both the pattern and the ID (but not within a
+character class, like `[/-0]`, or after an escape), and `**` collapsed into `*`. The rest of the
+glob syntax (`?`, `[...]`, `{a,b}`) keeps working. Copilot's review of moonrepo/moon#2828 found the
+lost zero-component `**` matches and the widened class ranges. It's used for the ID fields
+(`project`, `projectAlias`, `projectId`, `projectTag` or `tag`, `task`, `taskTag`, and
 `taskToolchain`). The new `Condition::matches_path` keeps the path glob for `projectSource`.
 `project~@acme/*` and `project~*/core` match as before, and `project~*` now includes scoped
 projects. The MQL docs say how `*` matches. Tests: `moon_query`, `matches_like::*`, and

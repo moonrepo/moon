@@ -895,6 +895,71 @@ mod matches_like {
     }
 
     #[test]
+    fn tree_wildcard_matches_zero_components() {
+        assert!(matches_id(ComparisonOperator::Like, &["**/core"], "core"));
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["**/core"],
+            "@acme/core"
+        ));
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["**/core"],
+            "a/b/core"
+        ));
+        assert!(!matches_id(ComparisonOperator::Like, &["**/core"], "xcore"));
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["scope/**/core"],
+            "scope/core"
+        ));
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["scope/**/core"],
+            "scope/a/core"
+        ));
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["scope/**/core"],
+            "scope/a/b/core"
+        ));
+        assert!(!matches_id(
+            ComparisonOperator::NotLike,
+            &["**/core"],
+            "core"
+        ));
+        assert!(!matches_id(
+            ComparisonOperator::NotLike,
+            &["scope/**/core"],
+            "scope/core"
+        ));
+    }
+
+    #[test]
+    fn class_with_a_slash_keeps_its_range() {
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["pkg[/-0]core"],
+            "pkg0core"
+        ));
+        assert!(!matches_id(
+            ComparisonOperator::Like,
+            &["pkg[/-0]core"],
+            "pkg.core"
+        ));
+        assert!(!matches_id(
+            ComparisonOperator::Like,
+            &["pkg[/-0]core"],
+            "pkg-core"
+        ));
+        assert!(matches_id(
+            ComparisonOperator::NotLike,
+            &["pkg[/-0]core"],
+            "pkg.core"
+        ));
+    }
+
+    #[test]
     fn question_mark_matches_a_slash_in_an_id() {
         assert!(matches_id(
             ComparisonOperator::Like,

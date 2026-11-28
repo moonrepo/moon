@@ -19,12 +19,13 @@ use moon_config::{
 };
 use moon_config_loader::ConfigLoader;
 use moon_extension_plugin::ExtensionRegistry;
+use moon_graph_utils::{find_cycle_in_scope, would_cycle_in_scope};
 use moon_hash::Digest;
 use moon_pdk_api::{ExtendProjectGraphInput, ExtendProjectGraphOutput};
 use moon_project::{Project, ProjectAlias, ProjectError};
 use moon_project_builder::{ProjectBuilder, ProjectBuilderContext};
 use moon_project_constraints::{enforce_layer_relationships, enforce_tag_relationships};
-use moon_project_graph::{ProjectGraph, ProjectGraphError, ProjectNode, would_cycle_in_scope};
+use moon_project_graph::{ProjectGraph, ProjectGraphError, ProjectNode};
 use moon_task::{Target, Task};
 use moon_task_builder::TaskDepsBuilder;
 use moon_task_graph::{GraphExpanderContext, NodeState, TaskGraph, TaskGraphError, TaskNode};
@@ -501,10 +502,27 @@ impl WorkspaceBuilder {
                     // partition, as cycles that cross the production and
                     // development boundary are legitimate
                     if would_cycle_in_scope(&self.project_graph, index, dep.1, &dep_config.scope) {
-                        return Err(ProjectGraphError::WouldCycle {
-                            source_id: id.to_string(),
-                            target_id: dep.0.to_string(),
-                        }
+                        let cycle = find_cycle_in_scope(
+                            &self.project_graph,
+                            index,
+                            dep.1,
+                            &dep_config.scope,
+                        )
+                        .unwrap_or_else(|| vec![index, dep.1]);
+
+                        return Err(ProjectGraphError::would_cycle(
+                            cycle
+                                .into_iter()
+                                .map(|cycle_index| {
+                                    self.project_data
+                                        .iter()
+                                        .find(|(_, data)| data.node_index == Some(cycle_index))
+                                        .map(|(cycle_id, _)| cycle_id.to_string())
+                                        .unwrap_or_else(|| cycle_index.index().to_string())
+                                })
+                                .collect(),
+                            &dep_config.scope,
+                        )
                         .into());
                     }
 

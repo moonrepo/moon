@@ -6,16 +6,34 @@ links to its row on the results page, like
 [`ex25la`](https://vznjs.github.io/vx/conformance/#ex25la).
 
 The suite's moon adapter (`private/vx-conformance/src/adapters/moon.ts` in `vznjs/vx`) writes
-`.moon/workspace.yml` and `moon.yml` only, and configures no toolchain, as its sandbox has no
-network. It maps a persistent task to `preset: server` with `runInCI: true`, and a dependant's edge
-to it to a `type: wait` dependency.
+`.moon/workspace.yml`, `.moon/toolchains.yml`, and `moon.yml`. Its sandbox has no network, so it
+downloads the `javascript` and `bun` toolchains once before the cases, and loads them with `file://`
+locators (`fetchMoonPlugins`). The JavaScript toolchain then infers project edges from
+`package.json`, besides the `dependsOn` the adapter writes. It maps a persistent task to
+`preset: server` with `runInCI: true`, and a dependant's edge to it to a `type: wait` dependency.
+
+## Running the suite
+
+The suite only runs under bubblewrap, so on macOS it runs in a Linux container: an `oven/bun:debian`
+image with `bubblewrap` and `git` installed, a user other than root (see `ROOT_BINDS` in
+`src/sandbox.ts`), and a clone of `vznjs/vx` with `bun install` run. Then, with `--privileged` for
+bubblewrap:
+
+```shell
+docker run --rm --privileged -v "$PWD/out:/out" <image> bash -c \
+  'cd private/vx-conformance && bun src/cli.ts --tool moon --case graph/ --verbose --out /out/graph.json'
+```
+
+It installs `@moonrepo/cli` at npm's latest, and `--verbose` prints moon's output for each failed
+run, which the results page doesn't show.
 
 ## Status
 
-The Environment, Cache, and Config sections were audited on 2026-11-21, and the Isolation section on
-2026-11-24. The other sections (Task graph, Inputs, Outputs, Failures, Affected, Run report) have
-not been audited yet. Fixed items are in moonrepo/moon#2820, one commit each. The last five rows are
-smaller issues found while fixing and reviewing them, which no case tests directly.
+The Environment, Cache, and Config sections were audited on 2026-11-21, the Isolation section on
+2026-11-24, and the Task graph section on 2026-11-28. The other sections (Inputs, Outputs, Failures,
+Affected, Run report) have not been audited yet. Fixed items are in moonrepo/moon#2820 (released in
+v2.6.6), one commit each. The last five rows are smaller issues found while fixing and reviewing
+them, which no case tests directly.
 
 | Item                                                                                                    | Cases                                                                | Status                                 |
 | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------- |
@@ -36,6 +54,33 @@ smaller issues found while fixing and reviewing them, which no case tests direct
 | [Env variables are substituted in project paths](#env-variables-are-substituted-in-project-paths)       | Related to `rqk8s7`                                                  | Not yet decided                        |
 | [Other bugs found while reviewing the fixes](#other-bugs-found-while-reviewing-the-fixes)               | Related to `hjbima`, `rqk8s7`, `zqwwd3`                              | Not yet decided                        |
 
+### Task graph
+
+The issue lists 36 Task graph cases. They were run with the suite at `vznjs/vx@b86b78f` and moon
+2.6.6 (see [Running the suite](#running-the-suite)), and each failure's cause was found in moon's
+output and in the source on `master` (5ac30de102). `02etfh`, the scoped ID queries, the mutex case,
+and the server cases were also reproduced with a build of `master`. The two cases that the suite has
+since removed were checked against its older source. Each item was decided on 2026-11-28, and
+nothing is fixed yet. What to tell the suite is collected in
+[Feedback for the suite](#feedback-for-the-suite).
+
+| Item                                                                                                                            | Cases                                                                                    | Status                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [`*` in a query doesn't match the `/` of a scoped ID](#-in-a-query-doesnt-match-the--of-a-scoped-id)                            | `129zd9`, `9sdepe`, `819een`                                                             | Fixed                                                                  |
+| [Workspace members with parentheses fail every command](#workspace-members-with-parentheses-fail-every-command)                 | `02etfh`                                                                                 | Fixed                                                                  |
+| [A package that lists itself fails the project graph](#a-package-that-lists-itself-fails-the-project-graph)                     | None in the list (the suite's `iqehcx`)                                                  | Fixed                                                                  |
+| [Package cycles fail the project graph](#package-cycles-fail-the-project-graph)                                                 | `2tqi78`, `g0td5n`, `hjccqa`, `u9fs3j`                                                   | Clearer error fixed on master, allowing cycles not yet decided for 3.0 |
+| [Servers behind `wait` dependencies](#servers-behind-wait-dependencies)                                                         | `ex25la`, `fkw67u`, `k37bt6`, `1mpfs0`, `vgz3dt`, `o3vvy5`, `rt8xgr`, `bdocfp`, `m2vx9r` | Planned for 3.0                                                        |
+| [Skipped dependencies hash as a constant](#skipped-dependencies-hash-as-a-constant)                                             | `o4zr1e`, `5j29d1`, `5hxanr`                                                             | Deferred to 3.0, with everything about `--upstream`                    |
+| [Skipping dependencies drops the order between requested tasks](#skipping-dependencies-drops-the-order-between-requested-tasks) | `edgwlb`                                                                                 | Deferred to 3.0, with everything about `--upstream`                    |
+| [A package linked under another name isn't a dependency](#a-package-linked-under-another-name-isnt-a-dependency)                | `5q1vzj`                                                                                 | Plugins repository, later                                              |
+| [`^:` stops at a dependency without the task](#-stops-at-a-dependency-without-the-task)                                         | `clhf25`, `c8zxlx`, `wj0sbn`, `hjccqa`, `u9fs3j`                                         | Not applicable, won't be supported                                     |
+| [A task that depends on itself runs](#a-task-that-depends-on-itself-runs)                                                       | `j4guwx`                                                                                 | Not applicable, by design                                              |
+| [Task names with `:`, `[`, `]`, or spaces](#task-names-with----or-spaces)                                                       | `cdkejl`, `mk8gsy`, `8vbzr6`, `dmrgy4`                                                   | Not applicable, by design                                              |
+| [A bare name doesn't select a scoped project](#a-bare-name-doesnt-select-a-scoped-project)                                      | `b2d5f9` (since removed from the suite)                                                  | Not applicable, by design                                              |
+| [A `^:` task that no project declares passes](#a--task-that-no-project-declares-passes)                                         | `45ns7h` (since removed from the suite)                                                  | Won't fix                                                              |
+| [Cases that pass with moon 2.6.6](#cases-that-pass-with-moon-266)                                                               | `y2biw5`, `j3e9fc`, `hy9v5c`, `oubn7u`                                                   | No moon change                                                         |
+
 ## Env inputs with lowercase names are file inputs
 
 Case: [`f4a2p6`](https://vznjs.github.io/vx/conformance/#f4a2p6). An env input's name must be
@@ -54,9 +99,24 @@ Cases: [`uqu850`](https://vznjs.github.io/vx/conformance/#uqu850),
 [`s0p48p`](https://vznjs.github.io/vx/conformance/#s0p48p) (Environment and Cache), and
 [`ex25la`](https://vznjs.github.io/vx/conformance/#ex25la),
 [`fkw67u`](https://vznjs.github.io/vx/conformance/#fkw67u),
+[`k37bt6`](https://vznjs.github.io/vx/conformance/#k37bt6),
+[`1mpfs0`](https://vznjs.github.io/vx/conformance/#1mpfs0),
+[`vgz3dt`](https://vznjs.github.io/vx/conformance/#vgz3dt),
+[`o3vvy5`](https://vznjs.github.io/vx/conformance/#o3vvy5),
+[`rt8xgr`](https://vznjs.github.io/vx/conformance/#rt8xgr),
+[`bdocfp`](https://vznjs.github.io/vx/conformance/#bdocfp),
 [`m2vx9r`](https://vznjs.github.io/vx/conformance/#m2vx9r) (Task graph), and
 [`40x9mk`](https://vznjs.github.io/vx/conformance/#40x9mk) (Failures). They fail with "did not
 finish within 30 s" (or 60 s), or "left running: sleep 60".
+
+Five of the Task graph cases don't test how a server is stopped. With the hang taken out, by a
+server that exits on its own after 4 seconds, they pass their other checks on `master`: at a
+concurrency of 1, the dependant runs (`vgz3dt`), and two dependants run one at a time (`o3vvy5`); a
+server that waits on another sees both up (`rt8xgr`); when one of two dependants changes, the server
+starts and only that dependant runs (`bdocfp`); and with dependencies skipped, the dependant replays
+and the server doesn't start (`m2vx9r`), as a skipped wait dependency isn't in the action graph. So
+they only need phase A below, and the other four (`ex25la`, `fkw67u`, `k37bt6`, `1mpfs0`) test phase
+A itself.
 
 ### Current behavior
 
@@ -82,12 +142,17 @@ dependencies"), reproduced with a server running `sleep 8`:
 
 - The server is up while its dependant runs, and the run ends when the dependant does (`ex25la`,
   `uqu850`).
-- The server is asked to stop with a catchable signal, then force killed (`fkw67u`).
+- The server is asked to stop with a catchable signal, then force killed (`fkw67u`), including a
+  server that ignores `SIGTERM` (`k37bt6`), and a child of the server's shell that ignores it and
+  keeps the output pipe open (`1mpfs0`).
+- A server doesn't take a concurrency slot, but its dependants do (`vgz3dt`, `o3vvy5`).
+- A server that another server depends on stays up while the other does (`rt8xgr`).
 - When the dependant fails, the run fails promptly and the server is stopped (`40x9mk`).
 - The dependant runs again when the server's sources change (`4xjgil`).
-- When every dependant replays from the cache, the server isn't started (`s0p48p`, `m2vx9r`). The
-  server "declares it reads no files, so its dependant can be keyed without it": the dependant's key
-  uses the server's inputs, without starting it.
+- When every dependant replays from the cache, the server isn't started (`s0p48p`). The server
+  "declares it reads no files, so its dependant can be keyed without it": the dependant's key uses
+  the server's inputs, without starting it. When one dependant must run, the server starts, even
+  though another replays (`bdocfp`).
 
 ### Target
 
@@ -107,10 +172,12 @@ The cases keep failing on 2.x.
 Three phases, each shippable on its own, as one PR each, in order.
 
 **Phase A: stop servers that nothing needs anymore.** Fixes the hangs (`ex25la`, `uqu850`, `fkw67u`,
-`40x9mk`), and step 1 of the other cases.
+`40x9mk`, and the other Task graph cases), and step 1 of the other cases.
 
 1. Spawn each persistent task into its own nested `ProcessSet`, with the grace period of
    `pipeline.killProcessThreshold`, and keep a stop handle for it per target (in `ActionContext`).
+   The force kill after the grace period must reach the whole process tree, not only the shell, and
+   the pipeline must not wait for the output pipes to close (`k37bt6`, `1mpfs0`).
 2. In `JobDispatcher`, count the outstanding wait dependants of each persistent job, and decrement
    when each one finishes (passed, failed, skipped, or hydrated).
 3. At zero, stop the server, unless it's a primary target (`moon run api:dev web:e2e`), or another
@@ -128,12 +195,13 @@ Three phases, each shippable on its own, as one PR each, in order.
    `TaskHasher` (its inputs, env, and command, and the hashes of its own required dependencies),
    instead of reading its state, as it never produces a result to hash.
 
-**Phase C: start servers only when needed** (`s0p48p`, `m2vx9r`). Requires phase B, as the key must
-not need the server running.
+**Phase C: start servers only when needed** (`s0p48p`). Requires phase B, as the key must not need
+the server running.
 
 1. For wait edges, dispatch the dependant first. It hashes and checks the cache. On a hit, it
    hydrates, and the server is never started. On a miss, it asks the dispatcher to start its wait
-   dependencies, and waits until they've started (`JobDispatcher::has_started_wait_dependency`).
+   dependencies, and waits until they've started (`JobDispatcher::has_started_wait_dependency`). One
+   dependant's miss starts the server for all of them (`bdocfp`), as it does today.
 2. A wait dependency that no dependant requested finishes as `Skipped`. Cleanup dependencies already
    skip when there's nothing to clean up, so they compose.
 3. The biggest change: the persistent and wait dispatch in `ActionPipeline`, `JobDispatcher`, and
@@ -142,7 +210,7 @@ not need the server running.
 
 ### Decisions
 
-Recommendations, not yet confirmed:
+Confirmed on 2026-11-28:
 
 1. Target `develop-3.0`.
 2. Stopping is the default for wait dependencies on 3.0, without a new option.
@@ -279,3 +347,356 @@ them cause failures in sections of the suite that haven't been audited yet.
   project at `packages/!foo` hashes no inputs, and a task with outputs fails, as none are found. `!`
   isn't a glob character in wax, so it isn't escaped, but when walking, starbase_utils treats the
   pattern after its leading directory, `!foo/...`, as a negation.
+
+## Skipped dependencies hash as a constant
+
+Cases: [`o4zr1e`](https://vznjs.github.io/vx/conformance/#o4zr1e),
+[`5j29d1`](https://vznjs.github.io/vx/conformance/#5j29d1), and
+[`5hxanr`](https://vznjs.github.io/vx/conformance/#5hxanr), which Turborepo and Nx pass (Vite Task
+fails `5j29d1`). The adapter skips dependencies with `--upstream none`.
+
+### Current behavior
+
+The action graph records the dependencies that `--upstream none` leaves out as ignored
+(`ActionGraphBuilder`, `crates/action-graph/src/action_graph_builder.rs:1334`), and
+`hash_common_task_contents` hashes each one as the constant `"passthrough"`
+(`crates/task-hasher/src/task_hashing.rs:55`), instead of its state. So:
+
+- A dependant that the full run built misses the cache, as its hash changed from the dependency's
+  hash to the constant (`o4zr1e`). With `app` and `lib` requested and `base` skipped, both miss
+  (`5hxanr`).
+- A dependant replays a stale result after its dependency was rebuilt in another run, as every run
+  that skips the dependency hashes the same constant (`5j29d1`). This one is a correctness bug: the
+  replayed `app` was built against the old `lib`.
+
+### Decision
+
+Deferred to 3.0 (2026-11-28): everything about `--upstream` waits for v3, which changes this area a
+lot. The plan below is kept as a starting point, but it was written against `master`.
+
+### Plan
+
+1. For an ignored dependency, load its last run state (`TaskRunCacheState`, with
+   `cache_engine.state.load_target_state`, as `TaskRunner::new` does), and hash its `hash` as a
+   passed state with the dependency's `cacheStrategy` (`dep_hash_input`). The dependant is then
+   keyed on the dependency output on disk, from whichever run last built it. Computing the
+   dependency's hash without running it was rejected: it costs more, and when the dependency's
+   sources changed but it wasn't rebuilt, the dependant reruns against the same output.
+2. When the dependency has never run, or its last run failed (`exit_code` isn't 0), keep
+   `"passthrough"`, so the dependant misses.
+3. `TaskRunCacheState` is in `moon_task_runner`, which depends on `moon_task_hasher`, so move it
+   down to `moon_task_hasher` and re-export it.
+4. On `develop-3.0`, run states are in the local objects storage (moonrepo/moon#2771), so load the
+   state from there. Check that a hydrated run, from a local or remote cache, saves its hash too.
+
+Tests: task hasher tests for an ignored dependency with and without a last run, and `moon_cli` run
+tests mirroring the three cases.
+
+## Skipping dependencies drops the order between requested tasks
+
+Case: [`edgwlb`](https://vznjs.github.io/vx/conformance/#edgwlb), which Turborepo, Nx, and Vite Task
+fail too, and the suite's newer [`uv1h3v`](https://vznjs.github.io/vx/conformance/#uv1h3v), which
+isn't in the issue's list.
+
+### Current behavior
+
+With `--upstream none`, a requested task links none of its dependencies, including the ones that are
+requested too (`ActionGraphBuilder`, `crates/action-graph/src/action_graph_builder.rs:1329`).
+`moon run a:test a:build --upstream none` runs both at once, though `a:test` depends on `a:build`,
+and fails as `a:build`'s output isn't there yet (`uv1h3v`). With `base ← lib ← app`,
+`moon run app:build base:build --upstream none` starts `app:build` before `base:build` finishes
+(`edgwlb`).
+
+### Decision
+
+Deferred to 3.0 (2026-11-28), like [the item above](#skipped-dependencies-hash-as-a-constant). The
+plan below was written against `master`.
+
+### Plan
+
+1. Once every requested task is in the graph (in `ActionGraphBuilder::build`, before
+   `ignored_dependencies` moves into the `ActionContext`), walk each task's ignored dependencies
+   through the workspace graph. Pass through tasks that aren't in the action graph, and stop at the
+   ones that are, linking each as a dependency of every node of the task.
+2. A requested direct dependency is no longer ignored, so it hashes with its real state. A requested
+   task reached through a skipped one (`base` from `app`) is linked for the order only: the
+   dependant's hash still uses its direct dependencies, the skipped `lib` hashed as in
+   [the item above](#skipped-dependencies-hash-as-a-constant).
+
+Tests: action graph builder tests for a direct and a transitive requested dependency, and `moon_cli`
+run tests mirroring both cases.
+
+## `*` in a query doesn't match the `/` of a scoped ID
+
+Cases: [`129zd9`](https://vznjs.github.io/vx/conformance/#129zd9),
+[`9sdepe`](https://vznjs.github.io/vx/conformance/#9sdepe), and
+[`819een`](https://vznjs.github.io/vx/conformance/#819een), with projects named like `@acme/core`.
+Turborepo passes all three.
+
+### Current behavior
+
+MQL's `~` and `!~` match with a path glob (`Condition::matches`, `crates/query/src/builder.rs:52`),
+where `*` doesn't match `/`. That's right for `projectSource`, but project IDs and aliases are often
+scoped package names: `project~*` leaves out `@acme/core` (`129zd9`), `project~*core*` matches
+nothing, so the run fails with "No tasks found" (`9sdepe`), and `project!~*utils` keeps
+`@acme/utils` (`819een`). `moon query projects` on `master` shows the same. Tags and task IDs can
+contain `/` too.
+
+### Fix
+
+Fixed on `master` (decided on 2026-11-28), for every ID field, with starbase's globs only.
+`Condition::matches` now matches like patterns so that `*` (and `?`) also match `/`: a bare `*`
+matches every ID without a glob, and other patterns match as path globs first, so a `**` still
+matches zero components (`**/core` matches `core`). Then they match with starbase's `GlobSet`, with
+`/` swapped for a character that isn't a separator, in both the pattern and the ID (but not within a
+character class, like `[/-0]`, or after an escape), and `**` collapsed into `*`. The rest of the
+glob syntax (`?`, `[...]`, `{a,b}`) keeps working. Copilot's review of moonrepo/moon#2828 found the
+lost zero-component `**` matches and the widened class ranges. It's used for the ID fields
+(`project`, `projectAlias`, `projectId`, `projectTag` or `tag`, `task`, `taskTag`, and
+`taskToolchain`). The new `Condition::matches_path` keeps the path glob for `projectSource`.
+`project~@acme/*` and `project~*/core` match as before, and `project~*` now includes scoped
+projects. The MQL docs say how `*` matches. Tests: `moon_query`, `matches_like::*`, and
+`moon_project_graph`, `query::by_project_with_a_scoped_id`.
+
+## Workspace members with parentheses fail every command
+
+Case: [`02etfh`](https://vznjs.github.io/vx/conformance/#02etfh), a project in `apps/my app (1)`,
+which Turborepo, Nx, and Vite Task fail too. moonrepo/moon#2820 fixed it for a workspace without
+toolchains, and it still passes that way, but the adapter now enables the JavaScript toolchain,
+which fails differently.
+
+### Current behavior
+
+Reproduced on `master` with the `javascript` and `bun` toolchains: the toolchain's
+`locate_dependencies_root` returns the root `package.json`'s `workspaces` as members, like
+`apps/my app (1)`. `ToolchainPlugin::in_dependencies_workspace` compiles them with `GlobSet::new`
+(`crates/toolchain-plugin/src/toolchain_plugin.rs:180`), and wax fails on the parentheses, so every
+command fails with "Failed to create glob from pattern apps/my app (1)". wax treats
+`? * $ : < > ( ) [ ] { } ,` as syntax (`wax::is_meta_character`), while the globs that npm, pnpm,
+Yarn, Bun, and Cargo members use treat `$ : < > ( )` and a `,` outside braces as literal characters
+(apart from extglobs like `@(a|b)`, which are rare in workspace configs).
+
+### Fix
+
+Fixed on `master` (decided on 2026-11-28). `normalize_member_globs` runs on the members that
+`locate_dependencies_root` returns, so both places that compile or walk them
+(`in_dependencies_workspace`, and `hash_manifest_contents` in the install action) get the same
+globs. A member with no glob syntax (no `*`, `?`, `[`, or `{`), like `apps/my app (1)`, is a literal
+path, escaped whole with the existing `starbase_utils::glob::escape`. A member with glob syntax is
+kept as is, and one that still doesn't compile, like `apps/(legacy)/*`, stays an error, which names
+the toolchain and the member. `LocateDependenciesRootOutput.members` documents it. Tests:
+`moon_toolchain_plugin`, `member_globs::*` and
+`in_dependencies_workspace::matches_a_literal_member_with_glob_syntax`.
+
+## A package that lists itself fails the project graph
+
+No case in the issue's list. The suite's [`iqehcx`](https://vznjs.github.io/vx/conformance/#iqehcx)
+passes in the published results (moon 2.6.5), and fails in this run, where the JavaScript toolchain
+adds the edge.
+
+### Current behavior
+
+The JavaScript toolchain's `extend_project_graph` (moonrepo/plugins,
+`toolchains/javascript/src/tier2.rs`) looks up each dependency by package name, so a package that
+lists itself in its `dependencies` depends on itself, and every command fails with "adding a
+relationship from a to a would introduce a cycle". The adapter already leaves self entries out of
+`dependsOn`.
+
+### Fix
+
+Fixed on `master` (decided on 2026-11-28), entirely in moon, so the plugin doesn't change.
+`ProjectBuilder::build_dependencies` skips a dependency on the project's own ID or one of its
+aliases, wherever it comes from (`dependsOn` in `moon.yml`, or a plugin), and logs it at the debug
+level. Both workspace builders build projects with it, so neither sees the edge. Tests:
+`moon_project_builder`, `graph_extending::skips_*`.
+
+## `^:` stops at a dependency without the task
+
+Cases: [`clhf25`](https://vznjs.github.io/vx/conformance/#clhf25),
+[`c8zxlx`](https://vznjs.github.io/vx/conformance/#c8zxlx),
+[`wj0sbn`](https://vznjs.github.io/vx/conformance/#wj0sbn), and also
+[`hjccqa`](https://vznjs.github.io/vx/conformance/#hjccqa) and
+[`u9fs3j`](https://vznjs.github.io/vx/conformance/#u9fs3j), which also need
+[package cycles](#package-cycles-fail-the-project-graph). Nx and Nix pass all five, Vite Task fails
+all five, and Turborepo fails all but `hjccqa`.
+
+### Current behavior
+
+`^:build` is the `build` task of each direct dependency that has one (`TaskDepsBuilder`,
+`crates/task-builder/src/task_deps_builder.rs:61`), and is optional, so a dependency without the
+task is skipped, and its own dependencies are never reached. With `app → mid → lib`, where `mid` has
+no `build`, `app:build` runs without `lib:build` ("cat: ../lib/dist/out.txt: No such file or
+directory", `clhf25`). The docs say it's "expanded to _all_ depended on projects"
+(`website/docs/concepts/target.mdx`), meaning the direct ones.
+
+### Decision
+
+Not applicable (2026-11-28): moon won't support passing through a dependency that doesn't declare
+the task. `^:` stays the direct dependencies, as documented. The plan that was considered walked the
+dependencies breadth first, taking the task from each one that declares it, and passing through the
+others.
+
+## Package cycles fail the project graph
+
+Cases: [`2tqi78`](https://vznjs.github.io/vx/conformance/#2tqi78),
+[`g0td5n`](https://vznjs.github.io/vx/conformance/#g0td5n),
+[`hjccqa`](https://vznjs.github.io/vx/conformance/#hjccqa), and
+[`u9fs3j`](https://vznjs.github.io/vx/conformance/#u9fs3j). Turborepo, Nx, and Nix pass `2tqi78`
+(Vite Task fails it), and every other tool that runs `g0td5n` passes it.
+
+### Current behavior
+
+By design since 2.5 (`website/docs/how-it-works/project-graph.mdx`, "Scope partitions"): the project
+graph has a production and a development partition, each acyclic, so a cycle within one partition,
+like `a` and `b` listing each other in `dependencies`, fails every command that loads the project
+graph with `project_graph::would_cycle`, before any task runs. That includes a task without
+dependencies (`2tqi78`), and a selection of one project in the cycle (`g0td5n`). The errors are in
+`WorkspaceProjectsBuilder` (`crates/workspace/src/projects_builder.rs:482`), the sync
+`WorkspaceBuilder` (`crates/workspace/src/workspace_builder.rs:504`, which also drops the edge
+silently, when the cycle is found while loading), and `ProjectGraph::set_graph`
+(`crates/project-graph/src/project_graph.rs:317`). Task cycles are detected separately
+(`TaskGraphError::WouldCycle`), and the suite's cases that expect a failure when tasks close a cycle
+pass.
+
+### Decision
+
+Decided on 2026-11-28: keep the error on `master`, and make it clearer. Allowing cycles is an option
+for 3.0, not yet decided. `hjccqa` and `u9fs3j` keep failing either way, as they also need `^:` to
+pass through dependencies without the task, which
+[won't be supported](#-stops-at-a-dependency-without-the-task).
+
+### Fix on `master`
+
+`ProjectGraphError::WouldCycle` now names every project in the cycle, like `a → b → c → a`, found
+with `find_cycle_in_scope` (a breadth first search in the partition, only when the cycle check
+fails), and its help suggests making one of the dependencies a development dependency, or a
+production one for a cycle of development dependencies. Each place that raises it does so, but the
+sync `WorkspaceBuilder` still drops the edge instead when it finds the cycle while loading, as 3.0
+removes it. Tests: `moon_project_graph`, `cycles::async_builder::names_the_whole_cycle` and
+`suggests_the_production_scope_for_a_development_cycle`.
+
+### Option for 3.0
+
+The suite's position is that a package cycle only matters when tasks close it. To allow them:
+
+1. Remove the cycle errors in the builders, and keep the edges.
+2. Replace the `Dag` partitions with `DiGraph`s, and make `partitioned_toposort` order the strongly
+   connected components (petgraph's `condensation`), and the projects within each one by ID. The
+   partition APIs are only used by the project graph's own tests, and the union graph already holds
+   cycles that cross partitions, so its traversals are cycle-safe.
+3. Check the consumers that recurse over project dependencies: sync project actions (which guard
+   with a cycle set already), `focus_for` (`moon docker`), the affected tracker, and
+   `moon project-graph`.
+4. It undoes the partitions' design (moonrepo/moon#2635), and changes documented behavior.
+
+## A `^:` task that no project declares passes
+
+Case: [`45ns7h`](https://vznjs.github.io/vx/conformance/#45ns7h), since removed from the suite.
+`^:biuld` is optional by default, so when no dependency has it, the task gets no edge
+(`task_deps_builder.rs:126`), and the run passes. A `^:` name that no project in the workspace
+declares is likely a typo.
+
+Won't fix (2026-11-28). The idea that was considered: when such a dependency matches no task, and no
+project in the workspace declares that task ID, warn. That isn't reliable when only part of the
+workspace graph is loaded.
+
+## A task that depends on itself runs
+
+Case: [`j4guwx`](https://vznjs.github.io/vx/conformance/#j4guwx), which Nx also fails. Not
+applicable, by design (2026-11-28): `TaskDepsBuilder` skips a required dependency on the task itself
+(`task_deps_builder.rs:155`), as an inherited one is common, like `implicitDeps: ['~:codegen']` in
+`.moon/tasks`, which `codegen` inherits too. A `cleanup` or `wait` dependency on itself already
+fails (`SelfDepRequirement`). Flagging only a self dependency written in the task's own `deps` was
+considered, and not chosen.
+
+## A package linked under another name isn't a dependency
+
+Case: [`5q1vzj`](https://vznjs.github.io/vx/conformance/#5q1vzj): `a` depends on `"y": "link:../b"`.
+No moon change: the JavaScript toolchain's `extend_project_graph` (moonrepo/plugins,
+`toolchains/javascript/src/tier2.rs`) finds a dependency's project by package name first, and only
+then compares `file:`, `link:`, and `portal:` paths. No package is named `y`, so `a` gets no edge,
+and `a:build` starts beside `b:build`. Turborepo, Nx, and Vite Task fail it too.
+
+Decided on 2026-11-28: a plugin change, for later, on its `master` and `moon-v3`. For `file:`,
+`link:`, and `portal:` dependencies, when no package has the dependency's name, take the package
+whose root is the resolved path. Aliases (`"y": "workspace:b@*"`, `"y": "npm:b@^1"`) are left out
+for now.
+
+## Task names with `:`, `[`, `]`, or spaces
+
+Cases: [`cdkejl`](https://vznjs.github.io/vx/conformance/#cdkejl),
+[`mk8gsy`](https://vznjs.github.io/vx/conformance/#mk8gsy), and
+[`8vbzr6`](https://vznjs.github.io/vx/conformance/#8vbzr6) (`:`), which the suite now marks as not
+applicable to moon, and [`dmrgy4`](https://vznjs.github.io/vx/conformance/#dmrgy4)
+(`t--src/app/[id]/page`), plus the suite's newer
+[`6yu3nm`](https://vznjs.github.io/vx/conformance/#6yu3nm) (`build all`). Not applicable: a task ID
+is an identifier (letters, digits, `/`, `.`, `_`, `-`, and a leading `@`, from starbase_id), and a
+target is `project:task`. `dmrgy4` fails to load `moon.yml` ("Invalid target
+~:t--src/app/[id]/page"), and `6yu3nm` fails to parse the target argument. Decided on 2026-11-28.
+Feedback for the suite: mark both as not applicable, like the `:` cases.
+
+## A bare name doesn't select a scoped project
+
+Case: [`b2d5f9`](https://vznjs.github.io/vx/conformance/#b2d5f9), since removed from the suite. Not
+applicable: `project=core` matches a project whose ID or alias is exactly `core`, which is how moon
+targets projects everywhere. A scoped project is selected by its full ID or alias, or with
+`project~*/core`, which already matches `@acme/core`.
+
+## Cases that pass with moon 2.6.6
+
+[`y2biw5`](https://vznjs.github.io/vx/conformance/#y2biw5),
+[`j3e9fc`](https://vznjs.github.io/vx/conformance/#j3e9fc),
+[`hy9v5c`](https://vznjs.github.io/vx/conformance/#hy9v5c) (tags), and
+[`oubn7u`](https://vznjs.github.io/vx/conformance/#oubn7u) pass with moon 2.6.6 and the suite at
+`vznjs/vx@b86b78f`. The published results are from moon 2.6.5 and an older adapter. `oubn7u` passes
+since the adapter uses `--query 'project=[docs,app]'`, as we suggested on the issue. What failed the
+tag cases before wasn't found, and nothing in moon needs to change for them.
+
+## Other Task graph cases that fail
+
+Newer cases, not in the issue's list, from the same run:
+
+- [`iqehcx`](https://vznjs.github.io/vx/conformance/#iqehcx):
+  [a package that lists itself](#a-package-that-lists-itself-fails-the-project-graph).
+- [`uv1h3v`](https://vznjs.github.io/vx/conformance/#uv1h3v):
+  [the order between requested tasks](#skipping-dependencies-drops-the-order-between-requested-tasks).
+- [`6yu3nm`](https://vznjs.github.io/vx/conformance/#6yu3nm):
+  [task names with spaces](#task-names-with----or-spaces).
+- [`0jnt83`](https://vznjs.github.io/vx/conformance/#0jnt83): by design. Two tasks share a mutex,
+  and the first one fails. `moon run` stops at the first failure (`--on-failure bail`), so the task
+  waiting for the mutex is skipped, as any other task that hasn't started would be. With
+  `moon exec --on-failure continue`, both run, one at a time, so the mutex is released.
+- [`wolso6`](https://vznjs.github.io/vx/conformance/#wolso6),
+  [`ngum01`](https://vznjs.github.io/vx/conformance/#ngum01),
+  [`wsmtgm`](https://vznjs.github.io/vx/conformance/#wsmtgm),
+  [`bwvsmk`](https://vznjs.github.io/vx/conformance/#bwvsmk),
+  [`3val00`](https://vznjs.github.io/vx/conformance/#3val00),
+  [`lh9f3k`](https://vznjs.github.io/vx/conformance/#lh9f3k),
+  [`tdpm9n`](https://vznjs.github.io/vx/conformance/#tdpm9n),
+  [`pl3io2`](https://vznjs.github.io/vx/conformance/#pl3io2), and
+  [`4380t8`](https://vznjs.github.io/vx/conformance/#4380t8): more
+  [servers](#servers-behind-wait-dependencies), which time out the same way. Phase A should also
+  stop a server after the server that uses it (`3val00`), treat its exit code after a stop as a
+  success (`lh9f3k`), and stop servers that closed their output streams (`wolso6`, `ngum01`).
+  `4380t8` (a server that quits when its stdin ends) wasn't checked further.
+
+## Feedback for the suite
+
+For a later comment on moonrepo/moon#2818, from the Task graph audit:
+
+- **Not applicable to moon:**
+  - `clhf25`, `c8zxlx`, `wj0sbn`, `hjccqa`, and `u9fs3j`: `^:` takes the task from each direct
+    dependency only, and doesn't pass through a dependency without the task.
+  - `j4guwx`: a required dependency of a task on itself is skipped, as inherited ones are common.
+  - `dmrgy4` and `6yu3nm`: a task ID can't hold `[`, `]`, or spaces, like the `:` cases the suite
+    already exempts.
+- **Pass with moon 2.6.6 and the current adapter:** `y2biw5`, `j3e9fc`, `hy9v5c`, and `oubn7u`, so
+  moon's output for the tag cases is no longer needed.
+- **`0jnt83`:** `moon run` stops at the first failure, so the task waiting for the mutex is skipped.
+  It passes when the run continues past failures (`moon exec --on-failure continue`).
+- **Fixed on `master`, for the next 2.6 release:** the scoped ID queries (`129zd9`, `9sdepe`,
+  `819een`), `02etfh` with the JavaScript toolchain, and `iqehcx`, plus a clearer error for package
+  cycles.
+- **Planned for 3.0:** the servers.
+- **Deferred to 3.0:** the cases that skip dependencies (`o4zr1e`, `5j29d1`, `5hxanr`, `edgwlb`,
+  `uv1h3v`).

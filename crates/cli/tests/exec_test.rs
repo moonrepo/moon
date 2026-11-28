@@ -3841,11 +3841,12 @@ tasks:
             let output = assert.output();
 
             if cfg!(target_os = "linux") {
-                assert!(output.contains("runs-linux"));
-                assert!(!output.contains("no op"));
+                assert!(output.contains("runs-linux"), "{output}");
+                assert!(!output.contains("skipped"), "{output}");
             } else {
-                assert!(!output.contains("runs-linux"));
-                assert!(output.contains("no op"));
+                // The task isn't run, hashed, or cached, so it's reported as skipped
+                assert!(!output.contains("runs-linux"), "{output}");
+                assert!(output.contains("taskOs:linux (skipped)"), "{output}");
             }
 
             assert.success();
@@ -3862,11 +3863,12 @@ tasks:
             let output = assert.output();
 
             if cfg!(target_os = "macos") {
-                assert!(output.contains("runs-macos"));
-                assert!(!output.contains("no op"));
+                assert!(output.contains("runs-macos"), "{output}");
+                assert!(!output.contains("skipped"), "{output}");
             } else {
-                assert!(!output.contains("runs-macos"));
-                assert!(output.contains("no op"));
+                // The task isn't run, hashed, or cached, so it's reported as skipped
+                assert!(!output.contains("runs-macos"), "{output}");
+                assert!(output.contains("taskOs:macos (skipped)"), "{output}");
             }
 
             assert.success();
@@ -3883,11 +3885,12 @@ tasks:
             let output = assert.output();
 
             if cfg!(target_os = "windows") {
-                assert!(output.contains("runs-windows"));
-                assert!(!output.contains("no op"));
+                assert!(output.contains("runs-windows"), "{output}");
+                assert!(!output.contains("skipped"), "{output}");
             } else {
-                assert!(!output.contains("runs-windows"));
-                assert!(output.contains("no op"));
+                // The task isn't run, hashed, or cached, so it's reported as skipped
+                assert!(!output.contains("runs-windows"), "{output}");
+                assert!(output.contains("taskOs:windows (skipped)"), "{output}");
             }
 
             assert.success();

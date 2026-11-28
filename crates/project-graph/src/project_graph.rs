@@ -7,9 +7,9 @@ use moon_graph_utils::*;
 use moon_project::Project;
 use moon_project_expander::{ProjectExpander, ProjectExpanderContext};
 use petgraph::Direction;
-use petgraph::algo::{has_path_connecting, toposort};
+use petgraph::algo::toposort;
 use petgraph::graph::{DiGraph, NodeIndex};
-use petgraph::visit::{EdgeFiltered, EdgeRef};
+use petgraph::visit::EdgeRef;
 use rustc_hash::{FxHashMap, FxHashSet};
 use scc::hash_map::Entry;
 use std::collections::VecDeque;
@@ -40,24 +40,6 @@ impl ScopePartition {
             ScopePartition::Development
         }
     }
-}
-
-/// Return true if adding an edge from source to target with the provided scope
-/// would introduce a cycle within the partition that the scope belongs to.
-/// Edges belonging to the other partition are ignored, so cycles that cross
-/// the production/development boundary are allowed.
-pub fn would_cycle_in_scope<N>(
-    graph: &DiGraph<N, DependencyScope>,
-    source: NodeIndex,
-    target: NodeIndex,
-    scope: &DependencyScope,
-) -> bool {
-    let partition = scope.is_production_group();
-    let partitioned_graph = EdgeFiltered::from_fn(graph, |edge| {
-        edge.weight().is_production_group() == partition
-    });
-
-    has_path_connecting(&partitioned_graph, target, source, None)
 }
 
 #[derive(Clone, Debug)]
@@ -349,9 +331,17 @@ impl ProjectGraph {
 
             partitioned_graph
                 .add_edge(edge.source(), edge.target(), scope)
-                .map_err(|_| ProjectGraphError::WouldCycle {
-                    source_id: self.label_index(edge.source()),
-                    target_id: self.label_index(edge.target()),
+                .map_err(|_| {
+                    let cycle = find_cycle_in_scope(&graph, edge.source(), edge.target(), &scope)
+                        .unwrap_or_else(|| vec![edge.source(), edge.target()]);
+
+                    ProjectGraphError::would_cycle(
+                        cycle
+                            .into_iter()
+                            .map(|index| self.label_index(index))
+                            .collect(),
+                        &scope,
+                    )
                 })?;
         }
 
@@ -616,20 +606,6 @@ mod tests {
             project_graph.partitioned_toposort(ScopePartition::Development),
             [Id::raw("a"), Id::raw("b")]
         );
-    }
-
-    #[test]
-    fn would_cycle_for_self_loops_in_either_partition() {
-        let mut graph = DiGraph::<(), DependencyScope>::new();
-        let a = graph.add_node(());
-
-        assert!(would_cycle_in_scope(
-            &graph,
-            a,
-            a,
-            &DependencyScope::Production
-        ));
-        assert!(would_cycle_in_scope(&graph, a, a, &DependencyScope::Build));
     }
 
     #[test]

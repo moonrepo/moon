@@ -2513,6 +2513,20 @@ tasks:
         }
 
         #[tokio::test(flavor = "multi_thread")]
+        async fn by_project_with_a_scoped_id() {
+            let (_sandbox, graph) = build_graph_from_fixture("query-scoped").await;
+            let query = |input: &str| {
+                get_ids_from_projects(graph.query_projects(build_query(input).unwrap()).unwrap())
+            };
+
+            assert_eq!(query("project~*"), vec!["@acme/core", "@acme/utils", "app"]);
+            assert_eq!(query("project~*core*"), vec!["@acme/core"]);
+            assert_eq!(query("project!~*utils"), vec!["@acme/core", "app"]);
+            assert_eq!(query("project~@acme/*"), vec!["@acme/core", "@acme/utils"]);
+            assert_eq!(query("projectTag~*web"), vec!["@acme/core", "app"]);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
         async fn by_project_type() {
             let (_sandbox, graph) = build_graph_from_fixture("query").await;
 

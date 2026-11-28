@@ -817,3 +817,146 @@ mod matches_list {
         assert!(matches(ComparisonOperator::NotLike, &["runner-*"], &[]));
     }
 }
+
+mod matches_like {
+    use super::*;
+
+    fn condition(op: ComparisonOperator, values: &[&str]) -> Condition<'static> {
+        Condition::Field {
+            field: Field::Project(value_list(values)),
+            op,
+        }
+    }
+
+    fn matches_id(op: ComparisonOperator, patterns: &[&str], id: &str) -> bool {
+        let cond = condition(op, patterns);
+
+        let Condition::Field {
+            field: Field::Project(values),
+            ..
+        } = &cond
+        else {
+            unreachable!();
+        };
+
+        cond.matches(values, id).unwrap()
+    }
+
+    fn matches_path(op: ComparisonOperator, patterns: &[&str], path: &str) -> bool {
+        let cond = condition(op, patterns);
+
+        let Condition::Field {
+            field: Field::Project(values),
+            ..
+        } = &cond
+        else {
+            unreachable!();
+        };
+
+        cond.matches_path(values, path).unwrap()
+    }
+
+    #[test]
+    fn star_matches_across_the_scope_of_an_id() {
+        assert!(matches_id(ComparisonOperator::Like, &["*"], "@acme/core"));
+        assert!(matches_id(ComparisonOperator::Like, &["*"], "app"));
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["*core*"],
+            "@acme/core"
+        ));
+        assert!(!matches_id(
+            ComparisonOperator::Like,
+            &["*core*"],
+            "@acme/utils"
+        ));
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["*/core"],
+            "@acme/core"
+        ));
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["scope/*"],
+            "scope/a/b"
+        ));
+    }
+
+    #[test]
+    fn bare_wildcard_matches_every_id() {
+        assert!(matches_id(ComparisonOperator::Like, &["*"], "@acme/a/b"));
+        assert!(matches_id(ComparisonOperator::Like, &["**"], "@acme/core"));
+        assert!(!matches_id(
+            ComparisonOperator::NotLike,
+            &["*"],
+            "@acme/core"
+        ));
+        assert!(!matches_id(ComparisonOperator::NotLike, &["*"], "app"));
+    }
+
+    #[test]
+    fn question_mark_matches_a_slash_in_an_id() {
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["@acme?core"],
+            "@acme/core"
+        ));
+        assert!(!matches_id(
+            ComparisonOperator::Like,
+            &["@acme?core"],
+            "@acme//core"
+        ));
+    }
+
+    #[test]
+    fn not_like_excludes_a_scoped_id() {
+        assert!(!matches_id(
+            ComparisonOperator::NotLike,
+            &["*utils"],
+            "@acme/utils"
+        ));
+        assert!(matches_id(
+            ComparisonOperator::NotLike,
+            &["*utils"],
+            "@acme/core"
+        ));
+        assert!(matches_id(ComparisonOperator::NotLike, &["*utils"], "app"));
+    }
+
+    #[test]
+    fn keeps_the_rest_of_the_glob_syntax_for_ids() {
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["@acme/*"],
+            "@acme/core"
+        ));
+        assert!(!matches_id(ComparisonOperator::Like, &["@acme/*"], "app"));
+        assert!(matches_id(ComparisonOperator::Like, &["{b,d}"], "d"));
+        assert!(!matches_id(ComparisonOperator::Like, &["{b,d}"], "c"));
+        assert!(matches_id(ComparisonOperator::Like, &["[ab]-?"], "b-1"));
+        assert!(matches_id(
+            ComparisonOperator::Like,
+            &["@acme/**"],
+            "@acme/core"
+        ));
+    }
+
+    #[test]
+    fn star_doesnt_match_across_a_path_separator() {
+        assert!(!matches_path(
+            ComparisonOperator::Like,
+            &["*"],
+            "packages/core"
+        ));
+        assert!(matches_path(
+            ComparisonOperator::Like,
+            &["packages/*"],
+            "packages/core"
+        ));
+        assert!(matches_path(
+            ComparisonOperator::NotLike,
+            &["*"],
+            "packages/core"
+        ));
+    }
+}

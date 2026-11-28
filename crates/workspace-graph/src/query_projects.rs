@@ -103,7 +103,7 @@ impl WorkspaceGraph {
                         Field::ProjectLayer(types) => condition.matches_enum(types, &project.layer),
                         Field::ProjectId(ids) => condition.matches(ids, &project.id),
                         Field::ProjectSource(sources) => {
-                            condition.matches(sources, &project.source)
+                            condition.matches_path(sources, &project.source)
                         }
                         Field::ProjectStack(types) => condition.matches_enum(types, &project.stack),
                         Field::ProjectTag(tags) => {

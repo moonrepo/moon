@@ -11,6 +11,11 @@
   closed it. It now names every project in the cycle, like `a → b → c → a`, and suggests making one
   of its dependencies a development (or production) dependency, as cycles between the two are
   allowed.
+- Fixed an issue where a `*` in a like query (`~` or `!~`) didn't match the `/` of a scoped ID, like
+  `@acme/core`. So `project~*` left out scoped projects, `project~*core*` matched nothing, and
+  `project!~*utils` kept `@acme/utils`. For identifiers (project IDs and aliases, tags, task IDs,
+  and toolchain IDs), a `*` now also matches `/`. `projectSource` is a path, so a `*` still doesn't
+  match `/` there.
 
 ## 2.6.6
 

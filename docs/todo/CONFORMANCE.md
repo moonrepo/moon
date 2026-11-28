@@ -66,7 +66,7 @@ nothing is fixed yet. What to tell the suite is collected in
 
 | Item                                                                                                                            | Cases                                                                                    | Status                                                                 |
 | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [`*` in a query doesn't match the `/` of a scoped ID](#-in-a-query-doesnt-match-the--of-a-scoped-id)                            | `129zd9`, `9sdepe`, `819een`                                                             | Planned for master                                                     |
+| [`*` in a query doesn't match the `/` of a scoped ID](#-in-a-query-doesnt-match-the--of-a-scoped-id)                            | `129zd9`, `9sdepe`, `819een`                                                             | Fixed                                                                  |
 | [Workspace members with parentheses fail every command](#workspace-members-with-parentheses-fail-every-command)                 | `02etfh`                                                                                 | Planned for master                                                     |
 | [A package that lists itself fails the project graph](#a-package-that-lists-itself-fails-the-project-graph)                     | None in the list (the suite's `iqehcx`)                                                  | Fixed                                                                  |
 | [Package cycles fail the project graph](#package-cycles-fail-the-project-graph)                                                 | `2tqi78`, `g0td5n`, `hjccqa`, `u9fs3j`                                                   | Clearer error fixed on master, allowing cycles not yet decided for 3.0 |
@@ -442,20 +442,18 @@ nothing, so the run fails with "No tasks found" (`9sdepe`), and `project!~*utils
 `@acme/utils` (`819een`). `moon query projects` on `master` shows the same. Tags and task IDs can
 contain `/` too.
 
-### Plan
+### Fix
 
-Decided on 2026-11-28: fix on `master`, in this audit's worktree, for every ID field. It only
-changes what matches IDs that contain `/`.
-
-1. Match the ID fields (`project`, `projectAlias`, `projectId`, `projectTag` or `tag`, `task`,
-   `taskTag`, and `taskToolchain`) so that `*` also matches `/`, in `query_projects.rs` and
-   `query_tasks.rs` of `moon_workspace_graph`. Path fields (`projectSource`) keep the path glob. To
-   keep the rest of the glob syntax (`?`, `[...]`, `{a,b}`), the simplest way is to keep wax, and
-   swap `/` for a character that isn't a separator in both the pattern and the ID.
-2. `project~@acme/*` and `project~*/core` match as before. `project~*` now includes scoped projects.
-3. Docs: say in the MQL docs that `*` in an ID pattern matches `/`.
-
-Tests: `moon_query` tests for the matcher, and workspace graph query tests with scoped IDs.
+Fixed on `master` (decided on 2026-11-28), for every ID field, with starbase's globs only.
+`Condition::matches` now matches like patterns so that `*` (and `?`) also match `/`: a bare `*`
+matches every ID without a glob, and other patterns are matched with starbase's `GlobSet`, with `/`
+swapped for a character that isn't a separator, in both the pattern and the ID, and `**` collapsed
+into `*`. The rest of the glob syntax (`?`, `[...]`, `{a,b}`) keeps working. It's used for the ID
+fields (`project`, `projectAlias`, `projectId`, `projectTag` or `tag`, `task`, `taskTag`, and
+`taskToolchain`). The new `Condition::matches_path` keeps the path glob for `projectSource`.
+`project~@acme/*` and `project~*/core` match as before, and `project~*` now includes scoped
+projects. The MQL docs say how `*` matches. Tests: `moon_query`, `matches_like::*`, and
+`moon_project_graph`, `query::by_project_with_a_scoped_id`.
 
 ## Workspace members with parentheses fail every command
 

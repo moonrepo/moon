@@ -5,10 +5,10 @@
 #### 🐞 Fixes
 
 - Fixed an issue where running moon from a subdirectory of the workspace produced different task
-  hashes than running it from the root, so nothing hit the cache, and moon installed dependencies for
-  the project alone. Toolchain versions are inherited from the workspace root's `.prototools` again,
-  and the proto environment of toolchain plugins is rooted at the workspace instead of the working
-  directory, so dependency roots and lockfiles above the working directory are found.
+  hashes than running it from the root, so nothing hit the cache, and moon installed dependencies
+  for the project alone. Toolchain versions are inherited from the workspace root's `.prototools`
+  again, and the proto environment of toolchain plugins is rooted at the workspace instead of the
+  working directory, so dependency roots and lockfiles above the working directory are found.
 - Fixed an issue where `moon mcp` did not exit when its stdin was closed, which is how an MCP client
   stops a stdio server. When a client exited without stopping the server, like when it was killed,
   the server kept running in the background.

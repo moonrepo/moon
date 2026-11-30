@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.6.8
 
 > This is a re-release of v2.6.7 as it failed to publish.
 

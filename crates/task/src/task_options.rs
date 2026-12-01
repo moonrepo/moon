@@ -1,8 +1,8 @@
 use moon_common::cacheable;
 use moon_config::{
     Input, MergeStrategy, TaskOperatingSystem, TaskOptionAffectedFilesPattern, TaskOptionCache,
-    TaskOptionEnvOverride, TaskOptionOnFailure, TaskOptionRunInCI, TaskOutputStyle, TaskPriority,
-    TaskUnixShell, TaskWindowsShell, is_default, is_false, is_true,
+    TaskOptionEnvOverride, TaskOptionLock, TaskOptionOnFailure, TaskOptionRunInCI, TaskOutputStyle,
+    TaskPriority, TaskUnixShell, TaskWindowsShell, is_default, is_false, is_true,
 };
 use std::fmt;
 
@@ -73,6 +73,9 @@ cacheable!(
         #[serde(skip_serializing_if = "is_false")]
         pub interactive: bool,
 
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub lock: Option<TaskOptionLock>,
+
         #[serde(skip_serializing_if = "is_default")]
         pub merge_args: MergeStrategy,
 
@@ -96,9 +99,6 @@ cacheable!(
 
         #[serde(skip_serializing_if = "is_default")]
         pub merge_toolchains: MergeStrategy,
-
-        #[serde(skip_serializing_if = "Option::is_none")]
-        pub mutex: Option<String>,
 
         #[serde(skip_serializing_if = "Option::is_none")]
         pub on_failure: Option<TaskOptionOnFailure>,
@@ -168,6 +168,7 @@ impl Default for TaskOptions {
             infer_inputs: false,
             internal: false,
             interactive: false,
+            lock: None,
             merge_args: MergeStrategy::Append,
             merge_checks: MergeStrategy::Append,
             merge_deps: MergeStrategy::Append,
@@ -176,7 +177,6 @@ impl Default for TaskOptions {
             merge_outputs: MergeStrategy::Append,
             merge_tags: MergeStrategy::Append,
             merge_toolchains: MergeStrategy::Append,
-            mutex: None,
             on_failure: None,
             os: None,
             output_style: None,

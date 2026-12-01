@@ -276,12 +276,12 @@ impl Operation {
         Self::new(OperationMeta::HashGeneration(Default::default()))
     }
 
-    pub fn no_operation() -> Self {
-        Self::new(OperationMeta::NoOperation)
+    pub fn lock_acquisition() -> Self {
+        Self::new(OperationMeta::LockAcquisition)
     }
 
-    pub fn mutex_acquisition() -> Self {
-        Self::new(OperationMeta::MutexAcquisition)
+    pub fn no_operation() -> Self {
+        Self::new(OperationMeta::NoOperation)
     }
 
     pub fn output_hydration() -> Self {

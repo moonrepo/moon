@@ -120,6 +120,51 @@ config_untagged_enum!(
 );
 
 config_enum!(
+    /// The type of locking mechanism for task synchronization.
+    #[derive(Config)]
+    #[serde(tag = "type")]
+    pub enum TaskOptionLock {
+        /// A multi-process file system lock that only allows 1 concurrent holder.
+        File {
+            /// Unique name of the lock.
+            name: String,
+        },
+        /// A single-process in-memory mutex lock that only allows 1 concurrent holder.
+        Mutex {
+            /// Unique name of the lock.
+            name: String,
+        },
+        /// A single-process in-memory semaphore lock that allows 1 or more concurrent holders.
+        Semaphore {
+            /// Unique name of the lock.
+            name: String,
+
+            /// The number of concurrent holders allowed.
+            #[setting(default = 8)]
+            permits: u8,
+        },
+    }
+);
+
+impl TaskOptionLock {
+    pub fn get_name(&self) -> &str {
+        match self {
+            Self::File { name } => name,
+            Self::Mutex { name } => name,
+            Self::Semaphore { name, .. } => name,
+        }
+    }
+
+    pub fn get_type(&self) -> &str {
+        match self {
+            Self::File { .. } => "file",
+            Self::Mutex { .. } => "mutex",
+            Self::Semaphore { .. } => "semaphore",
+        }
+    }
+}
+
+config_enum!(
     /// The environment in which to apply task caching.
     #[derive(Config)]
     pub enum TaskOptionCache {
@@ -370,6 +415,12 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub internal: Option<bool>,
 
+        /// Creates an exclusive lock on a virtual resource, preventing other
+        /// tasks using the same resource from running concurrently.
+        /// @since 3.0.0
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub lock: Option<TaskOptionLock>,
+
         /// The default strategy to use when merging `args`, `checks`, `deps`,
         /// `env`, `inputs`, `outputs`, `tags`, and `toolchains` with an inherited
         /// task. Can be overridden with the other field-specific merge options.
@@ -410,12 +461,6 @@ config_struct!(
         /// @since 2.0.0
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub merge_toolchains: Option<MergeStrategy>,
-
-        /// Creates an exclusive lock on a virtual resource, preventing other
-        /// tasks using the same resource from running concurrently.
-        /// @since 1.24.0
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub mutex: Option<String>,
 
         /// How a failure of the task affects the action pipeline. When `allow`,
         /// the task can fail without failing the pipeline. When `expect`, the

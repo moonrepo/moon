@@ -1,13 +1,42 @@
 use moon_affected::Affected;
+use moon_cache::CacheEngine;
 use moon_common::path::WorkspaceRelativePathBuf;
-use moon_config::TaskOutputStyle;
+use moon_config::{TaskOptionLock, TaskOutputStyle};
 use moon_target::{Target, TargetLocator};
 use rustc_hash::{FxHashMap, FxHashSet};
 use scc::hash_map::Entry;
 use serde::{Deserialize, Serialize};
+use starbase_utils::fs::FileLock;
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
+
+pub enum TargetLockGuard {
+    File(FileLock),
+    Mutex(OwnedMutexGuard<()>),
+    Semaphore(OwnedSemaphorePermit),
+}
+
+#[derive(Clone, Debug)]
+pub enum TargetLock {
+    File(String),
+    Mutex(Arc<Mutex<()>>),
+    Semaphore(Arc<Semaphore>),
+}
+
+impl TargetLock {
+    pub async fn lock(&self, cache_engine: &CacheEngine) -> miette::Result<TargetLockGuard> {
+        match self {
+            TargetLock::File(name) => Ok(TargetLockGuard::File(cache_engine.create_lock(name)?)),
+            TargetLock::Mutex(mutex) => {
+                Ok(TargetLockGuard::Mutex(mutex.clone().lock_owned().await))
+            }
+            TargetLock::Semaphore(semaphore) => Ok(TargetLockGuard::Semaphore(
+                semaphore.clone().acquire_owned().await.unwrap(),
+            )),
+        }
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "state", content = "hash", rename_all = "kebab-case")]
@@ -72,14 +101,14 @@ pub struct ActionContext {
     /// Initial target locators passed to `moon run`, `moon ci`, etc.
     pub initial_targets: FxHashSet<TargetLocator>,
 
-    /// Active mutexes for tasks to acquire locks against.
-    /// @mutable
-    #[serde(skip)]
-    pub named_mutexes: scc::HashMap<String, Arc<Mutex<()>>>,
-
     /// Dependency edges that were intentionally ignored by graph options.
     #[serde(default, skip_serializing_if = "FxHashMap::is_empty")]
     pub ignored_dependencies: FxHashMap<Target, FxHashSet<Target>>,
+
+    /// Active locks for tasks to acquire locks against.
+    /// @mutable
+    #[serde(skip)]
+    pub named_locks: scc::HashMap<String, TargetLock>,
 
     /// Output style passed on the command line (via `--output-style`), which
     /// overrides the `outputStyle` option of every task. Because it was
@@ -106,13 +135,23 @@ pub struct ActionContext {
 }
 
 impl ActionContext {
-    pub async fn get_or_create_mutex(&self, name: &str) -> Arc<Mutex<()>> {
-        match self.named_mutexes.entry_async(name.to_owned()).await {
-            Entry::Occupied(entry) => Arc::clone(&entry),
+    pub async fn get_or_create_lock(&self, lock: &TaskOptionLock) -> miette::Result<TargetLock> {
+        match self
+            .named_locks
+            .entry_async(lock.get_name().to_owned())
+            .await
+        {
+            Entry::Occupied(entry) => Ok(entry.get().clone()),
             Entry::Vacant(entry) => {
-                let mutex = Arc::new(Mutex::new(()));
-                entry.insert_entry(Arc::clone(&mutex));
-                mutex
+                let lock = match lock {
+                    TaskOptionLock::File { name } => TargetLock::File(name.to_owned()),
+                    TaskOptionLock::Mutex { .. } => TargetLock::Mutex(Arc::new(Mutex::new(()))),
+                    TaskOptionLock::Semaphore { permits, .. } => {
+                        TargetLock::Semaphore(Arc::new(Semaphore::new(*permits as usize)))
+                    }
+                };
+                entry.insert_entry(lock.clone());
+                Ok(lock)
             }
         }
     }

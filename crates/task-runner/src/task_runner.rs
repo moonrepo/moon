@@ -588,29 +588,31 @@ impl<'task> TaskRunner<'task> {
         // Execute the command and gather all attempts made
         let executor = TaskExecutor::new(self.app_context, self.project, self.task, node, command);
 
-        let result = if let Some(mutex_name) = &self.task.options.mutex {
-            let mut operation = Operation::mutex_acquisition();
+        let result = if let Some(lock) = &self.task.options.lock {
+            let mut operation = Operation::lock_acquisition();
 
             debug!(
                 task_target = self.task.target.as_str(),
-                mutex = mutex_name,
-                "Waiting to acquire task mutex lock"
+                lock = lock.get_name(),
+                type = lock.get_type(),
+                "Waiting to acquire task lock"
             );
 
-            let mutex = context.get_or_create_mutex(mutex_name).await;
-            let _guard = mutex.lock().await;
+            let locked = context.get_or_create_lock(lock).await?;
+            let _guard = locked.lock(&self.app_context.cache_engine).await;
 
             debug!(
                 task_target = self.task.target.as_str(),
-                mutex = mutex_name,
-                "Acquired task mutex lock"
+                lock = lock.get_name(),
+                type = lock.get_type(),
+                "Acquired task lock"
             );
 
             operation.finish(ActionStatus::Passed);
 
             self.operations.push(operation);
 
-            // Or while it was waiting on the mutex
+            // Or while it was waiting on the lock
             if context.should_stop(&self.task.target) {
                 self.skip_stopped()?;
 

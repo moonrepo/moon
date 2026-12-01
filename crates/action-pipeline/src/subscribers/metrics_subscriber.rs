@@ -623,7 +623,7 @@ mod tests {
             let mut action = create_task_action(ActionStatus::Passed);
 
             // Never finished, so no duration was captured
-            action.operations.push(Operation::mutex_acquisition());
+            action.operations.push(Operation::lock_acquisition());
 
             harness.subscriber.record_action(&action);
 

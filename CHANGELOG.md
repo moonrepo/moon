@@ -64,11 +64,10 @@
     `name`, like `lock: { type: 'mutex', name: 'db' }` instead of `mutex: 'db'`. A `mutex` lock
     allows 1 task at a time within the moon process (the previous behavior), a `file` lock allows 1
     task at a time across all moon processes in the workspace, and a `semaphore` lock allows up to
-    `permits` tasks at a time (defaults to 8) within the moon process. Tasks that share a lock name
-    must configure the same type and permits, otherwise they fail to run. The old option has been
-    removed, and fails validation. The task options in `moon task --json`, the `mutex-acquisition`
-    operation in run reports (now `lock-acquisition`), and the `@moonrepo/types` types have been
-    updated to match.
+    `permits` tasks at a time (defaults to 8) within the moon process. Tasks only share a lock when
+    its type, name, and permits all match. The old option has been removed, and fails validation.
+    The task options in `moon task --json`, the `mutex-acquisition` operation in run reports (now
+    `lock-acquisition`), and the `@moonrepo/types` types have been updated to match.
   - Renamed the `generator` setting in `.moon/workspace.*` to `codegen`. Use `codegen.templates`
     instead of `generator.templates`. The old setting has been removed, and fails validation. The
     `GeneratorConfig` types in `@moonrepo/types` have been renamed to `CodegenConfig`.

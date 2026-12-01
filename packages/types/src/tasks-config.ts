@@ -942,6 +942,30 @@ export type PartialTaskOptionEnvFile = boolean | string | string[];
 /** Which task environment variables override system environment variables. */
 export type PartialTaskOptionEnvOverride = boolean | string[];
 
+/** The type of locking mechanism for task synchronization. */
+export type PartialTaskOptionLock =
+	| {
+			/** Unique name of the lock. */
+			name?: string | null;
+			type: 'file';
+	  }
+	| {
+			/** Unique name of the lock. */
+			name?: string | null;
+			type: 'mutex';
+	  }
+	| {
+			/** Unique name of the lock. */
+			name?: string | null;
+			/**
+			 * The number of concurrent holders allowed. Defaults to 8.
+			 *
+			 * @default 8
+			 */
+			permits?: number | null;
+			type: 'semaphore';
+	  };
+
 /** Options to control task inheritance, execution, and more. */
 export interface PartialTaskOptionsConfig {
 	/** The pattern in which affected files will be passed to the task. */
@@ -1004,7 +1028,7 @@ export interface PartialTaskOptionsConfig {
 	 *
 	 * @since 3.0.0
 	 */
-	lock?: TaskOptionLock | null;
+	lock?: PartialTaskOptionLock | null;
 	/**
 	 * The default strategy to use when merging `args`, `checks`, `deps`,
 	 * `env`, `inputs`, `outputs`, `tags`, and `toolchains` with an inherited

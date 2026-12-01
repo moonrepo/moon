@@ -2096,10 +2096,12 @@ mod task_runner {
 
                     assert_eq!(operation.status, ActionStatus::Passed);
 
-                    // Registered by name, for other tasks to share
-                    let lock = context.named_locks.get_async("lock").await.unwrap();
+                    // Registered once, and shared by tasks with the same config
+                    assert_eq!(context.named_locks.len(), 1, "{task_id}");
 
-                    assert!(lock.get().is_compatible(&config), "{task_id}");
+                    context.get_or_create_lock(&config).await;
+
+                    assert_eq!(context.named_locks.len(), 1, "{task_id}");
                 }
             }
 
@@ -2159,11 +2161,9 @@ mod task_runner {
                 );
             }
 
-            #[tokio::test(flavor = "multi_thread")]
-            #[should_panic(
-                expected = "to be a semaphore with 2 permits, but another task has already acquired it as a mutex"
-            )]
-            async fn errors_if_created_with_another_type() {
+            // Locks are unique per type, name, and permits, so a lock that's
+            // fully held doesn't block a task whose lock differs in any of them
+            async fn runs_while_another_lock_is_held(other: TaskOptionLock) {
                 let container = TaskRunnerContainer::new_os("runner", "with-lock-semaphore").await;
                 container.sandbox.enable_git();
 
@@ -2173,32 +2173,57 @@ mod task_runner {
 
                 setup_exec_state(&mut runner);
 
-                context
-                    .get_or_create_lock(&TaskOptionLock::Mutex {
-                        name: "lock".into(),
-                    })
-                    .await;
+                // All of its permits are held by other tasks
+                let lock = context.get_or_create_lock(&other).await;
+                let mut guards = vec![];
 
-                runner.execute(&context, &node).await.unwrap();
+                for _ in 0..5 {
+                    match tokio::time::timeout(
+                        std::time::Duration::from_millis(100),
+                        lock.lock(&container.app_context.cache_engine),
+                    )
+                    .await
+                    {
+                        Ok(guard) => guards.push(guard.unwrap()),
+                        Err(_) => break,
+                    };
+                }
+
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(60),
+                    runner.execute(&context, &node),
+                )
+                .await
+                .expect("waited on a lock with a different config")
+                .unwrap();
+
+                assert_eq!(context.named_locks.len(), 2);
+                assert_eq!(
+                    runner.operations.get_last_execution().unwrap().status,
+                    ActionStatus::Passed
+                );
             }
 
             #[tokio::test(flavor = "multi_thread")]
-            #[should_panic(
-                expected = "to be a semaphore with 2 permits, but another task has already acquired it as a semaphore with 5 permits"
-            )]
-            async fn errors_if_created_with_other_permits() {
-                let container = TaskRunnerContainer::new_os("runner", "with-lock-semaphore").await;
-                container.sandbox.enable_git();
+            async fn doesnt_share_with_another_type() {
+                runs_while_another_lock_is_held(TaskOptionLock::Mutex {
+                    name: "lock".into(),
+                })
+                .await;
+            }
 
-                let mut runner = container.create_runner();
-                let node = container.create_action_node();
-                let context = ActionContext::default();
+            #[tokio::test(flavor = "multi_thread")]
+            async fn doesnt_share_with_other_permits() {
+                runs_while_another_lock_is_held(semaphore(5)).await;
+            }
 
-                setup_exec_state(&mut runner);
-
-                context.get_or_create_lock(&semaphore(5)).await;
-
-                runner.execute(&context, &node).await.unwrap();
+            #[tokio::test(flavor = "multi_thread")]
+            async fn doesnt_share_with_another_name() {
+                runs_while_another_lock_is_held(TaskOptionLock::Semaphore {
+                    name: "other".into(),
+                    permits: 2,
+                })
+                .await;
             }
         }
 

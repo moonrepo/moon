@@ -63,16 +63,6 @@ impl TargetLock {
     }
 }
 
-impl fmt::Display for TargetLock {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::File(..) => write!(f, "file lock"),
-            Self::Mutex(_) => write!(f, "mutex"),
-            Self::Semaphore(_, permits) => write!(f, "semaphore({permits})"),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "state", content = "hash", rename_all = "kebab-case")]
 pub enum TargetState {

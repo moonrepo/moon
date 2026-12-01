@@ -1733,8 +1733,9 @@ tasks:
         permits: 2
 ```
 
-Tasks that share a lock `name` must configure the same `type` (and `permits` for semaphores),
-otherwise the task fails to run. The lock is held for as long as the task runs, so avoid locking
+A lock is identified by its `type` and `name` (and `permits` for semaphores), so tasks only share a
+lock when all of them match. For example, a `mutex` and a `semaphore` named `db` are separate locks,
+and don't limit each other. The lock is held for as long as the task runs, so avoid locking
 [`persistent`](#persistent) tasks that other tasks run alongside, as they would wait forever.
 
 #### `merge`<VersionLabel version="1.29.0" />

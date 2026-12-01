@@ -98,12 +98,11 @@ pub fn detect_moon_environment(
 
 /// Detect information for proto from the environment.
 #[instrument]
-pub fn detect_proto_environment(
-    working_dir: &Path,
-    workspace_root: &Path,
-) -> miette::Result<Arc<ProtoEnvironment>> {
+pub fn detect_proto_environment(workspace_root: &Path) -> miette::Result<Arc<ProtoEnvironment>> {
     let mut env = ProtoEnvironment::new()?;
-    env.working_dir = working_dir.to_path_buf();
+    // Not the cwd: proto mounts its working dir into plugins as `/cwd`, which hides
+    // the workspace above it, and it reads `.prototools` from there.
+    env.working_dir = workspace_root.to_path_buf();
     env.trust.add_trusted_path(workspace_root);
 
     Ok(Arc::new(env))
@@ -229,7 +228,9 @@ mod test {
             sandbox.create_file("workspace/apps/web/.prototools", "");
 
             let root = sandbox.path().join("workspace");
-            let env = detect_proto_environment(&root.join("apps/web"), &root).unwrap();
+            let env = detect_proto_environment(&root).unwrap();
+
+            assert_eq!(env.working_dir, root);
 
             // All configs are trusted in CI, so ignore that
             let mut trust = env.trust.clone();

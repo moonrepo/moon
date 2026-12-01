@@ -158,8 +158,7 @@ impl WorkspaceWatcher {
     async fn reset_proto(&mut self, state: &AtomicDaemonState) -> miette::Result<()> {
         debug!("Updating proto environment");
 
-        self.session.proto_env =
-            detect_proto_environment(&self.session.working_dir, &self.session.workspace_root)?;
+        self.session.proto_env = detect_proto_environment(&self.session.workspace_root)?;
         self.session.reset_components();
         self.rebuild_context(state).await?;
 

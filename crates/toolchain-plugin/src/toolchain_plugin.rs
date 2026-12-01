@@ -612,7 +612,7 @@ impl ToolchainPlugin {
                 .cache_func_with("locate_dependencies_root", input)
                 .await?;
 
-            return Ok(self.to_dependencies_workspace(output));
+            return self.to_dependencies_workspace(output);
         }
 
         Ok(None)
@@ -660,21 +660,28 @@ impl ToolchainPlugin {
             .into());
         }
 
-        Ok(output
+        output
             .roots
             .into_iter()
             .map(|output| self.to_dependencies_workspace(output))
-            .collect())
+            .collect()
     }
 
     fn to_dependencies_workspace(
         &self,
         output: LocateDependenciesRootOutput,
-    ) -> Option<DependenciesWorkspace> {
-        output.root.map(|root| DependenciesWorkspace {
+    ) -> miette::Result<Option<DependenciesWorkspace>> {
+        let Some(root) = output.root else {
+            return Ok(None);
+        };
+
+        Ok(Some(DependenciesWorkspace {
             root: self.to_real_path(&root).to_path_buf(),
-            members: output.members,
-        })
+            members: output
+                .members
+                .map(|members| normalize_member_globs(&self.id, members))
+                .transpose()?,
+        }))
     }
 
     #[instrument(skip(self))]

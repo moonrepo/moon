@@ -7,7 +7,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use scc::hash_map::Entry;
 use serde::{Deserialize, Serialize};
 use starbase_utils::fs::FileLock;
-use std::fmt;
 use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;

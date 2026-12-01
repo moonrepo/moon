@@ -598,8 +598,8 @@ impl<'task> TaskRunner<'task> {
                 "Waiting to acquire task lock"
             );
 
-            let locked = context.get_or_create_lock(lock).await?;
-            let _guard = locked.lock(&self.app_context.cache_engine).await;
+            let locked = context.get_or_create_lock(lock).await;
+            let _guard = locked.lock(&self.app_context.cache_engine).await?;
 
             debug!(
                 task_target = self.task.target.as_str(),

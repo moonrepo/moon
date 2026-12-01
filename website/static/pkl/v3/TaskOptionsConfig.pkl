@@ -46,6 +46,12 @@ interactive: Boolean?
 @Since { version = "1.23.0" }
 internal: Boolean?
 
+/// Acquires a lock on a virtual resource before running the task,
+/// limiting how many tasks that use the same resource (lock name)
+/// can run concurrently. Replaces the `mutex` option.
+@Since { version = "3.0.0" }
+lock: TaskOptionLock?
+
 /// The default strategy to use when merging `args`, `checks`, `deps`,
 /// `env`, `inputs`, `outputs`, `tags`, and `toolchains` with an inherited
 /// task. Can be overridden with the other field-specific merge options.
@@ -77,11 +83,6 @@ mergeTags: MergeStrategy?
 /// The strategy to use when merging `toolchains` with an inherited task.
 @Since { version = "2.0.0" }
 mergeToolchains: MergeStrategy?
-
-/// Creates an exclusive lock on a virtual resource, preventing other
-/// tasks using the same resource from running concurrently.
-@Since { version = "1.24.0" }
-mutex: String?
 
 /// How a failure of the task affects the action pipeline. When `allow`,
 /// the task can fail without failing the pipeline. When `expect`, the
@@ -163,6 +164,9 @@ typealias TaskOptionEnvFile = Boolean | String | Listing<String>
 /// Which task environment variables override system environment variables.
 typealias TaskOptionEnvOverride = Boolean | Listing<String>
 
+/// The type of locking mechanism for task synchronization.
+typealias TaskOptionLock = TaskOptionLockFile | TaskOptionLockMutex | TaskOptionLockSemaphore
+
 /// How a failure of the task affects the action pipeline.
 typealias TaskOptionOnFailure = "allow" | "expect"
 
@@ -181,3 +185,33 @@ typealias TaskUnixShell = *"bash" | "elvish" | "fish" | "ion" | "murex" | "nu" |
 
 /// A list of available shells on Windows.
 typealias TaskWindowsShell = "bash" | "elvish" | "fish" | "murex" | "nu" | *"pwsh" | "powershell" | "xonsh"
+
+/// A file system lock that only allows 1 concurrent holder,
+/// across all moon processes running in the workspace.
+class TaskOptionLockFile {
+  /// Unique name of the lock.
+  name: String
+
+  type: "file"
+}
+
+/// An in-memory mutex lock that only allows 1 concurrent holder,
+/// within the current moon process.
+class TaskOptionLockMutex {
+  /// Unique name of the lock.
+  name: String
+
+  type: "mutex"
+}
+
+/// An in-memory semaphore lock that allows 1 or more concurrent holders,
+/// within the current moon process.
+class TaskOptionLockSemaphore {
+  /// Unique name of the lock.
+  name: String
+
+  /// The number of concurrent holders allowed. Defaults to 8.
+  permits: UInt8 = 8
+
+  type: "semaphore"
+}

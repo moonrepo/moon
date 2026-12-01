@@ -631,7 +631,7 @@ mod tests {
             let names = points
                 .iter()
                 .filter(|(_, attrs, _)| {
-                    attrs.contains(&("operation".to_owned(), "mutex-acquisition".to_owned()))
+                    attrs.contains(&("operation".to_owned(), "lock-acquisition".to_owned()))
                 })
                 .map(|(name, _, _)| name.as_str())
                 .collect::<Vec<_>>();

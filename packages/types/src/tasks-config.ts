@@ -364,6 +364,30 @@ export type TaskOptionEnvFile = boolean | string | string[];
 /** Which task environment variables override system environment variables. */
 export type TaskOptionEnvOverride = boolean | string[];
 
+/** The type of locking mechanism for task synchronization. */
+export type TaskOptionLock =
+	| {
+			/** Unique name of the lock. */
+			name: string;
+			type: 'file';
+	  }
+	| {
+			/** Unique name of the lock. */
+			name: string;
+			type: 'mutex';
+	  }
+	| {
+			/** Unique name of the lock. */
+			name: string;
+			/**
+			 * The number of concurrent holders allowed. Defaults to 8.
+			 *
+			 * @default 8
+			 */
+			permits?: number;
+			type: 'semaphore';
+	  };
+
 /** The strategy in which to merge two configuration values. */
 export type MergeStrategy = 'append' | 'prepend' | 'preserve' | 'replace';
 
@@ -465,6 +489,14 @@ export interface TaskOptionsConfig {
 	 */
 	internal?: boolean | null;
 	/**
+	 * Acquires a lock on a virtual resource before running the task,
+	 * limiting how many tasks that use the same resource (lock name)
+	 * can run concurrently. Replaces the `mutex` option.
+	 *
+	 * @since 3.0.0
+	 */
+	lock?: TaskOptionLock | null;
+	/**
 	 * The default strategy to use when merging `args`, `checks`, `deps`,
 	 * `env`, `inputs`, `outputs`, `tags`, and `toolchains` with an inherited
 	 * task. Can be overridden with the other field-specific merge options.
@@ -498,13 +530,6 @@ export interface TaskOptionsConfig {
 	 * @since 2.0.0
 	 */
 	mergeToolchains?: MergeStrategy | null;
-	/**
-	 * Creates an exclusive lock on a virtual resource, preventing other
-	 * tasks using the same resource from running concurrently.
-	 *
-	 * @since 1.24.0
-	 */
-	mutex?: string | null;
 	/**
 	 * How a failure of the task affects the action pipeline. When `allow`,
 	 * the task can fail without failing the pipeline. When `expect`, the
@@ -973,6 +998,14 @@ export interface PartialTaskOptionsConfig {
 	 */
 	internal?: boolean | null;
 	/**
+	 * Acquires a lock on a virtual resource before running the task,
+	 * limiting how many tasks that use the same resource (lock name)
+	 * can run concurrently. Replaces the `mutex` option.
+	 *
+	 * @since 3.0.0
+	 */
+	lock?: TaskOptionLock | null;
+	/**
 	 * The default strategy to use when merging `args`, `checks`, `deps`,
 	 * `env`, `inputs`, `outputs`, `tags`, and `toolchains` with an inherited
 	 * task. Can be overridden with the other field-specific merge options.
@@ -1006,13 +1039,6 @@ export interface PartialTaskOptionsConfig {
 	 * @since 2.0.0
 	 */
 	mergeToolchains?: MergeStrategy | null;
-	/**
-	 * Creates an exclusive lock on a virtual resource, preventing other
-	 * tasks using the same resource from running concurrently.
-	 *
-	 * @since 1.24.0
-	 */
-	mutex?: string | null;
 	/**
 	 * How a failure of the task affects the action pipeline. When `allow`,
 	 * the task can fail without failing the pipeline. When `expect`, the

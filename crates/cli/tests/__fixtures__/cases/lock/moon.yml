@@ -1,0 +1,78 @@
+toolchains:
+  default: 'node'
+
+tasks:
+  mutex1:
+    command: 'node ./lock.mjs mutex.log'
+    options:
+      cache: false
+      lock:
+        type: 'mutex'
+        name: 'mutex'
+
+  mutex2:
+    command: 'node ./lock.mjs mutex.log'
+    options:
+      cache: false
+      lock:
+        type: 'mutex'
+        name: 'mutex'
+
+  mutex3:
+    command: 'node ./lock.mjs mutex.log'
+    options:
+      cache: false
+      lock:
+        type: 'mutex'
+        name: 'mutex'
+
+  semaphore1:
+    command: 'node ./lock.mjs semaphore.log'
+    options:
+      cache: false
+      lock:
+        type: 'semaphore'
+        name: 'semaphore'
+        permits: 2
+
+  semaphore2:
+    command: 'node ./lock.mjs semaphore.log'
+    options:
+      cache: false
+      lock:
+        type: 'semaphore'
+        name: 'semaphore'
+        permits: 2
+
+  semaphore3:
+    command: 'node ./lock.mjs semaphore.log'
+    options:
+      cache: false
+      lock:
+        type: 'semaphore'
+        name: 'semaphore'
+        permits: 2
+
+  file1:
+    command: 'node ./lock.mjs file.log'
+    options:
+      cache: false
+      lock:
+        type: 'file'
+        name: 'file'
+
+  file2:
+    command: 'node ./lock.mjs file.log'
+    options:
+      cache: false
+      lock:
+        type: 'file'
+        name: 'file'
+
+  file3:
+    command: 'node ./lock.mjs file.log'
+    options:
+      cache: false
+      lock:
+        type: 'file'
+        name: 'file'

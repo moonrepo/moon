@@ -7,33 +7,68 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use scc::hash_map::Entry;
 use serde::{Deserialize, Serialize};
 use starbase_utils::fs::FileLock;
+use std::fmt;
 use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 pub enum TargetLockGuard {
-    File(FileLock),
+    // Fields are dropped in order, so the file lock is released before
+    // the next task in this process is allowed to acquire it
+    File(FileLock, OwnedMutexGuard<()>),
     Mutex(OwnedMutexGuard<()>),
     Semaphore(OwnedSemaphorePermit),
 }
 
 #[derive(Clone, Debug)]
 pub enum TargetLock {
-    File(String),
+    /// A file system lock, and an in-memory mutex that tasks within this
+    /// process acquire first, so that only 1 of them waits on the file
+    /// system at a time.
+    File(String, Arc<Mutex<()>>),
     Mutex(Arc<Mutex<()>>),
-    Semaphore(Arc<Semaphore>),
+    Semaphore(Arc<Semaphore>, u8),
 }
 
 impl TargetLock {
+    pub fn new(config: &TaskOptionLock) -> Self {
+        match config {
+            TaskOptionLock::File { name } => Self::File(name.to_owned(), Arc::new(Mutex::new(()))),
+            TaskOptionLock::Mutex { .. } => Self::Mutex(Arc::new(Mutex::new(()))),
+            TaskOptionLock::Semaphore { permits, .. } => {
+                Self::Semaphore(Arc::new(Semaphore::new(*permits as usize)), *permits)
+            }
+        }
+    }
+
     pub async fn lock(&self, cache_engine: &CacheEngine) -> miette::Result<TargetLockGuard> {
         match self {
-            TargetLock::File(name) => Ok(TargetLockGuard::File(cache_engine.create_lock(name)?)),
-            TargetLock::Mutex(mutex) => {
-                Ok(TargetLockGuard::Mutex(mutex.clone().lock_owned().await))
+            Self::File(name, mutex) => {
+                let guard = Arc::clone(mutex).lock_owned().await;
+
+                // Prefixed so that it can't collide with moon's own locks
+                let file = cache_engine
+                    .create_lock_async(format!("task-{name}"))
+                    .await?;
+
+                Ok(TargetLockGuard::File(file, guard))
             }
-            TargetLock::Semaphore(semaphore) => Ok(TargetLockGuard::Semaphore(
-                semaphore.clone().acquire_owned().await.unwrap(),
-            )),
+            Self::Mutex(mutex) => Ok(TargetLockGuard::Mutex(Arc::clone(mutex).lock_owned().await)),
+            Self::Semaphore(semaphore, _) => match Arc::clone(semaphore).acquire_owned().await {
+                Ok(permit) => Ok(TargetLockGuard::Semaphore(permit)),
+                // The semaphore is never closed, but avoid a panic regardless
+                Err(error) => Err(miette::miette!("{error}")),
+            },
+        }
+    }
+}
+
+impl fmt::Display for TargetLock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::File(..) => write!(f, "file lock"),
+            Self::Mutex(_) => write!(f, "mutex"),
+            Self::Semaphore(_, permits) => write!(f, "semaphore({permits})"),
         }
     }
 }
@@ -135,23 +170,19 @@ pub struct ActionContext {
 }
 
 impl ActionContext {
-    pub async fn get_or_create_lock(&self, lock: &TaskOptionLock) -> miette::Result<TargetLock> {
-        match self
-            .named_locks
-            .entry_async(lock.get_name().to_owned())
-            .await
-        {
-            Entry::Occupied(entry) => Ok(entry.get().clone()),
+    pub async fn get_or_create_lock(&self, config: &TaskOptionLock) -> TargetLock {
+        let key = match config {
+            TaskOptionLock::File { name } => format!("file:{name}"),
+            TaskOptionLock::Mutex { name } => format!("mutex:{name}"),
+            TaskOptionLock::Semaphore { name, permits } => format!("semaphore:{name}:{permits}"),
+        };
+
+        match self.named_locks.entry_async(key).await {
+            Entry::Occupied(entry) => entry.get().clone(),
             Entry::Vacant(entry) => {
-                let lock = match lock {
-                    TaskOptionLock::File { name } => TargetLock::File(name.to_owned()),
-                    TaskOptionLock::Mutex { .. } => TargetLock::Mutex(Arc::new(Mutex::new(()))),
-                    TaskOptionLock::Semaphore { permits, .. } => {
-                        TargetLock::Semaphore(Arc::new(Semaphore::new(*permits as usize)))
-                    }
-                };
+                let lock = TargetLock::new(config);
                 entry.insert_entry(lock.clone());
-                Ok(lock)
+                lock
             }
         }
     }

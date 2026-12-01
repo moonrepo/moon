@@ -1,7 +1,7 @@
 use crate::merging::MergeStrategy;
 use crate::shapes::{FilePath, GlobPath, OneOrMany};
 use crate::{config_enum, config_struct, config_unit_enum, config_untagged_enum, generate_switch};
-use schematic::{Config, ConfigEnum, ValidateError};
+use schematic::{Config, ConfigEnum, ValidateError, validate};
 use std::env::consts;
 
 fn validate_env_override<C>(
@@ -119,28 +119,47 @@ config_untagged_enum!(
     }
 );
 
+fn validate_lock_permits<C>(
+    value: &u8,
+    _lock: &PartialTaskOptionLock,
+    _ctx: &C,
+    _finalize: bool,
+) -> Result<(), ValidateError> {
+    if *value == 0 {
+        return Err(ValidateError::new("a semaphore requires at least 1 permit"));
+    }
+
+    Ok(())
+}
+
 config_enum!(
     /// The type of locking mechanism for task synchronization.
     #[derive(Config)]
     #[serde(tag = "type")]
     pub enum TaskOptionLock {
-        /// A multi-process file system lock that only allows 1 concurrent holder.
+        /// A file system lock that only allows 1 concurrent holder,
+        /// across all moon processes running in the workspace.
         File {
             /// Unique name of the lock.
+            #[setting(required, validate = validate::not_empty)]
             name: String,
         },
-        /// A single-process in-memory mutex lock that only allows 1 concurrent holder.
+        /// An in-memory mutex lock that only allows 1 concurrent holder,
+        /// within the current moon process.
         Mutex {
             /// Unique name of the lock.
+            #[setting(required, validate = validate::not_empty)]
             name: String,
         },
-        /// A single-process in-memory semaphore lock that allows 1 or more concurrent holders.
+        /// An in-memory semaphore lock that allows 1 or more concurrent holders,
+        /// within the current moon process.
         Semaphore {
             /// Unique name of the lock.
+            #[setting(required, validate = validate::not_empty)]
             name: String,
 
-            /// The number of concurrent holders allowed.
-            #[setting(default = 8)]
+            /// The number of concurrent holders allowed. Defaults to 8.
+            #[setting(default = 8, validate = validate_lock_permits)]
             permits: u8,
         },
     }
@@ -415,9 +434,11 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub internal: Option<bool>,
 
-        /// Creates an exclusive lock on a virtual resource, preventing other
-        /// tasks using the same resource from running concurrently.
+        /// Acquires a lock on a virtual resource before running the task,
+        /// limiting how many tasks that use the same resource (lock name)
+        /// can run concurrently. Replaces the `mutex` option.
         /// @since 3.0.0
+        #[setting(nested)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub lock: Option<TaskOptionLock>,
 

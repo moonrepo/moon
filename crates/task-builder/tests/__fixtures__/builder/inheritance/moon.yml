@@ -4,5 +4,8 @@ tasks:
   build:
     args: ['value']
     options:
-      mutex: 'lock-overwrite'
+      lock:
+        type: 'semaphore'
+        name: 'lock-overwrite'
+        permits: 4
       runInCI: true

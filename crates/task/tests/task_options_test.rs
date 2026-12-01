@@ -1,8 +1,8 @@
 use moon_config::test_utils::stub_file_input;
 use moon_config::{
     Input, MergeStrategy, TaskOperatingSystem, TaskOptionAffectedFilesPattern, TaskOptionCache,
-    TaskOptionEnvOverride, TaskOptionOnFailure, TaskOptionRunInCI, TaskOutputStyle, TaskPriority,
-    TaskUnixShell, TaskWindowsShell,
+    TaskOptionEnvOverride, TaskOptionLock, TaskOptionOnFailure, TaskOptionRunInCI, TaskOutputStyle,
+    TaskPriority, TaskUnixShell, TaskWindowsShell,
 };
 use moon_task::{TaskExpectedFailure, TaskOptionAffectedFiles, TaskOptions};
 
@@ -53,6 +53,10 @@ mod task_options {
             infer_inputs: true,
             internal: true,
             interactive: true,
+            lock: Some(TaskOptionLock::Semaphore {
+                name: "lock".into(),
+                permits: 2,
+            }),
             merge_args: MergeStrategy::Replace,
             merge_checks: MergeStrategy::Replace,
             merge_deps: MergeStrategy::Replace,
@@ -61,7 +65,6 @@ mod task_options {
             merge_outputs: MergeStrategy::Replace,
             merge_tags: MergeStrategy::Replace,
             merge_toolchains: MergeStrategy::Replace,
-            mutex: Some("lock".into()),
             on_failure: Some(TaskOptionOnFailure::Expect),
             os: Some(vec![TaskOperatingSystem::Linux]),
             output_style: Some(TaskOutputStyle::Stream),
@@ -84,6 +87,10 @@ mod task_options {
         assert_eq!(json.as_object().unwrap().len(), 32);
         assert_eq!(json["affectedFiles"].as_object().unwrap().len(), 5);
         assert_eq!(json["onFailure"], "expect");
+        assert_eq!(
+            json["lock"],
+            serde_json::json!({ "type": "semaphore", "name": "lock", "permits": 2 })
+        );
         assert_eq!(
             serde_json::from_value::<TaskOptions>(json).unwrap(),
             options

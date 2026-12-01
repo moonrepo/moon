@@ -99,7 +99,7 @@ impl OperationMeta {
         matches!(self, Self::NoOperation)
     }
 
-    pub fn is_mutex_acquisition(&self) -> bool {
+    pub fn is_lock_acquisition(&self) -> bool {
         matches!(self, Self::LockAcquisition)
     }
 

@@ -299,6 +299,10 @@ pub fn load_tasks_config_in_format(format: &str) {
                 infer_inputs: None,
                 interactive: Some(false),
                 internal: Some(true),
+                lock: Some(TaskOptionLock::Semaphore {
+                    name: "lock".into(),
+                    permits: 2
+                }),
                 merge: None,
                 merge_args: Some(MergeStrategy::Append),
                 merge_checks: None,
@@ -308,7 +312,6 @@ pub fn load_tasks_config_in_format(format: &str) {
                 merge_outputs: None,
                 merge_tags: None,
                 merge_toolchains: None,
-                mutex: Some("lock".into()),
                 on_failure: Some(TaskOptionOnFailure::Allow),
                 os: Some(OneOrMany::Many(vec![
                     TaskOperatingSystem::Linux,

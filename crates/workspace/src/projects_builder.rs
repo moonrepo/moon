@@ -13,7 +13,7 @@ use moon_config::{
     WorkspaceProjects, finalize_config,
 };
 use moon_config_loader::ProjectConfigFile;
-use moon_graph_utils::{GraphExpanderContext, NodeState};
+use moon_graph_utils::{GraphExpanderContext, NodeState, find_cycle_in_scope};
 use moon_pdk_api::{ExtendProjectGraphInput, ExtendProjectGraphOutput, ExtendProjectOutput};
 use moon_project::{Project, ProjectAlias};
 use moon_project_builder::{ProjectBuilder, ProjectBuilderContext};
@@ -571,18 +571,17 @@ impl WorkspaceProjectsBuilder {
         // the task graph is built, so that the cycle is what's reported
         if let Some(edge) = find_cycle_in_scopes(&self.graph) {
             let (source, target) = self.graph.edge_endpoints(edge).unwrap();
-            let label = |index| {
-                self.ids_to_indexes
-                    .iter()
-                    .find(|(_, node_index)| **node_index == index)
-                    .map(|(id, _)| id.to_string())
-                    .unwrap_or_default()
-            };
+            let scope = self.graph[edge];
+            let cycle = find_cycle_in_scope(&self.graph, source, target, &scope)
+                .unwrap_or_else(|| vec![source, target]);
 
-            return Err(ProjectGraphError::WouldCycle {
-                source_id: label(source),
-                target_id: label(target),
-            }
+            return Err(ProjectGraphError::would_cycle(
+                cycle
+                    .into_iter()
+                    .map(|index| self.get_id_of_index(index))
+                    .collect(),
+                &scope,
+            )
             .into());
         }
 

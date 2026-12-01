@@ -159,11 +159,16 @@ mod task_runner {
                     assert!(!result.operations.iter().any(|op| op.is_cached()));
                 }
 
-                let outputs_dir = container.sandbox.path().join(".moon/cache/outputs");
+                container.flush_storage().await;
 
-                assert!(
-                    !outputs_dir.exists() || std::fs::read_dir(outputs_dir).unwrap().count() == 0
-                );
+                // Nothing was archived into the local storage
+                for dir in ["manifests", "blobs"] {
+                    let dir = container.sandbox.path().join(".moon/cache").join(dir);
+
+                    assert!(
+                        !dir.exists() || starbase_utils::fs::read_dir_all(dir).unwrap().is_empty()
+                    );
+                }
             }
 
             #[tokio::test(flavor = "multi_thread")]
@@ -174,9 +179,14 @@ mod task_runner {
                     Target::new("project", "dep").unwrap(),
                 ));
                 let task = std::sync::Arc::new(task);
-                let mut runner =
-                    TaskRunner::new(&container.app_context, &container.project, &task, None)
-                        .unwrap();
+                let mut runner = TaskRunner::new(
+                    &container.app_context,
+                    &container.layout_graph,
+                    &container.project,
+                    &task,
+                    None,
+                )
+                .unwrap();
                 let node = container.create_action_node();
 
                 let context = ActionContext::default();

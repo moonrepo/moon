@@ -152,7 +152,7 @@ pub async fn build_graph_from_fixture(fixture: &str) -> (MoonSandbox, WorkspaceG
     (sandbox, graph)
 }
 
-pub async fn build_graph_error(fixture: &str) -> String {
+pub async fn build_graph_report(fixture: &str) -> miette::Report {
     let sandbox = create_moon_sandbox(fixture);
     let mocker = create_workspace_mocker(sandbox.path());
     let mut builder = WorkspaceBuilder::new(mocker.mock_workspace_builder_context())
@@ -164,7 +164,11 @@ pub async fn build_graph_error(fixture: &str) -> String {
         Err(error) => Err(error),
     };
 
-    result.unwrap_err().to_string()
+    result.unwrap_err()
+}
+
+pub async fn build_graph_error(fixture: &str) -> String {
+    build_graph_report(fixture).await.to_string()
 }
 
 mod project_graph {
@@ -1119,25 +1123,22 @@ tasks:
     mod cycles {
         use super::*;
 
-        // The first relationship (sorted by project ID) that closes a cycle is reported
+        // The first relationship (sorted by project ID) that closes a cycle is reported,
+        // along with the whole cycle, starting from the project the relationship is from
 
         #[tokio::test(flavor = "multi_thread")]
         async fn reports_the_relationship_that_closes_the_cycle() {
             assert_eq!(
                 build_graph_error("cycle").await,
-                "Unable to create project graph, adding a relationship from c to a would introduce a cycle."
-            );
-            assert_eq!(
-                build_graph_error("self-loop").await,
-                "Unable to create project graph, adding a relationship from a to a would introduce a cycle."
+                "Unable to create project graph, adding a relationship from c to a would introduce a cycle: c → a → b → c."
             );
             assert_eq!(
                 build_graph_error("peer-prod-loop").await,
-                "Unable to create project graph, adding a relationship from b to a would introduce a cycle."
+                "Unable to create project graph, adding a relationship from b to a would introduce a cycle: b → a → b."
             );
             assert_eq!(
                 build_graph_error("build-dev-loop").await,
-                "Unable to create project graph, adding a relationship from b to a would introduce a cycle."
+                "Unable to create project graph, adding a relationship from b to a would introduce a cycle: b → a → b."
             );
         }
 
@@ -1146,7 +1147,31 @@ tasks:
             // a <-> b (development) closes before c <-> d (production)
             assert_eq!(
                 build_graph_error("cycles-in-both-partitions").await,
-                "Unable to create project graph, adding a relationship from b to a would introduce a cycle."
+                "Unable to create project graph, adding a relationship from b to a would introduce a cycle: b → a → b."
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn suggests_the_other_scope_partition() {
+            let help = |report: miette::Report| {
+                report
+                    .help()
+                    .map(|help| help.to_string())
+                    .unwrap_or_default()
+            };
+
+            let production = help(build_graph_report("cycle").await);
+
+            assert!(
+                production.contains("a development dependency"),
+                "{production}"
+            );
+
+            let development = help(build_graph_report("build-dev-loop").await);
+
+            assert!(
+                development.contains("a production dependency"),
+                "{development}"
             );
         }
 
@@ -1172,9 +1197,18 @@ tasks:
         }
 
         #[tokio::test(flavor = "multi_thread")]
-        #[should_panic(expected = "project_graph::would_cycle")]
-        async fn errors_for_self_dependencies() {
-            build_graph_from_fixture("self-loop").await;
+        async fn skips_self_dependencies() {
+            let (_sandbox, graph) = build_graph_from_fixture("self-loop").await;
+
+            assert_eq!(
+                map_ids(
+                    graph
+                        .projects
+                        .dependencies_of(&graph.get_project("a").unwrap())
+                ),
+                string_vec![]
+            );
+            assert_eq!(graph.projects.get_graph().edge_count(), 0);
         }
 
         #[tokio::test(flavor = "multi_thread")]

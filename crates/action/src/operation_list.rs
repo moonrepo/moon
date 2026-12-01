@@ -30,7 +30,7 @@ impl OperationList {
         self.0.iter().rfind(|op| {
             op.meta.is_archive_creation()
                 || op.meta.is_hash_generation()
-                || op.meta.is_mutex_acquisition()
+                || op.meta.is_lock_acquisition()
         })
     }
 

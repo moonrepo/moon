@@ -1,7 +1,7 @@
 use crate::merging::MergeStrategy;
 use crate::shapes::{FilePath, GlobPath, OneOrMany};
 use crate::{config_enum, config_struct, config_unit_enum, config_untagged_enum, generate_switch};
-use schematic::{Config, ConfigEnum, ValidateError};
+use schematic::{Config, ConfigEnum, ValidateError, validate};
 use std::env::consts;
 
 fn validate_env_override<C>(
@@ -118,6 +118,70 @@ config_untagged_enum!(
         Object(TaskOptionAffectedFilesConfig),
     }
 );
+
+fn validate_lock_permits<C>(
+    value: &u8,
+    _lock: &PartialTaskOptionLock,
+    _ctx: &C,
+    _finalize: bool,
+) -> Result<(), ValidateError> {
+    if *value == 0 {
+        return Err(ValidateError::new("a semaphore requires at least 1 permit"));
+    }
+
+    Ok(())
+}
+
+config_enum!(
+    /// The type of locking mechanism for task synchronization.
+    #[derive(Config)]
+    #[serde(tag = "type")]
+    pub enum TaskOptionLock {
+        /// A file system lock that only allows 1 concurrent holder,
+        /// across all moon processes running in the workspace.
+        File {
+            /// Unique name of the lock.
+            #[setting(required, validate = validate::not_empty)]
+            name: String,
+        },
+        /// An in-memory mutex lock that only allows 1 concurrent holder,
+        /// within the current moon process.
+        Mutex {
+            /// Unique name of the lock.
+            #[setting(required, validate = validate::not_empty)]
+            name: String,
+        },
+        /// An in-memory semaphore lock that allows 1 or more concurrent holders,
+        /// within the current moon process.
+        Semaphore {
+            /// Unique name of the lock.
+            #[setting(required, validate = validate::not_empty)]
+            name: String,
+
+            /// The number of concurrent holders allowed. Defaults to 8.
+            #[setting(default = 8, validate = validate_lock_permits)]
+            permits: u8,
+        },
+    }
+);
+
+impl TaskOptionLock {
+    pub fn get_name(&self) -> &str {
+        match self {
+            Self::File { name } => name,
+            Self::Mutex { name } => name,
+            Self::Semaphore { name, .. } => name,
+        }
+    }
+
+    pub fn get_type(&self) -> &str {
+        match self {
+            Self::File { .. } => "file",
+            Self::Mutex { .. } => "mutex",
+            Self::Semaphore { .. } => "semaphore",
+        }
+    }
+}
 
 config_enum!(
     /// The environment in which to apply task caching.
@@ -321,8 +385,8 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub affected_files: Option<TaskOptionAffectedFilesEntry>,
 
-        /// Cache the `outputs` of the task for incremental builds.
-        /// Defaults to `true` if outputs are configured for the task.
+        /// Cache the run and `outputs` of the task for incremental builds.
+        /// Defaults to `true`, but is disabled by the `server` and `utility` presets.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cache: Option<TaskOptionCache>,
 
@@ -370,9 +434,17 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub internal: Option<bool>,
 
-        /// The default strategy to use when merging `args`, `deps`, `env`,
-        /// `inputs`, or `outputs` with an inherited task. Can be overridden
-        /// with the other field-specific merge options.
+        /// Acquires a lock on a virtual resource before running the task,
+        /// limiting how many tasks that use the same resource (lock name)
+        /// can run concurrently. Replaces the `mutex` option.
+        /// @since 3.0.0
+        #[setting(nested)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub lock: Option<TaskOptionLock>,
+
+        /// The default strategy to use when merging `args`, `checks`, `deps`,
+        /// `env`, `inputs`, `outputs`, `tags`, and `toolchains` with an inherited
+        /// task. Can be overridden with the other field-specific merge options.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub merge: Option<MergeStrategy>,
 
@@ -411,12 +483,6 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub merge_toolchains: Option<MergeStrategy>,
 
-        /// Creates an exclusive lock on a virtual resource, preventing other
-        /// tasks using the same resource from running concurrently.
-        /// @since 1.24.0
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub mutex: Option<String>,
-
         /// How a failure of the task affects the action pipeline. When `allow`,
         /// the task can fail without failing the pipeline. When `expect`, the
         /// task must fail, and fails the pipeline if it passes, which is useful
@@ -451,9 +517,10 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub retry_count: Option<u8>,
 
-        /// Runs direct task dependencies (via `deps`) in sequential order.
-        /// Each dependency's own dependency subtree is also ordered, so that
-        /// transitive dependencies run after the preceding direct dependency.
+        /// Runs direct task dependencies (via `deps`) in parallel. Defaults to `true`.
+        /// When disabled, they run in sequential order, and each dependency's own
+        /// dependency subtree is also ordered, so that transitive dependencies run
+        /// after the preceding direct dependency.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub run_deps_in_parallel: Option<bool>,
 
@@ -470,8 +537,9 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub run_from_workspace_root: Option<bool>,
 
-        /// Runs the task within a shell. When not defined, runs the task
-        /// directly while relying on native `PATH` resolution.
+        /// Runs the task within a shell. When disabled, runs the task directly
+        /// while relying on native `PATH` resolution. Defaults to `true`, and is
+        /// always enabled for tasks that use `script`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub shell: Option<bool>,
 

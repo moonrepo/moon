@@ -1117,19 +1117,19 @@ mod action_pipeline {
             use super::*;
 
             // The task was dispatched before the pipeline was aborted, but was still
-            // waiting on a mutex, so its command has yet to run, and must not once it
-            // acquires the mutex, as nothing would terminate its process
+            // waiting on a lock, so its command has yet to run, and must not once it
+            // acquires the lock, as nothing would terminate its process
             #[tokio::test(flavor = "multi_thread")]
-            async fn doesnt_run_a_task_that_was_waiting_on_a_mutex() {
+            async fn doesnt_run_a_task_that_was_waiting_on_a_lock() {
                 ProcessSet::configure_root(std::time::Duration::from_millis(500));
 
                 let sandbox = create_sandbox("pipeline");
                 let statuses = run_targets(
                     &sandbox,
                     &[
-                        "dep-types:mutex-holder",
-                        "dep-types:mutex-waiter",
-                        "dep-types:mutex-crash",
+                        "dep-types:lock-holder",
+                        "dep-types:lock-waiter",
+                        "dep-types:lock-crash",
                     ],
                     true,
                 )
@@ -1139,7 +1139,7 @@ mod action_pipeline {
                 tokio::time::sleep(std::time::Duration::from_millis(750)).await;
 
                 assert_eq!(
-                    statuses.get("RunTask(dep-types:mutex-crash)"),
+                    statuses.get("RunTask(dep-types:lock-crash)"),
                     Some(&ActionStatus::Failed)
                 );
                 assert!(has_signal(&sandbox, "delay-done"));

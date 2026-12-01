@@ -593,25 +593,132 @@ tasks:
             assert.success();
         }
 
-        #[test]
-        fn runs_task_with_a_mutex_in_sequence() {
-            let sandbox = create_cases_sandbox();
-            let start = std::time::Instant::now();
+        mod lock {
+            use super::*;
+            use std::process::{Command, Stdio};
 
-            let assert = sandbox.run_bin(|cmd| {
-                cmd.arg("exec")
-                    .arg("mutex:run1")
-                    .arg("mutex:run2")
-                    .arg("mutex:run3")
-                    .arg("--log")
-                    .arg("debug");
-            });
+            // Tasks log when they start and end, from which we can determine
+            // the maximum number of tasks that were running at the same time
+            fn get_max_concurrency(sandbox: &MoonSandbox, kind: &str) -> usize {
+                let log = fs::read_file(sandbox.path().join(format!("lock/{kind}.log"))).unwrap();
+                let mut current = 0;
+                let mut max = 0;
 
-            assert.success();
+                for line in log.lines() {
+                    if line == "start" {
+                        current += 1;
+                        max = max.max(current);
+                    } else if line == "end" {
+                        current -= 1;
+                    }
+                }
 
-            let stop = start.elapsed();
+                assert_eq!(current, 0, "every task must have ended:\n{log}");
 
-            assert!(stop.as_millis() > 3000);
+                max
+            }
+
+            fn run_tasks(sandbox: &MoonSandbox, kind: &str) {
+                let assert = sandbox.run_bin(|cmd| {
+                    cmd.arg("exec")
+                        .arg(format!("lock:{kind}1"))
+                        .arg(format!("lock:{kind}2"))
+                        .arg(format!("lock:{kind}3"))
+                        // More than the tasks, so that only the lock limits them
+                        .arg("--concurrency")
+                        .arg("4");
+                });
+
+                assert.success();
+            }
+
+            #[test]
+            fn runs_tasks_with_a_mutex_one_at_a_time() {
+                let sandbox = create_cases_sandbox();
+
+                run_tasks(&sandbox, "mutex");
+
+                assert_eq!(get_max_concurrency(&sandbox, "mutex"), 1);
+            }
+
+            #[test]
+            fn runs_tasks_with_a_semaphore_up_to_its_permits() {
+                let sandbox = create_cases_sandbox();
+
+                run_tasks(&sandbox, "semaphore");
+
+                assert_eq!(get_max_concurrency(&sandbox, "semaphore"), 2);
+            }
+
+            #[test]
+            fn runs_tasks_with_a_file_lock_one_at_a_time() {
+                let sandbox = create_cases_sandbox();
+
+                run_tasks(&sandbox, "file");
+
+                assert_eq!(get_max_concurrency(&sandbox, "file"), 1);
+
+                // Removed once released
+                assert!(
+                    !sandbox
+                        .path()
+                        .join(".moon/cache/locks/task-file.lock")
+                        .exists()
+                );
+            }
+
+            #[test]
+            fn runs_tasks_with_a_file_lock_one_at_a_time_across_processes() {
+                let sandbox = create_cases_sandbox();
+
+                // Output is written to files, as a process holding the lock would
+                // block on a full pipe that isn't read while waiting on the other
+                let children = ["file1", "file2"].map(|task| {
+                    let log = sandbox.path().join(format!("{task}.output.log"));
+                    let child = Command::new(env!("CARGO_BIN_EXE_moon"))
+                        .args(["exec", &format!("lock:{task}")])
+                        .current_dir(sandbox.path())
+                        .envs(&sandbox.settings.env)
+                        .stdout(Stdio::null())
+                        .stderr(std::fs::File::create(&log).unwrap())
+                        .spawn()
+                        .unwrap();
+
+                    (child, log)
+                });
+
+                // Fail instead of hanging, if the processes deadlock
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+                let mut children = Vec::from(children);
+
+                while !children.is_empty() {
+                    let mut index = 0;
+
+                    while index < children.len() {
+                        let (child, log) = &mut children[index];
+
+                        if let Some(status) = child.try_wait().unwrap() {
+                            assert!(status.success(), "{}", fs::read_file(log).unwrap());
+
+                            children.remove(index);
+                        } else {
+                            index += 1;
+                        }
+                    }
+
+                    if std::time::Instant::now() > deadline {
+                        for (child, _) in &mut children {
+                            let _ = child.kill();
+                        }
+
+                        panic!("processes did not finish within 120s");
+                    }
+
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+
+                assert_eq!(get_max_concurrency(&sandbox, "file"), 1);
+            }
         }
     }
 

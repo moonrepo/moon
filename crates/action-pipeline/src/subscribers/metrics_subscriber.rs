@@ -623,7 +623,7 @@ mod tests {
             let mut action = create_task_action(ActionStatus::Passed);
 
             // Never finished, so no duration was captured
-            action.operations.push(Operation::mutex_acquisition());
+            action.operations.push(Operation::lock_acquisition());
 
             harness.subscriber.record_action(&action);
 
@@ -631,7 +631,7 @@ mod tests {
             let names = points
                 .iter()
                 .filter(|(_, attrs, _)| {
-                    attrs.contains(&("operation".to_owned(), "mutex-acquisition".to_owned()))
+                    attrs.contains(&("operation".to_owned(), "lock-acquisition".to_owned()))
                 })
                 .map(|(name, _, _)| name.as_str())
                 .collect::<Vec<_>>();

@@ -9,4 +9,6 @@ tasks:
   build:
     command: 'build --one'
     options:
-      mutex: 'lock'
+      lock:
+        type: 'mutex'
+        name: 'lock'

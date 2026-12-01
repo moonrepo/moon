@@ -729,6 +729,10 @@ impl<'proj> TasksBuilder<'proj> {
                 options.interactive = *interactive;
             }
 
+            if let Some(lock) = &config.lock {
+                options.lock = Some(lock.to_owned());
+            }
+
             if let Some(merge) = &config.merge {
                 options.merge_args = *merge;
                 options.merge_checks = *merge;
@@ -770,10 +774,6 @@ impl<'proj> TasksBuilder<'proj> {
 
             if let Some(merge_toolchains) = &config.merge_toolchains {
                 options.merge_toolchains = *merge_toolchains;
-            }
-
-            if let Some(mutex) = &config.mutex {
-                options.mutex = Some(mutex.to_owned());
             }
 
             if let Some(on_failure) = &config.on_failure {

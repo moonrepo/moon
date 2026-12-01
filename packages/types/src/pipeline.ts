@@ -41,8 +41,8 @@ export interface OperationMetaHashGeneration {
 	hash?: string;
 }
 
-export interface OperationMetaMutexAcquisition {
-	type: 'mutex-acquisition';
+export interface OperationMetaLockAcquisition {
+	type: 'lock-acquisition';
 }
 
 export interface OperationMetaNoOperation {
@@ -72,7 +72,7 @@ export interface OperationMetaTaskExecution extends OperationBaseProcessOutput {
 export type OperationMeta =
 	| OperationMetaArchiveCreation
 	| OperationMetaHashGeneration
-	| OperationMetaMutexAcquisition
+	| OperationMetaLockAcquisition
 	| OperationMetaNoOperation
 	| OperationMetaOutputHydration
 	| OperationMetaProcessExecution

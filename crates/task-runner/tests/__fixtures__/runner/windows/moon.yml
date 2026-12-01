@@ -101,10 +101,27 @@ tasks:
     options:
       shell: true
 
-  with-mutex:
+  with-lock-file:
     extends: success
     options:
-      mutex: lock
+      lock:
+        type: file
+        name: lock
+
+  with-lock-mutex:
+    extends: success
+    options:
+      lock:
+        type: mutex
+        name: lock
+
+  with-lock-semaphore:
+    extends: success
+    options:
+      lock:
+        type: semaphore
+        name: lock
+        permits: 2
 
   without-cache:
     extends: success

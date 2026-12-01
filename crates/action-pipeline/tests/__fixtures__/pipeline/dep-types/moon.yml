@@ -228,24 +228,28 @@ tasks:
     command: 'node ./signal.mjs check first-cleaned'
     deps: ['first-cleanup']
 
-  # The waiter is waiting on the mutex (held by the holder) when the crash
+  # The waiter is waiting on the lock (held by the holder) when the crash
   # aborts the pipeline, so it must not run its command once it acquires it
-  mutex-holder:
+  lock-holder:
     command: 'node ./signal.mjs write holder-done 3000'
     options:
-      mutex: 'held'
+      lock:
+        type: 'mutex'
+        name: 'held'
 
-  mutex-delay:
+  lock-delay:
     command: 'node ./signal.mjs write delay-done 200'
 
-  mutex-waiter:
+  lock-waiter:
     command: 'node ./signal.mjs write waiter-ran'
-    deps: ['mutex-delay']
+    deps: ['lock-delay']
     options:
-      mutex: 'held'
+      lock:
+        type: 'mutex'
+        name: 'held'
       retryCount: 2
 
-  mutex-crash:
+  lock-crash:
     command: 'node ./signal.mjs fail crash-ran 800'
 
   # Only one of these is for the current OS (on Windows, neither is), and

@@ -1,0 +1,10 @@
+---
+source: crates/cli/tests/migrate_v3_test.rs
+expression: "read_file(&sandbox, \"packages/app/moon.toml\")"
+---
+[tasks.build]
+command = "noop"
+
+[tasks.build.options.lock]
+type = "mutex"
+name = "db"

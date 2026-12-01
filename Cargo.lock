@@ -5270,13 +5270,16 @@ dependencies = [
 name = "moon_action_context"
 version = "0.0.1"
 dependencies = [
+ "miette 7.6.0",
  "moon_affected",
+ "moon_cache",
  "moon_common",
  "moon_config",
  "moon_target",
  "rustc-hash",
  "scc",
  "serde",
+ "starbase_utils",
  "tokio",
  "tokio-util",
 ]

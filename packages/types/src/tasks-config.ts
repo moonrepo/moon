@@ -364,6 +364,30 @@ export type TaskOptionEnvFile = boolean | string | string[];
 /** Which task environment variables override system environment variables. */
 export type TaskOptionEnvOverride = boolean | string[];
 
+/** The type of locking mechanism for task synchronization. */
+export type TaskOptionLock =
+	| {
+			/** Unique name of the lock. */
+			name: string;
+			type: 'file';
+	  }
+	| {
+			/** Unique name of the lock. */
+			name: string;
+			type: 'mutex';
+	  }
+	| {
+			/** Unique name of the lock. */
+			name: string;
+			/**
+			 * The number of concurrent holders allowed. Defaults to 8.
+			 *
+			 * @default 8
+			 */
+			permits?: number;
+			type: 'semaphore';
+	  };
+
 /** The strategy in which to merge two configuration values. */
 export type MergeStrategy = 'append' | 'prepend' | 'preserve' | 'replace';
 
@@ -414,8 +438,8 @@ export interface TaskOptionsConfig {
 	/** The pattern in which affected files will be passed to the task. */
 	affectedFiles?: TaskOptionAffectedFilesEntry | null;
 	/**
-	 * Cache the `outputs` of the task for incremental builds.
-	 * Defaults to `true` if outputs are configured for the task.
+	 * Cache the run and `outputs` of the task for incremental builds.
+	 * Defaults to `true`, but is disabled by the `server` and `utility` presets.
 	 */
 	cache?: TaskOptionCache | null;
 	/**
@@ -465,9 +489,17 @@ export interface TaskOptionsConfig {
 	 */
 	internal?: boolean | null;
 	/**
-	 * The default strategy to use when merging `args`, `deps`, `env`,
-	 * `inputs`, or `outputs` with an inherited task. Can be overridden
-	 * with the other field-specific merge options.
+	 * Acquires a lock on a virtual resource before running the task,
+	 * limiting how many tasks that use the same resource (lock name)
+	 * can run concurrently. Replaces the `mutex` option.
+	 *
+	 * @since 3.0.0
+	 */
+	lock?: TaskOptionLock | null;
+	/**
+	 * The default strategy to use when merging `args`, `checks`, `deps`,
+	 * `env`, `inputs`, `outputs`, `tags`, and `toolchains` with an inherited
+	 * task. Can be overridden with the other field-specific merge options.
 	 */
 	merge?: MergeStrategy | null;
 	/** The strategy to use when merging `args` with an inherited task. */
@@ -498,13 +530,6 @@ export interface TaskOptionsConfig {
 	 * @since 2.0.0
 	 */
 	mergeToolchains?: MergeStrategy | null;
-	/**
-	 * Creates an exclusive lock on a virtual resource, preventing other
-	 * tasks using the same resource from running concurrently.
-	 *
-	 * @since 1.24.0
-	 */
-	mutex?: string | null;
 	/**
 	 * How a failure of the task affects the action pipeline. When `allow`,
 	 * the task can fail without failing the pipeline. When `expect`, the
@@ -542,9 +567,10 @@ export interface TaskOptionsConfig {
 	 */
 	retryCount?: number | null;
 	/**
-	 * Runs direct task dependencies (via `deps`) in sequential order.
-	 * Each dependency's own dependency subtree is also ordered, so that
-	 * transitive dependencies run after the preceding direct dependency.
+	 * Runs direct task dependencies (via `deps`) in parallel. Defaults to `true`.
+	 * When disabled, they run in sequential order, and each dependency's own
+	 * dependency subtree is also ordered, so that transitive dependencies run
+	 * after the preceding direct dependency.
 	 */
 	runDepsInParallel?: boolean | null;
 	/** Runs the task from the workspace root, instead of the project root. */
@@ -557,8 +583,9 @@ export interface TaskOptionsConfig {
 	/** Runs the task automatically when executing `moon sync`. */
 	runInSyncPhase?: boolean | null;
 	/**
-	 * Runs the task within a shell. When not defined, runs the task
-	 * directly while relying on native `PATH` resolution.
+	 * Runs the task within a shell. When disabled, runs the task directly
+	 * while relying on native `PATH` resolution. Defaults to `true`, and is
+	 * always enabled for tasks that use `script`.
 	 */
 	shell?: boolean | null;
 	/**
@@ -915,13 +942,37 @@ export type PartialTaskOptionEnvFile = boolean | string | string[];
 /** Which task environment variables override system environment variables. */
 export type PartialTaskOptionEnvOverride = boolean | string[];
 
+/** The type of locking mechanism for task synchronization. */
+export type PartialTaskOptionLock =
+	| {
+			/** Unique name of the lock. */
+			name?: string | null;
+			type: 'file';
+	  }
+	| {
+			/** Unique name of the lock. */
+			name?: string | null;
+			type: 'mutex';
+	  }
+	| {
+			/** Unique name of the lock. */
+			name?: string | null;
+			/**
+			 * The number of concurrent holders allowed. Defaults to 8.
+			 *
+			 * @default 8
+			 */
+			permits?: number | null;
+			type: 'semaphore';
+	  };
+
 /** Options to control task inheritance, execution, and more. */
 export interface PartialTaskOptionsConfig {
 	/** The pattern in which affected files will be passed to the task. */
 	affectedFiles?: PartialTaskOptionAffectedFilesEntry | null;
 	/**
-	 * Cache the `outputs` of the task for incremental builds.
-	 * Defaults to `true` if outputs are configured for the task.
+	 * Cache the run and `outputs` of the task for incremental builds.
+	 * Defaults to `true`, but is disabled by the `server` and `utility` presets.
 	 */
 	cache?: TaskOptionCache | null;
 	/**
@@ -971,9 +1022,17 @@ export interface PartialTaskOptionsConfig {
 	 */
 	internal?: boolean | null;
 	/**
-	 * The default strategy to use when merging `args`, `deps`, `env`,
-	 * `inputs`, or `outputs` with an inherited task. Can be overridden
-	 * with the other field-specific merge options.
+	 * Acquires a lock on a virtual resource before running the task,
+	 * limiting how many tasks that use the same resource (lock name)
+	 * can run concurrently. Replaces the `mutex` option.
+	 *
+	 * @since 3.0.0
+	 */
+	lock?: PartialTaskOptionLock | null;
+	/**
+	 * The default strategy to use when merging `args`, `checks`, `deps`,
+	 * `env`, `inputs`, `outputs`, `tags`, and `toolchains` with an inherited
+	 * task. Can be overridden with the other field-specific merge options.
 	 */
 	merge?: MergeStrategy | null;
 	/** The strategy to use when merging `args` with an inherited task. */
@@ -1004,13 +1063,6 @@ export interface PartialTaskOptionsConfig {
 	 * @since 2.0.0
 	 */
 	mergeToolchains?: MergeStrategy | null;
-	/**
-	 * Creates an exclusive lock on a virtual resource, preventing other
-	 * tasks using the same resource from running concurrently.
-	 *
-	 * @since 1.24.0
-	 */
-	mutex?: string | null;
 	/**
 	 * How a failure of the task affects the action pipeline. When `allow`,
 	 * the task can fail without failing the pipeline. When `expect`, the
@@ -1048,9 +1100,10 @@ export interface PartialTaskOptionsConfig {
 	 */
 	retryCount?: number | null;
 	/**
-	 * Runs direct task dependencies (via `deps`) in sequential order.
-	 * Each dependency's own dependency subtree is also ordered, so that
-	 * transitive dependencies run after the preceding direct dependency.
+	 * Runs direct task dependencies (via `deps`) in parallel. Defaults to `true`.
+	 * When disabled, they run in sequential order, and each dependency's own
+	 * dependency subtree is also ordered, so that transitive dependencies run
+	 * after the preceding direct dependency.
 	 */
 	runDepsInParallel?: boolean | null;
 	/** Runs the task from the workspace root, instead of the project root. */
@@ -1063,8 +1116,9 @@ export interface PartialTaskOptionsConfig {
 	/** Runs the task automatically when executing `moon sync`. */
 	runInSyncPhase?: boolean | null;
 	/**
-	 * Runs the task within a shell. When not defined, runs the task
-	 * directly while relying on native `PATH` resolution.
+	 * Runs the task within a shell. When disabled, runs the task directly
+	 * while relying on native `PATH` resolution. Defaults to `true`, and is
+	 * always enabled for tasks that use `script`.
 	 */
 	shell?: boolean | null;
 	/**

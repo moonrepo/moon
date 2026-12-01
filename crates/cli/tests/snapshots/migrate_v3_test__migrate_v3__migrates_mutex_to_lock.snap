@@ -1,0 +1,27 @@
+---
+source: crates/cli/tests/migrate_v3_test.rs
+expression: "read_file(&sandbox, \".moon/tasks/all.yml\")"
+---
+taskOptions:
+  cache: false
+  lock:
+    type: mutex
+    name: db
+  retryCount: 1
+tasks:
+  test:
+    command: jest
+    options:
+      lock:
+        type: mutex
+        name: test-db
+      retryCount: 2
+  both:
+    command: jest
+    options:
+      lock:
+        type: file
+        name: shared
+  unset:
+    command: jest
+    options: {}

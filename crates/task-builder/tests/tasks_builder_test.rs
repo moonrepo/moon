@@ -131,7 +131,14 @@ mod tasks_builder {
             assert_eq!(task.args, ["--one", "--two", "--three", "value"]);
             assert_eq!(task.preset.unwrap(), TaskPreset::Server);
             assert_eq!(task.options.cache_lifetime.unwrap(), "7 days");
-            assert_eq!(task.options.mutex.unwrap(), "lock-overwrite");
+            // Replaced entirely, even when the type differs
+            assert_eq!(
+                task.options.lock.unwrap(),
+                TaskOptionLock::Semaphore {
+                    name: "lock-overwrite".into(),
+                    permits: 4
+                }
+            );
             assert!(task.options.interactive);
             // Off because of interactive
             assert_eq!(task.options.run_in_ci, TaskOptionRunInCI::Enabled(false));

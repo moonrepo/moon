@@ -1,11 +1,11 @@
 mod utils;
 
-use moon_action::ActionStatus;
+use moon_action::{ActionNode, ActionStatus};
 use moon_action_context::*;
 use moon_cache::{CacheMode, TaskManifest, TaskManifestFile, TaskManifestSymlink};
 use moon_config::{
     TaskCheck, TaskCheckConditionConfig, TaskCheckFingerprint, TaskCheckFingerprintConfig,
-    TaskCheckRequirementConfig,
+    TaskCheckRequirementConfig, TaskOptionLock,
 };
 use moon_env_var::GlobalEnvBag;
 use moon_hash::{ContentHasher, Digest};
@@ -2050,27 +2050,181 @@ mod task_runner {
             );
         }
 
-        #[tokio::test(flavor = "multi_thread")]
-        async fn creates_operation_for_mutex_acquire() {
-            let container = TaskRunnerContainer::new_os("runner", "with-mutex").await;
-            container.sandbox.enable_git();
+        mod lock {
+            use super::*;
 
-            let mut runner = container.create_runner();
-            let node = container.create_action_node();
-            let context = ActionContext::default();
+            fn semaphore(permits: u8) -> TaskOptionLock {
+                TaskOptionLock::Semaphore {
+                    name: "lock".into(),
+                    permits,
+                }
+            }
 
-            setup_exec_state(&mut runner);
+            #[tokio::test(flavor = "multi_thread")]
+            async fn creates_operation_for_lock_acquire() {
+                for (task_id, config) in [
+                    (
+                        "with-lock-file",
+                        TaskOptionLock::File {
+                            name: "lock".into(),
+                        },
+                    ),
+                    (
+                        "with-lock-mutex",
+                        TaskOptionLock::Mutex {
+                            name: "lock".into(),
+                        },
+                    ),
+                    ("with-lock-semaphore", semaphore(2)),
+                ] {
+                    let container = TaskRunnerContainer::new_os("runner", task_id).await;
+                    container.sandbox.enable_git();
 
-            // Swallow panic so we can check operations
-            let _ = runner.execute(&context, &node).await;
+                    let mut runner = container.create_runner();
+                    let node = container.create_action_node();
+                    let context = ActionContext::default();
 
-            let operation = runner
-                .operations
-                .iter()
-                .find(|op| op.meta.is_mutex_acquisition())
+                    setup_exec_state(&mut runner);
+
+                    runner.execute(&context, &node).await.unwrap();
+
+                    let operation = runner
+                        .operations
+                        .iter()
+                        .find(|op| op.meta.is_lock_acquisition())
+                        .unwrap();
+
+                    assert_eq!(operation.status, ActionStatus::Passed);
+
+                    // Registered once, and shared by tasks with the same config
+                    assert_eq!(context.named_locks.len(), 1, "{task_id}");
+
+                    context.get_or_create_lock(&config).await;
+
+                    assert_eq!(context.named_locks.len(), 1, "{task_id}");
+                }
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn removes_the_file_once_released() {
+                let container = TaskRunnerContainer::new_os("runner", "with-lock-file").await;
+                container.sandbox.enable_git();
+
+                let mut runner = container.create_runner();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                setup_exec_state(&mut runner);
+
+                runner.execute(&context, &node).await.unwrap();
+
+                // Prefixed so that it can't collide with moon's own locks
+                let path = container
+                    .app_context
+                    .cache_engine
+                    .get_lock_path("task-lock");
+
+                assert!(path.parent().unwrap().exists());
+                assert!(!path.exists());
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn runs_while_a_semaphore_has_permits() {
+                let container = TaskRunnerContainer::new_os("runner", "with-lock-semaphore").await;
+                container.sandbox.enable_git();
+
+                let mut runner = container.create_runner();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                setup_exec_state(&mut runner);
+
+                // 1 of the 2 permits is held by another task
+                let _guard = context
+                    .get_or_create_lock(&semaphore(2))
+                    .await
+                    .lock(&container.app_context.cache_engine)
+                    .await
+                    .unwrap();
+
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(60),
+                    runner.execute(&context, &node),
+                )
+                .await
+                .expect("waited for a permit, while 1 was available")
                 .unwrap();
 
-            assert_eq!(operation.status, ActionStatus::Passed);
+                assert_eq!(
+                    runner.operations.get_last_execution().unwrap().status,
+                    ActionStatus::Passed
+                );
+            }
+
+            // Locks are unique per type, name, and permits, so a lock that's
+            // fully held doesn't block a task whose lock differs in any of them
+            async fn runs_while_another_lock_is_held(other: TaskOptionLock) {
+                let container = TaskRunnerContainer::new_os("runner", "with-lock-semaphore").await;
+                container.sandbox.enable_git();
+
+                let mut runner = container.create_runner();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                setup_exec_state(&mut runner);
+
+                // All of its permits are held by other tasks
+                let lock = context.get_or_create_lock(&other).await;
+                let mut guards = vec![];
+
+                for _ in 0..5 {
+                    match tokio::time::timeout(
+                        std::time::Duration::from_millis(100),
+                        lock.lock(&container.app_context.cache_engine),
+                    )
+                    .await
+                    {
+                        Ok(guard) => guards.push(guard.unwrap()),
+                        Err(_) => break,
+                    };
+                }
+
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(60),
+                    runner.execute(&context, &node),
+                )
+                .await
+                .expect("waited on a lock with a different config")
+                .unwrap();
+
+                assert_eq!(context.named_locks.len(), 2);
+                assert_eq!(
+                    runner.operations.get_last_execution().unwrap().status,
+                    ActionStatus::Passed
+                );
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn doesnt_share_with_another_type() {
+                runs_while_another_lock_is_held(TaskOptionLock::Mutex {
+                    name: "lock".into(),
+                })
+                .await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn doesnt_share_with_other_permits() {
+                runs_while_another_lock_is_held(semaphore(5)).await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn doesnt_share_with_another_name() {
+                runs_while_another_lock_is_held(TaskOptionLock::Semaphore {
+                    name: "other".into(),
+                    permits: 2,
+                })
+                .await;
+            }
         }
 
         // The pipeline was aborted or interrupted before the command could be
@@ -2165,20 +2319,13 @@ mod task_runner {
                 assert_skipped(&runner);
             }
 
-            #[tokio::test(flavor = "multi_thread")]
-            async fn skips_if_aborted_while_waiting_on_the_mutex() {
-                let container = TaskRunnerContainer::new_os("runner", "with-mutex").await;
-                container.sandbox.enable_git();
-
-                let mut runner = container.create_runner();
-                let node = container.create_action_node();
-                let context = ActionContext::default();
-
-                // Held by another task
-                let mutex = context.get_or_create_mutex("lock").await;
-                let guard = mutex.lock().await;
-
-                let (result, _) = tokio::join!(runner.execute(&context, &node), async {
+            async fn abort_while_waiting_on_lock<G>(
+                runner: &mut TaskRunner<'_>,
+                context: &ActionContext,
+                node: &ActionNode,
+                guard: G,
+            ) {
+                let (result, _) = tokio::join!(runner.execute(context, node), async {
                     // Give the runner a moment to start waiting
                     tokio::time::sleep(std::time::Duration::from_millis(250)).await;
 
@@ -2189,13 +2336,81 @@ mod task_runner {
 
                 result.unwrap();
 
-                assert_skipped(&runner);
+                assert_skipped(runner);
                 assert!(
                     runner
                         .operations
                         .iter()
-                        .any(|op| op.meta.is_mutex_acquisition())
+                        .any(|op| op.meta.is_lock_acquisition())
                 );
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn skips_if_aborted_while_waiting_on_a_mutex() {
+                let container = TaskRunnerContainer::new_os("runner", "with-lock-mutex").await;
+                container.sandbox.enable_git();
+
+                let mut runner = container.create_runner();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                // Held by another task
+                let guard = context
+                    .get_or_create_lock(&TaskOptionLock::Mutex {
+                        name: "lock".into(),
+                    })
+                    .await
+                    .lock(&container.app_context.cache_engine)
+                    .await
+                    .unwrap();
+
+                abort_while_waiting_on_lock(&mut runner, &context, &node, guard).await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn skips_if_aborted_while_waiting_on_a_semaphore() {
+                let container = TaskRunnerContainer::new_os("runner", "with-lock-semaphore").await;
+                container.sandbox.enable_git();
+
+                let mut runner = container.create_runner();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                // Both permits are held by other tasks
+                let lock = context
+                    .get_or_create_lock(&TaskOptionLock::Semaphore {
+                        name: "lock".into(),
+                        permits: 2,
+                    })
+                    .await;
+                let cache_engine = &container.app_context.cache_engine;
+                let guards = (
+                    lock.lock(cache_engine).await.unwrap(),
+                    lock.lock(cache_engine).await.unwrap(),
+                );
+
+                abort_while_waiting_on_lock(&mut runner, &context, &node, guards).await;
+            }
+
+            // Also proves that the file system lock is waited on without
+            // blocking the async runtime, as the abort would never happen
+            #[tokio::test(flavor = "multi_thread")]
+            async fn skips_if_aborted_while_waiting_on_a_file_lock() {
+                let container = TaskRunnerContainer::new_os("runner", "with-lock-file").await;
+                container.sandbox.enable_git();
+
+                let mut runner = container.create_runner();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                // Held by another process
+                let guard = container
+                    .app_context
+                    .cache_engine
+                    .create_lock("task-lock")
+                    .unwrap();
+
+                abort_while_waiting_on_lock(&mut runner, &context, &node, guard).await;
             }
         }
 

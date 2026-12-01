@@ -1508,6 +1508,69 @@
         }
       ]
     },
+    "TaskOptionLock": {
+      "description": "The type of locking mechanism for task synchronization.",
+      "anyOf": [
+        {
+          "description": "A file system lock that only allows 1 concurrent holder, across all moon processes running in the workspace.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "title": "name",
+              "description": "Unique name of the lock.",
+              "type": "string"
+            },
+            "type": {
+              "title": "type",
+              "const": "file"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "description": "An in-memory mutex lock that only allows 1 concurrent holder, within the current moon process.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "title": "name",
+              "description": "Unique name of the lock.",
+              "type": "string"
+            },
+            "type": {
+              "title": "type",
+              "const": "mutex"
+            }
+          },
+          "additionalProperties": false,
+          "markdownDescription": "An in-memory mutex lock that only allows 1 concurrent holder, within the current moon process."
+        },
+        {
+          "description": "An in-memory semaphore lock that allows 1 or more concurrent holders, within the current moon process.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "title": "name",
+              "description": "Unique name of the lock.",
+              "type": "string"
+            },
+            "permits": {
+              "title": "permits",
+              "description": "The number of concurrent holders allowed. Defaults to 8.",
+              "default": 8,
+              "type": "integer",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "type": {
+              "title": "type",
+              "const": "semaphore"
+            }
+          },
+          "additionalProperties": false,
+          "markdownDescription": "An in-memory semaphore lock that allows 1 or more concurrent holders, within the current moon process."
+        }
+      ]
+    },
     "TaskOptionOnFailure": {
       "description": "How a failure of the task affects the action pipeline.",
       "type": "string",
@@ -1557,7 +1620,7 @@
         },
         "cache": {
           "title": "cache",
-          "description": "Cache the outputs of the task for incremental builds. Defaults to true if outputs are configured for the task.",
+          "description": "Cache the run and outputs of the task for incremental builds. Defaults to true, but is disabled by the server and utility presets.",
           "anyOf": [
             {
               "$ref": "#/definitions/TaskOptionCache"
@@ -1566,7 +1629,7 @@
               "type": "null"
             }
           ],
-          "markdownDescription": "Cache the `outputs` of the task for incremental builds. Defaults to `true` if outputs are configured for the task."
+          "markdownDescription": "Cache the run and `outputs` of the task for incremental builds. Defaults to `true`, but is disabled by the `server` and `utility` presets."
         },
         "cacheKey": {
           "title": "cacheKey",
@@ -1655,9 +1718,22 @@
             }
           ]
         },
+        "lock": {
+          "title": "lock",
+          "description": "Acquires a lock on a virtual resource before running the task, limiting how many tasks that use the same resource (lock name) can run concurrently. Replaces the mutex option. @since 3.0.0",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskOptionLock"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "markdownDescription": "Acquires a lock on a virtual resource before running the task, limiting how many tasks that use the same resource (lock name) can run concurrently. Replaces the `mutex` option. @since 3.0.0"
+        },
         "merge": {
           "title": "merge",
-          "description": "The default strategy to use when merging args, deps, env, inputs, or outputs with an inherited task. Can be overridden with the other field-specific merge options.",
+          "description": "The default strategy to use when merging args, checks, deps, env, inputs, outputs, tags, and toolchains with an inherited task. Can be overridden with the other field-specific merge options.",
           "anyOf": [
             {
               "$ref": "#/definitions/MergeStrategy"
@@ -1666,7 +1742,7 @@
               "type": "null"
             }
           ],
-          "markdownDescription": "The default strategy to use when merging `args`, `deps`, `env`, `inputs`, or `outputs` with an inherited task. Can be overridden with the other field-specific merge options."
+          "markdownDescription": "The default strategy to use when merging `args`, `checks`, `deps`, `env`, `inputs`, `outputs`, `tags`, and `toolchains` with an inherited task. Can be overridden with the other field-specific merge options."
         },
         "mergeArgs": {
           "title": "mergeArgs",
@@ -1772,18 +1848,6 @@
           ],
           "markdownDescription": "The strategy to use when merging `toolchains` with an inherited task. @since 2.0.0"
         },
-        "mutex": {
-          "title": "mutex",
-          "description": "Creates an exclusive lock on a virtual resource, preventing other tasks using the same resource from running concurrently. @since 1.24.0",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "onFailure": {
           "title": "onFailure",
           "description": "How a failure of the task affects the action pipeline. When allow, the task can fail without failing the pipeline. When expect, the task must fail, and fails the pipeline if it passes, which is useful for checks that are known to be broken, and should be re-enabled once fixed. An expected failure is never cached. @since 3.0.0",
@@ -1872,7 +1936,7 @@
         },
         "runDepsInParallel": {
           "title": "runDepsInParallel",
-          "description": "Runs direct task dependencies (via deps) in sequential order. Each dependency's own dependency subtree is also ordered, so that transitive dependencies run after the preceding direct dependency.",
+          "description": "Runs direct task dependencies (via deps) in parallel. Defaults to true. When disabled, they run in sequential order, and each dependency's own dependency subtree is also ordered, so that transitive dependencies run after the preceding direct dependency.",
           "anyOf": [
             {
               "type": "boolean"
@@ -1881,7 +1945,7 @@
               "type": "null"
             }
           ],
-          "markdownDescription": "Runs direct task dependencies (via `deps`) in sequential order. Each dependency's own dependency subtree is also ordered, so that transitive dependencies run after the preceding direct dependency."
+          "markdownDescription": "Runs direct task dependencies (via `deps`) in parallel. Defaults to `true`. When disabled, they run in sequential order, and each dependency's own dependency subtree is also ordered, so that transitive dependencies run after the preceding direct dependency."
         },
         "runFromWorkspaceRoot": {
           "title": "runFromWorkspaceRoot",
@@ -1923,7 +1987,7 @@
         },
         "shell": {
           "title": "shell",
-          "description": "Runs the task within a shell. When not defined, runs the task directly while relying on native PATH resolution.",
+          "description": "Runs the task within a shell. When disabled, runs the task directly while relying on native PATH resolution. Defaults to true, and is always enabled for tasks that use script.",
           "anyOf": [
             {
               "type": "boolean"
@@ -1932,7 +1996,7 @@
               "type": "null"
             }
           ],
-          "markdownDescription": "Runs the task within a shell. When not defined, runs the task directly while relying on native `PATH` resolution."
+          "markdownDescription": "Runs the task within a shell. When disabled, runs the task directly while relying on native `PATH` resolution. Defaults to `true`, and is always enabled for tasks that use `script`."
         },
         "timeout": {
           "title": "timeout",

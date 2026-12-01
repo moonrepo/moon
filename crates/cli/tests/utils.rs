@@ -56,7 +56,7 @@ fn apply_cases_config(sandbox: &MoonSandbox) {
             (Id::raw("taskOs"), "task-os".to_owned()),
             // Runner
             (Id::raw("interactive"), "interactive".to_owned()),
-            (Id::raw("mutex"), "mutex".to_owned()),
+            (Id::raw("lock"), "lock".to_owned()),
             (Id::raw("passthroughArgs"), "passthrough-args".to_owned()),
             // Project/task deps
             (Id::raw("depsA"), "deps-a".to_owned()),

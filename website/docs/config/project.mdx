@@ -1685,6 +1685,59 @@ tasks:
       interactive: true
 ```
 
+#### `lock`<VersionLabel version="3.0.0" />
+
+<HeadingApiLink to="/api/types/interface/TaskOptionsConfig#lock" />
+
+Acquires a lock on a "virtual resource" before running the task, limiting how many tasks using the
+same "virtual resource" (the lock `name`) can run concurrently. This replaces the `mutex` option.
+
+If you have many tasks that require exclusive or limited access to a resource that can't be tracked
+by moon (like a database, an ignored file, a file that's not part of the project, or a remote
+resource) you can use the `lock` option to prevent them from running at the same time.
+
+```yaml title="moon.yml" {5-7,13-15}
+tasks:
+  a:
+    # ...
+    options:
+      lock:
+        type: 'mutex'
+        name: 'virtual_resource_name'
+
+  # b doesn't necessarily have to be in the same project
+  b:
+    # ...
+    options:
+      lock:
+        type: 'mutex'
+        name: 'virtual_resource_name'
+```
+
+The following lock types are supported, each requiring a unique `name`:
+
+- `file` - A file system lock that allows 1 task at a time, across all moon processes running in
+  the workspace, for example, in multiple terminals. The lock is created in `.moon/cache/locks`.
+- `mutex` - An in-memory lock that allows 1 task at a time, within the current moon process.
+- `semaphore` - An in-memory lock that allows up to `permits` tasks at a time (defaults to `8`),
+  within the current moon process.
+
+```yaml title="moon.yml" {5-8}
+tasks:
+  e2e:
+    # ...
+    options:
+      lock:
+        type: 'semaphore'
+        name: 'browsers'
+        permits: 2
+```
+
+A lock is identified by its `type` and `name` (and `permits` for semaphores), so tasks only share a
+lock when all of them match. For example, a `mutex` and a `semaphore` named `db` are separate locks,
+and don't limit each other. The lock is held for as long as the task runs, so avoid locking
+[`persistent`](#persistent) tasks that other tasks run alongside, as they would wait forever.
+
 #### `merge`<VersionLabel version="1.29.0" />
 
 <HeadingApiLink to="/api/types/interface/TaskOptionsConfig#merge" />
@@ -1748,31 +1801,6 @@ The [strategy](../concepts/task-inheritance#merge-strategies) to use when mergin
 
 The [strategy](../concepts/task-inheritance#merge-strategies) to use when merging the
 [`toolchains`](#toolchains) list with an inherited task. Defaults to "append".
-
-#### `mutex`<VersionLabel version="1.24.0" />
-
-<HeadingApiLink to="/api/types/interface/TaskOptionsConfig#mutex" />
-
-Creates an exclusive lock on a "virtual resource", preventing other tasks using the same "virtual
-resource" from running concurrently.
-
-If you have many tasks that require exclusive access to a resource that can't be tracked by moon
-(like a database, an ignored file, a file that's not part of the project, or a remote resource) you
-can use the `mutex` option to prevent them from running at the same time.
-
-```yaml title="moon.yml" {5,10}
-tasks:
-  a:
-    # ...
-    options:
-      mutex: 'virtual_resource_name'
-
-  # b doesn't necessarily have to be in the same project
-  b:
-    # ...
-    options:
-      mutex: 'virtual_resource_name'
-```
 
 #### `onFailure`<VersionLabel version="3.0.0" />
 
@@ -1944,7 +1972,7 @@ useful for flaky tasks. Defaults to `0`.
 The task is not retried once the pipeline has been aborted (because another task failed), or
 interrupted (like with Ctrl+C), as its running process is terminated. Likewise, a task that has yet
 to run its command at that point (it was still generating its hash, or waiting on a
-[mutex](#mutex)), does not run it.
+[lock](#lock)), does not run it.
 
 ```yaml title="moon.yml" {5}
 tasks:

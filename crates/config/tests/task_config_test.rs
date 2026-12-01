@@ -1798,6 +1798,149 @@ options:
             }
         }
 
+        mod lock {
+            use super::*;
+            use moon_config::TaskOptionLock;
+
+            #[test]
+            #[should_panic(expected = "unknown field `mutex`")]
+            fn errors_on_removed_mutex() {
+                test_parse_config("options:\n  mutex: lock", load_config_from_code);
+            }
+
+            #[test]
+            fn supports_file() {
+                let config = test_parse_config(
+                    "options:\n  lock:\n    type: file\n    name: db",
+                    load_config_from_code,
+                );
+
+                assert_eq!(
+                    config.options.lock,
+                    Some(TaskOptionLock::File { name: "db".into() })
+                );
+            }
+
+            #[test]
+            fn supports_mutex() {
+                let config = test_parse_config(
+                    "options:\n  lock:\n    type: mutex\n    name: db",
+                    load_config_from_code,
+                );
+
+                assert_eq!(
+                    config.options.lock,
+                    Some(TaskOptionLock::Mutex { name: "db".into() })
+                );
+            }
+
+            #[test]
+            fn supports_semaphore() {
+                let config = test_parse_config(
+                    "options:\n  lock:\n    type: semaphore\n    name: db\n    permits: 3",
+                    load_config_from_code,
+                );
+
+                assert_eq!(
+                    config.options.lock,
+                    Some(TaskOptionLock::Semaphore {
+                        name: "db".into(),
+                        permits: 3
+                    })
+                );
+            }
+
+            #[test]
+            fn semaphore_defaults_to_8_permits() {
+                let config = test_parse_config(
+                    "options:\n  lock:\n    type: semaphore\n    name: db",
+                    load_config_from_code,
+                );
+
+                assert_eq!(
+                    config.options.lock,
+                    Some(TaskOptionLock::Semaphore {
+                        name: "db".into(),
+                        permits: 8
+                    })
+                );
+            }
+
+            #[test]
+            #[should_panic(
+                expected = "options.lock.semaphore.permits: a semaphore requires at least 1 permit"
+            )]
+            fn errors_on_zero_permits() {
+                test_parse_config(
+                    "options:\n  lock:\n    type: semaphore\n    name: db\n    permits: 0",
+                    load_config_from_code,
+                );
+            }
+
+            #[test]
+            #[should_panic(expected = "unknown field `permits`")]
+            fn errors_on_permits_for_mutex() {
+                test_parse_config(
+                    "options:\n  lock:\n    type: mutex\n    name: db\n    permits: 2",
+                    load_config_from_code,
+                );
+            }
+
+            #[test]
+            #[should_panic(expected = "unknown variant `rwlock`")]
+            fn errors_on_unknown_type() {
+                test_parse_config(
+                    "options:\n  lock:\n    type: rwlock\n    name: db",
+                    load_config_from_code,
+                );
+            }
+
+            #[test]
+            #[should_panic(expected = "missing field `type`")]
+            fn errors_on_missing_type() {
+                test_parse_config("options:\n  lock:\n    name: db", load_config_from_code);
+            }
+
+            #[test]
+            #[should_panic(expected = "options.lock.mutex.name: this setting is required")]
+            fn errors_on_missing_name() {
+                test_parse_config("options:\n  lock:\n    type: mutex", load_config_from_code);
+            }
+
+            #[test]
+            #[should_panic(expected = "options.lock.file.name: must not be empty")]
+            fn errors_on_empty_name() {
+                test_parse_config(
+                    "options:\n  lock:\n    type: file\n    name: ''",
+                    load_config_from_code,
+                );
+            }
+
+            #[test]
+            #[should_panic(expected = "invalid type: string \"db\"")]
+            fn errors_on_string() {
+                test_parse_config("options:\n  lock: db", load_config_from_code);
+            }
+
+            #[test]
+            fn returns_name_and_type() {
+                for (lock, kind) in [
+                    (TaskOptionLock::File { name: "a".into() }, "file"),
+                    (TaskOptionLock::Mutex { name: "a".into() }, "mutex"),
+                    (
+                        TaskOptionLock::Semaphore {
+                            name: "a".into(),
+                            permits: 1,
+                        },
+                        "semaphore",
+                    ),
+                ] {
+                    assert_eq!(lock.get_name(), "a");
+                    assert_eq!(lock.get_type(), kind);
+                }
+            }
+        }
+
         mod interactive {
             use super::*;
 

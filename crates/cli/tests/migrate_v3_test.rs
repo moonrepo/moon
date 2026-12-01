@@ -180,6 +180,90 @@ tasks:
     }
 
     #[test]
+    fn migrates_mutex_to_lock() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file(
+            ".moon/tasks/all.yml",
+            r"
+taskOptions:
+  cache: false
+  mutex: db
+  retryCount: 1
+tasks:
+  test:
+    command: jest
+    options:
+      mutex: 'test-db'
+      retryCount: 2
+  both:
+    command: jest
+    options:
+      lock:
+        type: file
+        name: shared
+      mutex: ignored
+  unset:
+    command: jest
+    options:
+      mutex: null
+",
+        );
+
+        run_migrate(&sandbox).success();
+
+        assert_snapshot!(read_file(&sandbox, ".moon/tasks/all.yml"));
+    }
+
+    #[test]
+    fn migrates_mutex_in_toml() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file(".moon/workspace.yml", "projects: ['packages/*']\n");
+        sandbox.create_file(
+            "packages/app/moon.toml",
+            r#"
+[tasks.build]
+command = "noop"
+
+[tasks.build.options]
+mutex = "db"
+"#,
+        );
+
+        run_migrate(&sandbox).success();
+
+        assert_snapshot!(read_file(&sandbox, "packages/app/moon.toml"));
+
+        // Ensure the migrated config can still be loaded
+        sandbox
+            .run_bin(|cmd| {
+                cmd.arg("task").arg("app:build").arg("--json");
+            })
+            .success()
+            .stdout(predicate::str::contains(r#""type": "mutex""#))
+            .stdout(predicate::str::contains(r#""name": "db""#));
+    }
+
+    #[test]
+    fn warns_when_removing_an_empty_mutex() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file(
+            "packages/app/moon.yml",
+            "tasks:\n  build:\n    command: noop\n    options:\n      mutex: ''\n",
+        );
+
+        run_migrate(&sandbox)
+            .success()
+            .stderr(predicate::str::contains(
+                "Removed an empty mutex from task build",
+            ));
+
+        assert_eq!(
+            read_file(&sandbox, "packages/app/moon.yml"),
+            "tasks:\n  build:\n    command: noop\n    options: {}\n"
+        );
+    }
+
+    #[test]
     fn migrates_project_task_options() {
         let sandbox = create_empty_sandbox();
         sandbox.create_file(
@@ -305,7 +389,7 @@ experiments:
         );
         sandbox.create_file(
             "packages/app/moon.yml",
-            "tasks:\n  build:\n    command: noop\n    options:\n      expectFailure: true\n",
+            "tasks:\n  build:\n    command: noop\n    options:\n      expectFailure: true\n      mutex: db\n",
         );
 
         run_migrate(&sandbox).success();
@@ -315,6 +399,7 @@ experiments:
                 cmd.arg("task").arg("app:build").arg("--json");
             })
             .success()
-            .stdout(predicate::str::contains(r#""onFailure": "expect""#));
+            .stdout(predicate::str::contains(r#""onFailure": "expect""#))
+            .stdout(predicate::str::contains(r#""type": "mutex""#));
     }
 }

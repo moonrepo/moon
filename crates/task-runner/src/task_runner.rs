@@ -14,6 +14,7 @@ use moon_config::TaskDependencyType;
 use moon_console::TaskReportItem;
 use moon_daemon_client::DaemonClient;
 use moon_hash::{ContentHash, ContentHasher};
+use moon_layout_graph::LayoutGraph;
 use moon_process::ProcessError;
 use moon_project::Project;
 use moon_task::{Task, TaskCheck, TaskCheckFingerprint, TaskCheckType, TaskExpectedFailure};
@@ -32,6 +33,7 @@ pub struct TaskRunResult {
 
 pub struct TaskRunner<'task> {
     app_context: &'task Arc<AppContext>,
+    layout_graph: &'task LayoutGraph,
     project: &'task Arc<Project>,
     pub task: &'task Arc<Task>,
 
@@ -61,8 +63,11 @@ pub fn is_task_dependencies_complete(task: &Task, context: &ActionContext) -> mi
             continue;
         }
 
-        if let Some(dep_state) = context.target_states.get_sync(&dep.target) {
-            if dep_state.get().is_complete() {
+        if let Some(is_complete) = context
+            .target_states
+            .read_sync(&dep.target, |_, state| state.is_complete())
+        {
+            if is_complete {
                 continue;
             }
 
@@ -92,6 +97,7 @@ pub fn is_task_dependencies_complete(task: &Task, context: &ActionContext) -> mi
 impl<'task> TaskRunner<'task> {
     pub fn new(
         app_context: &'task Arc<AppContext>,
+        layout_graph: &'task LayoutGraph,
         project: &'task Arc<Project>,
         task: &'task Arc<Task>,
         daemon_client: Option<DaemonClient>,
@@ -104,7 +110,7 @@ impl<'task> TaskRunner<'task> {
         let mut cache = app_context
             .cache_engine
             .state
-            .load_target_state::<TaskRunCacheState>(&task.target)?;
+            .load_target_last_run::<TaskRunCacheState>(&task.target)?;
 
         if cache.data.target.is_empty() {
             cache.data.target = task.target.to_string();
@@ -122,6 +128,7 @@ impl<'task> TaskRunner<'task> {
             },
             task,
             app_context,
+            layout_graph,
             operations: OperationList::default(),
         })
     }
@@ -195,22 +202,7 @@ impl<'task> TaskRunner<'task> {
         let is_primary = context.is_primary_target(&self.task.target);
 
         self.report.output_prefix = Some(context.get_target_prefix(&self.task.target));
-        self.report.output_style = if let Some(output_style) = context.output_style {
-            // Passed on the command line, so it applies to every target
-            Some(output_style)
-        } else if is_primary
-            && !self
-                .app_context
-                .workspace_config
-                .experiments
-                .explicit_task_output_style
-        {
-            // Primary targets always display their output, unless the
-            // experiment is enabled, which honors the configured style
-            None
-        } else {
-            self.task.options.output_style
-        };
+        self.report.output_style = context.output_style.or(self.task.options.output_style);
         self.report.primary = is_primary;
 
         let result = self.internal_run(context, node).await;
@@ -342,36 +334,12 @@ impl<'task> TaskRunner<'task> {
         }
 
         // A previous run that failed doesn't prevent hydration, as failed runs
-        // are never archived, so an archive for this hash is always from a run
+        // are never archived, so a manifest for this hash is always from a run
         // that passed. The previous run may have also been for a different hash!
 
         // Check if last run is stale
         if is_cache_stale() {
             return Ok(None);
-        }
-
-        // Check to see if a build with the provided hash has been cached locally.
-        // We only check for the archive, as the manifest is purely for local debugging!
-        let archive_file = self.app_context.cache_engine.hash.get_archive_path(hash);
-
-        if archive_file.exists() {
-            // A lifetime only constrains *when* the archive is still valid; with
-            // none configured an existing archive is always a hit.
-            let is_fresh = match cache_lifetime {
-                Some(duration) => !fs::is_stale(&archive_file, false, duration)?,
-                None => true,
-            };
-
-            if is_fresh {
-                debug!(
-                    task_target = self.task.target.as_str(),
-                    hash,
-                    archive_file = ?archive_file,
-                    "Cache hit in local cache, will reuse existing archive"
-                );
-
-                return Ok(Some(HydrateFrom::LocalArchive));
-            }
         }
 
         // Then check the storage backends, but don't bubble up errors,
@@ -380,9 +348,9 @@ impl<'task> TaskRunner<'task> {
             match self
                 .app_context
                 .cache_engine
-                .storage
+                .actions_storage
                 .with_options(StorageOptions {
-                    include_local: self.state.local_cas_enabled && self.state.local_cache_readable,
+                    include_local: self.state.local_cache_readable,
                     include_remote: self.state.remote_cache_readable,
                     ..Default::default()
                 })
@@ -390,7 +358,7 @@ impl<'task> TaskRunner<'task> {
                 .await
             {
                 Ok(Some(source)) => {
-                    // Like the local archive, a stored manifest is checked against
+                    // Like the last run, a stored manifest is checked against
                     // the lifetime by its own age, as the last run may be for
                     // another hash, or may have failed. Without a timestamp, or
                     // with one in the future, the age is unknown, so it's fresh
@@ -452,7 +420,7 @@ impl<'task> TaskRunner<'task> {
         );
 
         let cache_engine = &self.app_context.cache_engine;
-        let mut hasher = cache_engine.hash.create_hasher(node.label());
+        let mut hasher = ContentHasher::new(&node.label());
         let mut operation = Operation::hash_generation();
 
         // Hash common fields
@@ -467,16 +435,22 @@ impl<'task> TaskRunner<'task> {
         .await?;
 
         // Hash toolchain fields
-        hash_toolchain_task_contents(self.app_context, self.project, self.task, &mut hasher)
-            .await?;
+        hash_toolchain_task_contents(
+            self.app_context,
+            self.layout_graph,
+            self.project,
+            self.task,
+            &mut hasher,
+        )
+        .await?;
 
         // Hash task checks
         self.hash_checks(&mut hasher).await?;
 
         // Generate the digest and store values
         let digest = cache_engine
-            .storage
-            .store_hash_manifest_with_hasher(hasher)
+            .objects_storage
+            .store_hash_fingerprint_with_hasher(hasher)
             .await?;
 
         operation.meta.set_hash(&digest.hash);
@@ -614,29 +588,31 @@ impl<'task> TaskRunner<'task> {
         // Execute the command and gather all attempts made
         let executor = TaskExecutor::new(self.app_context, self.project, self.task, node, command);
 
-        let result = if let Some(mutex_name) = &self.task.options.mutex {
-            let mut operation = Operation::mutex_acquisition();
+        let result = if let Some(lock) = &self.task.options.lock {
+            let mut operation = Operation::lock_acquisition();
 
             debug!(
                 task_target = self.task.target.as_str(),
-                mutex = mutex_name,
-                "Waiting to acquire task mutex lock"
+                lock = lock.get_name(),
+                type = lock.get_type(),
+                "Waiting to acquire task lock"
             );
 
-            let mutex = context.get_or_create_mutex(mutex_name).await;
-            let _guard = mutex.lock().await;
+            let locked = context.get_or_create_lock(lock).await;
+            let _guard = locked.lock(&self.app_context.cache_engine).await?;
 
             debug!(
                 task_target = self.task.target.as_str(),
-                mutex = mutex_name,
-                "Acquired task mutex lock"
+                lock = lock.get_name(),
+                type = lock.get_type(),
+                "Acquired task lock"
             );
 
             operation.finish(ActionStatus::Passed);
 
             self.operations.push(operation);
 
-            // Or while it was waiting on the mutex
+            // Or while it was waiting on the lock
             if context.should_stop(&self.task.target) {
                 self.skip_stopped()?;
 
@@ -678,7 +654,7 @@ impl<'task> TaskRunner<'task> {
 
             // Explain why the failure was not the expected one, unless it
             // was, but processes were being terminated
-            if self.task.options.expect_failure
+            if self.task.options.is_failure_expected()
                 && let Some(outcome) = code.map(TaskExpectedFailure::from_exit_code)
                 && !outcome.is_expected()
             {
@@ -978,16 +954,11 @@ impl<'task> TaskRunner<'task> {
             HydrateOutcome::Hit => {
                 debug!(task_target, "Ran cache hydration operation");
 
-                // Previous outputs are only reused when the last run passed, and an
-                // archive is only created by a run that passed, but the last run may
-                // have failed since, so don't replay (and keep) its exit code
-                self.cache.data.exit_code = 0;
-
-                // If not using a cache manifest, we need to read the locally cached
-                // stdout/stderr log files since the command executor does not run!
+                // Reusing the previous run's outputs, so read the stdout/stderr logs
+                // persisted by that run, since the command executor does not run!
                 if let Some(output) = operation.get_exec_output_mut() {
                     output.command = Some(self.task.get_command_line());
-                    output.exit_code = Some(0);
+                    output.exit_code = Some(self.cache.data.exit_code);
 
                     let state_dir = self
                         .app_context

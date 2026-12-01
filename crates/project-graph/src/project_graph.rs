@@ -6,7 +6,7 @@ use moon_graph_utils::*;
 use moon_project::Project;
 use moon_project_expander::{ProjectExpander, ProjectExpanderContext};
 use petgraph::Direction;
-use petgraph::algo::{has_path_connecting, is_cyclic_directed, toposort};
+use petgraph::algo::{is_cyclic_directed, toposort};
 use petgraph::graph::{DiGraph, EdgeIndex, NodeIndex};
 use petgraph::visit::{EdgeFiltered, EdgeRef};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -39,24 +39,6 @@ impl ScopePartition {
             ScopePartition::Development
         }
     }
-}
-
-/// Return true if adding an edge from source to target with the provided scope
-/// would introduce a cycle within the partition that the scope belongs to.
-/// Edges belonging to the other partition are ignored, so cycles that cross
-/// the production/development boundary are allowed.
-pub fn would_cycle_in_scope<N>(
-    graph: &DiGraph<N, DependencyScope>,
-    source: NodeIndex,
-    target: NodeIndex,
-    scope: &DependencyScope,
-) -> bool {
-    let partition = scope.is_production_group();
-    let partitioned_graph = EdgeFiltered::from_fn(graph, |edge| {
-        edge.weight().is_production_group() == partition
-    });
-
-    has_path_connecting(&partitioned_graph, target, source, None)
 }
 
 /// Return the first edge (in insertion order) that closes a cycle within the
@@ -450,11 +432,17 @@ impl ProjectGraph {
         {
             let edge = find_cycle_in_scopes(&graph).expect("Partition cycle must exist!");
             let (source, target) = graph.edge_endpoints(edge).unwrap();
+            let scope = graph[edge];
+            let cycle = find_cycle_in_scope(&graph, source, target, &scope)
+                .unwrap_or_else(|| vec![source, target]);
 
-            return Err(ProjectGraphError::WouldCycle {
-                source_id: self.label_index(source),
-                target_id: self.label_index(target),
-            }
+            return Err(ProjectGraphError::would_cycle(
+                cycle
+                    .into_iter()
+                    .map(|index| self.label_index(index))
+                    .collect(),
+                &scope,
+            )
             .into());
         }
 
@@ -793,7 +781,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "Unable to create project graph, adding a relationship from 1 to 0 would introduce a cycle."
+            "Unable to create project graph, adding a relationship from 1 to 0 would introduce a cycle: 1 → 0 → 1."
         );
     }
 

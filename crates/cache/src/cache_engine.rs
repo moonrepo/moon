@@ -151,16 +151,29 @@ impl CacheEngine {
     }
 
     pub fn create_lock<T: AsRef<str>>(&self, name: T) -> miette::Result<FileLock> {
-        let mut name = encode_component(name.as_ref());
+        let mut guard = fs::lock_file(self.get_lock_path(name.as_ref()))?;
+        guard.remove_on_unlock();
+
+        Ok(guard)
+    }
+
+    /// Like [`CacheEngine::create_lock`], but waits for the lock on a blocking
+    /// thread, instead of blocking the async runtime.
+    pub async fn create_lock_async<T: AsRef<str>>(&self, name: T) -> miette::Result<FileLock> {
+        let mut guard = FileLock::new_async(self.get_lock_path(name.as_ref())).await?;
+        guard.remove_on_unlock();
+
+        Ok(guard)
+    }
+
+    pub fn get_lock_path(&self, name: &str) -> PathBuf {
+        let mut name = encode_component(name);
 
         if !name.ends_with(".lock") {
             name.push_str(".lock");
         }
 
-        let mut guard = fs::lock_file(self.cache_dir.join("locks").join(name))?;
-        guard.remove_on_unlock();
-
-        Ok(guard)
+        self.cache_dir.join("locks").join(name)
     }
 
     pub async fn hash_files(

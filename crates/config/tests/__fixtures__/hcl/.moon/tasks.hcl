@@ -53,12 +53,16 @@ taskOptions {
 	envFile = ".env"
 	interactive = false
 	internal = true
+	lock = {
+		type = "semaphore"
+		name = "lock"
+		permits = 2
+	}
 	mergeArgs = "append"
 	mergeDeps = "prepend"
 	mergeEnv = "replace"
 	mergeInputs = "preserve"
 	mergeOutputs = null
-	mutex = "lock"
 	onFailure = "allow"
 	os = ["linux", "macos"]
 	outputStyle = "stream"

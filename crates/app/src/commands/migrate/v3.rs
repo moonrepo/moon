@@ -60,6 +60,33 @@ fn migrate_task_options_setting(options: &mut YamlMapping, config_path: &Path, l
             );
         }
     }
+
+    // A v2 mutex was always an in-memory mutex lock
+    let mutex_name = options
+        .get("mutex")
+        .and_then(YamlValue::as_str)
+        .filter(|name| !name.is_empty())
+        .map(|name| name.to_owned());
+
+    if let Some(name) = mutex_name
+        && !options.contains_key("lock")
+    {
+        let mut lock = YamlMapping::new();
+        lock.insert(YamlValue::from("type"), YamlValue::from("mutex"));
+        lock.insert(YamlValue::from("name"), YamlValue::from(name));
+
+        rename_key(options, "mutex", "lock");
+
+        options.insert(YamlValue::from("lock"), YamlValue::Mapping(lock));
+    } else if options
+        .shift_remove("mutex")
+        .is_some_and(|value| value.as_str() == Some(""))
+    {
+        warn!(
+            config = ?config_path,
+            "Removed an empty mutex from {label}, as a lock requires a name."
+        );
+    }
 }
 
 fn migrate_tasks_setting(root: &mut YamlMapping, config_path: &Path) {

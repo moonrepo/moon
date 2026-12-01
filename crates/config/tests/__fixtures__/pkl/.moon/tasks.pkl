@@ -2,6 +2,7 @@ amends "../../../../../../website/static/pkl/v3/InheritedTasksConfig.pkl"
 
 import "../../../../../../website/static/pkl/v3/TaskDependencyConfig.pkl"
 import "../../../../../../website/static/pkl/v3/TaskOptionAffectedFilesConfig.pkl"
+import "../../../../../../website/static/pkl/v3/TaskOptionsConfig.pkl"
 
 env {
 	["KEY"] = "value"
@@ -51,12 +52,15 @@ taskOptions {
 	envFile = ".env"
 	interactive = false
 	internal = true
+	lock = new TaskOptionsConfig.TaskOptionLockSemaphore {
+		name = "lock"
+		permits = 2
+	}
 	mergeArgs = "append"
 	mergeDeps = "prepend"
 	mergeEnv = "replace"
 	mergeInputs = "preserve"
 	mergeOutputs = null
-	mutex = "lock"
 	onFailure = "allow"
 	os = new Listing { "linux"; "macos" }
 	outputStyle = "stream"

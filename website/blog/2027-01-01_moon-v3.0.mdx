@@ -347,6 +347,45 @@ Tasks that disable their inputs (`inputs: []`) don't inherit them, as they're ne
 Toolchain plugins can also opt out, by returning `inject_task_inputs: false` from their
 `register_toolchain` function.
 
+## Task locks
+
+Since v1.24, the `mutex` task option has prevented tasks that use the same "virtual resource", like
+a database, from running at the same time. However, it only ever allowed 1 task at a time, and only
+within the current moon process. In v3, it has been replaced by a new
+[`lock`](/docs/config/project#lock) option, which supports 3 types of locks, each identified by a
+`name`.
+
+- `mutex` - An in-memory lock that allows 1 task at a time, within the current moon process. This
+  is the previous `mutex` behavior.
+- `file` - A file system lock that allows 1 task at a time, across all moon processes running in the
+  workspace, like when moon is ran in multiple terminals at once.
+- `semaphore` - An in-memory lock that allows up to `permits` tasks at a time (defaults to 8),
+  within the current moon process. This is useful for resources that can handle some concurrency,
+  like a pool of browsers for end-to-end tests.
+
+```diff title="moon.yml"
+ tasks:
+   test:
+     # ...
+     options:
+-      mutex: 'database'
++      lock:
++        type: 'mutex'
++        name: 'database'
+   e2e:
+     # ...
+     options:
++      lock:
++        type: 'semaphore'
++        name: 'browsers'
++        permits: 2
+```
+
+A lock is identified by its type and name (and permits for semaphores), so tasks only share a lock
+when all of them match. The `mutex` option has been removed, and fails validation, so run
+`moon migrate v3` to replace it with an equivalent `mutex` lock in your project and `.moon/tasks`
+configs (Pkl configs must be migrated manually).
+
 ## Performance improvements
 
 With the experiments resolved, we no longer have to keep two implementations of the same code path

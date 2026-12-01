@@ -69,7 +69,7 @@ pub enum OperationMeta {
     // Metrics
     ArchiveCreation,
     HashGeneration(Box<OperationMetaHash>),
-    MutexAcquisition,
+    LockAcquisition,
 }
 
 impl OperationMeta {
@@ -77,7 +77,7 @@ impl OperationMeta {
         match self {
             Self::ArchiveCreation => "archive-creation",
             Self::HashGeneration(_) => "hash-generation",
-            Self::MutexAcquisition => "mutex-acquisition",
+            Self::LockAcquisition => "lock-acquisition",
             Self::NoOperation => "no-operation",
             Self::OutputHydration(_) => "output-hydration",
             Self::ProcessExecution(_) => "process-execution",
@@ -99,8 +99,8 @@ impl OperationMeta {
         matches!(self, Self::NoOperation)
     }
 
-    pub fn is_mutex_acquisition(&self) -> bool {
-        matches!(self, Self::MutexAcquisition)
+    pub fn is_lock_acquisition(&self) -> bool {
+        matches!(self, Self::LockAcquisition)
     }
 
     pub fn is_output_hydration(&self) -> bool {

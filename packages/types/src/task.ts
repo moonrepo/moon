@@ -8,6 +8,7 @@ import type {
 	TaskDependencyType,
 	TaskOperatingSystem,
 	TaskOptionAffectedFilesConfig,
+	TaskOptionLock,
 	TaskOptionOnFailure,
 	TaskOutputStyle,
 	TaskPreset,
@@ -33,6 +34,7 @@ export interface TaskOptions {
 	inferInputs?: boolean;
 	internal?: boolean;
 	interactive?: boolean;
+	lock?: TaskOptionLock | null;
 	mergeArgs?: MergeStrategy;
 	mergeChecks?: MergeStrategy;
 	mergeDeps?: MergeStrategy;
@@ -41,7 +43,6 @@ export interface TaskOptions {
 	mergeOutputs?: MergeStrategy;
 	mergeTags?: MergeStrategy;
 	mergeToolchains?: MergeStrategy;
-	mutex?: string | null;
 	onFailure?: TaskOptionOnFailure | null;
 	os?: TaskOperatingSystem[] | null;
 	outputStyle?: TaskOutputStyle | null;

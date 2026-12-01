@@ -1798,7 +1798,7 @@
         },
         "cache": {
           "title": "cache",
-          "description": "Cache the outputs of the task for incremental builds. Defaults to true if outputs are configured for the task.",
+          "description": "Cache the run and outputs of the task for incremental builds. Defaults to true, but is disabled by the server and utility presets.",
           "anyOf": [
             {
               "$ref": "#/definitions/TaskOptionCache"
@@ -1807,7 +1807,7 @@
               "type": "null"
             }
           ],
-          "markdownDescription": "Cache the `outputs` of the task for incremental builds. Defaults to `true` if outputs are configured for the task."
+          "markdownDescription": "Cache the run and `outputs` of the task for incremental builds. Defaults to `true`, but is disabled by the `server` and `utility` presets."
         },
         "cacheKey": {
           "title": "cacheKey",
@@ -1898,7 +1898,7 @@
         },
         "merge": {
           "title": "merge",
-          "description": "The default strategy to use when merging args, deps, env, inputs, or outputs with an inherited task. Can be overridden with the other field-specific merge options.",
+          "description": "The default strategy to use when merging args, checks, deps, env, inputs, outputs, tags, and toolchains with an inherited task. Can be overridden with the other field-specific merge options.",
           "anyOf": [
             {
               "$ref": "#/definitions/MergeStrategy"
@@ -1907,7 +1907,7 @@
               "type": "null"
             }
           ],
-          "markdownDescription": "The default strategy to use when merging `args`, `deps`, `env`, `inputs`, or `outputs` with an inherited task. Can be overridden with the other field-specific merge options."
+          "markdownDescription": "The default strategy to use when merging `args`, `checks`, `deps`, `env`, `inputs`, `outputs`, `tags`, and `toolchains` with an inherited task. Can be overridden with the other field-specific merge options."
         },
         "mergeArgs": {
           "title": "mergeArgs",
@@ -2113,7 +2113,7 @@
         },
         "runDepsInParallel": {
           "title": "runDepsInParallel",
-          "description": "Runs direct task dependencies (via deps) in sequential order. Each dependency's own dependency subtree is also ordered, so that transitive dependencies run after the preceding direct dependency.",
+          "description": "Runs direct task dependencies (via deps) in parallel. Defaults to true. When disabled, they run in sequential order, and each dependency's own dependency subtree is also ordered, so that transitive dependencies run after the preceding direct dependency.",
           "anyOf": [
             {
               "type": "boolean"
@@ -2122,7 +2122,7 @@
               "type": "null"
             }
           ],
-          "markdownDescription": "Runs direct task dependencies (via `deps`) in sequential order. Each dependency's own dependency subtree is also ordered, so that transitive dependencies run after the preceding direct dependency."
+          "markdownDescription": "Runs direct task dependencies (via `deps`) in parallel. Defaults to `true`. When disabled, they run in sequential order, and each dependency's own dependency subtree is also ordered, so that transitive dependencies run after the preceding direct dependency."
         },
         "runFromWorkspaceRoot": {
           "title": "runFromWorkspaceRoot",
@@ -2164,7 +2164,7 @@
         },
         "shell": {
           "title": "shell",
-          "description": "Runs the task within a shell. When not defined, runs the task directly while relying on native PATH resolution.",
+          "description": "Runs the task within a shell. When disabled, runs the task directly while relying on native PATH resolution. Defaults to true, and is always enabled for tasks that use script.",
           "anyOf": [
             {
               "type": "boolean"
@@ -2173,7 +2173,7 @@
               "type": "null"
             }
           ],
-          "markdownDescription": "Runs the task within a shell. When not defined, runs the task directly while relying on native `PATH` resolution."
+          "markdownDescription": "Runs the task within a shell. When disabled, runs the task directly while relying on native `PATH` resolution. Defaults to `true`, and is always enabled for tasks that use `script`."
         },
         "timeout": {
           "title": "timeout",

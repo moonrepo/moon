@@ -321,8 +321,8 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub affected_files: Option<TaskOptionAffectedFilesEntry>,
 
-        /// Cache the `outputs` of the task for incremental builds.
-        /// Defaults to `true` if outputs are configured for the task.
+        /// Cache the run and `outputs` of the task for incremental builds.
+        /// Defaults to `true`, but is disabled by the `server` and `utility` presets.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cache: Option<TaskOptionCache>,
 
@@ -370,9 +370,9 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub internal: Option<bool>,
 
-        /// The default strategy to use when merging `args`, `deps`, `env`,
-        /// `inputs`, or `outputs` with an inherited task. Can be overridden
-        /// with the other field-specific merge options.
+        /// The default strategy to use when merging `args`, `checks`, `deps`,
+        /// `env`, `inputs`, `outputs`, `tags`, and `toolchains` with an inherited
+        /// task. Can be overridden with the other field-specific merge options.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub merge: Option<MergeStrategy>,
 
@@ -451,9 +451,10 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub retry_count: Option<u8>,
 
-        /// Runs direct task dependencies (via `deps`) in sequential order.
-        /// Each dependency's own dependency subtree is also ordered, so that
-        /// transitive dependencies run after the preceding direct dependency.
+        /// Runs direct task dependencies (via `deps`) in parallel. Defaults to `true`.
+        /// When disabled, they run in sequential order, and each dependency's own
+        /// dependency subtree is also ordered, so that transitive dependencies run
+        /// after the preceding direct dependency.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub run_deps_in_parallel: Option<bool>,
 
@@ -470,8 +471,9 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub run_from_workspace_root: Option<bool>,
 
-        /// Runs the task within a shell. When not defined, runs the task
-        /// directly while relying on native `PATH` resolution.
+        /// Runs the task within a shell. When disabled, runs the task directly
+        /// while relying on native `PATH` resolution. Defaults to `true`, and is
+        /// always enabled for tasks that use `script`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub shell: Option<bool>,
 

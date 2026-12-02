@@ -4,10 +4,10 @@
 
 #### 🐞 Fixes
 
-- Fixed an issue where a remote cache request hung for up to an hour when the cache stopped
-  responding and the TCP connection stayed open. The client now sends an HTTP/2 ping every 60
-  seconds while a request is in flight, and fails that request if the cache does not answer
-  within 20 seconds.
+- Fixed an issue where a remote cache request hung for up to an hour when the connection to the
+  cache went dead while the TCP socket stayed open. The client now sends an HTTP/2 ping every 5
+  minutes while a request is in flight, and fails that request if the ping is not answered within
+  20 seconds.
 
 ## 2.6.8
 

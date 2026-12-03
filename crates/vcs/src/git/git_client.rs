@@ -446,45 +446,31 @@ impl Vcs for Git {
         &self,
         dir: &WorkspaceRelativePath,
     ) -> miette::Result<Vec<WorkspaceRelativePathBuf>> {
-        let mut paths = vec![];
-
-        // Use an absolute path to avoid issues where moon is nested
-        // within the repository and not at the root
         let abs_dir = dir.to_logical_path(&self.workspace_root);
-
-        // In a submodule, so only extract files from the target directory
-        if let Some(submodule) = self
+        let tree = self
             .submodules
             .iter()
             .find(|submodule| abs_dir.starts_with(&submodule.work_dir))
-        {
-            let target_dir = abs_dir.relative_to(&submodule.work_dir).into_diagnostic()?;
+            .unwrap_or(&self.worktree);
+        let target_dir = abs_dir.relative_to(&tree.work_dir).into_diagnostic()?;
 
-            paths.extend(submodule.exec_ls_files(&target_dir).await?);
-        }
-        // In a directory in the root tree
-        else {
-            let target_dir = abs_dir
-                .relative_to(&self.worktree.work_dir)
-                .into_diagnostic()?;
-
-            // At the root, so also include files from all submodules, so
-            // that we have a full list of files available
-            if dir == "." || dir == "" {
-                let mut set = JoinSet::new();
-
-                for tree in self.get_all_trees() {
-                    let target_dir = target_dir.clone();
-
-                    set.spawn(async move { tree.exec_ls_files(&target_dir).await });
-                }
-
-                while let Some(result) = set.join_next().await {
-                    paths.extend(result.into_diagnostic()??)
-                }
-            } else {
-                paths.extend(self.worktree.exec_ls_files(&target_dir).await?);
+        // git ls-files does not recurse into submodules. Query each submodule
+        // below the requested directory from its own worktree root.
+        let mut subtrees = JoinSet::new();
+        for submodule in &self.submodules {
+            if submodule.work_dir != tree.work_dir && submodule.work_dir.starts_with(&abs_dir) {
+                let submodule = Arc::clone(submodule);
+                subtrees.spawn(async move {
+                    submodule
+                        .exec_ls_files(WorkspaceRelativePath::new("."))
+                        .await
+                });
             }
+        }
+
+        let mut paths = tree.exec_ls_files(&target_dir).await?;
+        while let Some(result) = subtrees.join_next().await {
+            paths.extend(result.into_diagnostic()??);
         }
 
         let mut new_paths = vec![];

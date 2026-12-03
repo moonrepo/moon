@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+#### 🐞 Fixes
+
+- Fixed an issue where a task's VCS hash included Git-ignored files matched by an input glob in
+  another project or at the workspace root. Tracked files and explicitly named inputs still count.
+
 ## 2.6.8
 
 > This is a re-release of v2.6.7 as it failed to publish.

@@ -308,6 +308,55 @@ mod git {
         }
 
         #[tokio::test]
+        async fn get_file_tree_treats_the_directory_as_a_literal_path() {
+            let sandbox = create_empty_sandbox();
+            sandbox.create_file("-assets[local]/visible.json", "{}");
+            sandbox.create_file("-assetsl/other.json", "{}");
+            sandbox.enable_git();
+
+            let git = Git::load(sandbox.path(), "master", &["origin".into()]).unwrap();
+            let files = git
+                .get_file_tree(RelativePath::new("-assets[local]"))
+                .await
+                .unwrap();
+            assert_eq!(
+                files,
+                [RelativePathBuf::from("-assets[local]/visible.json")]
+            );
+        }
+
+        #[tokio::test]
+        async fn get_file_tree_includes_submodules_below_a_nested_workspace() {
+            let member = create_empty_sandbox();
+            member.create_file("visible.json", "{}");
+            member.create_file(".gitignore", "ignored.json\n");
+            member.enable_git();
+
+            let sandbox = create_empty_sandbox();
+            sandbox.create_file("workspace/root.txt", "");
+            sandbox.enable_git();
+            sandbox.run_git(|cmd| {
+                cmd.args(["-c", "protocol.file.allow=always", "submodule", "add"])
+                    .arg(member.path())
+                    .arg("workspace/vendor/member");
+            });
+            sandbox.create_file("workspace/vendor/member/ignored.json", "{}");
+
+            let git = Git::load(
+                sandbox.path().join("workspace"),
+                "master",
+                &["origin".into()],
+            )
+            .unwrap();
+
+            for scope in [".", "vendor"] {
+                let list = git.get_file_tree(RelativePath::new(scope)).await.unwrap();
+                assert!(list.contains(&RelativePathBuf::from("vendor/member/visible.json")));
+                assert!(!list.contains(&RelativePathBuf::from("vendor/member/ignored.json")));
+            }
+        }
+
+        #[tokio::test]
         async fn get_file_tree() {
             let (_sandbox, git) = create_root_sandbox(false);
 

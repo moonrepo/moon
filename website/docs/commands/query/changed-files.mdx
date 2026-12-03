@@ -13,8 +13,10 @@ Changed files are determined using the following logic:
   [`vcs.defaultBranch`](../../config/workspace#defaultbranch), then compare against the previous
   revision of the default branch (`HEAD~1`). This is what [continuous integration](../../guides/ci)
   uses.
-- If `--local` is provided, changed files are based on your local index only (`git status`).
-- Otherwise, then compare the defined base (`--base`) against head (`--head`).
+- If `--local` is provided without an explicit base or head, use the local changes from `git status`.
+- For Git revisions with a shared history, compare their merge base (the common ancestor of
+  `--base` and `--head`) with `--head`. If the head is an ancestor of the base, this comparison
+  reports no changed files.
 - When no explicit `--head` is provided, the comparison targets your working tree, so changed files
   in your local index (`git status`) are also included. An explicit `--head` is a pure revision to
   revision comparison, and does not include the local index.
@@ -26,7 +28,7 @@ $ moon query changed-files
 # Return deleted files
 $ moon query changed-files --status deleted
 
-# Return all files between 2 revisions
+# Return changes on the head since its common ancestor with the base
 $ moon query changed-files --base <branch> --head <commit>
 ```
 
@@ -38,6 +40,23 @@ This will output a list of workspace relative files as JSON. The output has the 
 	options: QueryOptions,
 }
 ```
+
+### Comparing checkout revisions
+
+To run tasks affected by the difference between two Git snapshots, pass the paths to
+[`moon exec --affected --stdin`](../exec#affected). In a `post-checkout` hook switching between
+two existing commits, `$1` and `$2` are the previous and new revisions. Use `--no-renames` to
+include both the old and new paths when a file moves between projects.
+
+```sh
+paths=$(git -c core.quotePath=false diff --name-only --no-renames "$1" "$2") || exit 1
+if [ -n "$paths" ]; then
+    printf '%s\n' "$paths" | moon exec :install --affected --stdin
+fi
+```
+
+The check skips execution when the two trees are identical. With an empty input stream, moon falls
+back to its usual affected-file query.
 
 ### Options
 

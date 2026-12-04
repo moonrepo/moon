@@ -263,7 +263,14 @@ impl StorageBackend for GrpcRemoteStorage {
             .map_err(|error| self.map_transport_error("host", error))?
             .user_agent("moon")
             .map_err(|error| self.map_transport_error("user_agent", error))?
-            .keep_alive_while_idle(true)
+            // A peer that stops responding while its TCP socket stays open is not
+            // detected until the one-hour request timeout, unless an HTTP/2 ping
+            // is in flight. Pings stay 5 minutes apart: while a gRPC server sends
+            // no data (as during a ByteStream upload), it counts closer pings as
+            // strikes and closes the connection on the third.
+            .http2_keep_alive_interval(Duration::from_secs(5 * 60))
+            .keep_alive_timeout(Duration::from_secs(20))
+            .keep_alive_while_idle(false)
             .tcp_keepalive(Some(Duration::from_secs(60)));
 
         if let Some(mtls) = &config.mtls {

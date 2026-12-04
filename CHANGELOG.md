@@ -10,6 +10,10 @@
   20 seconds.
 - Fixed an issue where a task's VCS hash included Git-ignored files matched by an input glob in
   another project or at the workspace root. Tracked files and explicitly named inputs still count.
+- Fixed an issue where affected queries (`moon query tasks`, `moon query projects`,
+  `moon query affected`) hung indefinitely when stdin was an open pipe that never reached EOF,
+  such as in git hooks, CI steps, or agent shells. Stdin reads now time out after 5 seconds and
+  fall back to VCS changed files.
 
 ## 2.6.8
 

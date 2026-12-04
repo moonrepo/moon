@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+#### 🐞 Fixes
+
+- Fixed an issue where affected queries (`moon query tasks`, `moon query projects`,
+  `moon query affected`) hung indefinitely when stdin was an open pipe that never reached EOF,
+  such as in git hooks, CI steps, or agent shells. Stdin reads now time out after 5 seconds and
+  fall back to VCS changed files.
+
 ## 2.6.8
 
 > This is a re-release of v2.6.7 as it failed to publish.

@@ -1150,6 +1150,22 @@ tasks:
         }
 
         #[test]
+        fn cache_flag_overrides_environment_mode_when_saving_task_state() {
+            let sandbox = create_pipeline_sandbox();
+
+            sandbox
+                .run_bin(|cmd| {
+                    cmd.arg("exec")
+                        .arg(target("outputs"))
+                        .args(["--cache", "read-write"])
+                        .env("MOON_CACHE", "read");
+                })
+                .success();
+
+            assert!(!extract_hash_from_run(sandbox.path(), &target("outputs")).is_empty());
+        }
+
+        #[test]
         fn creates_task_hash_files() {
             let sandbox = create_pipeline_sandbox();
 

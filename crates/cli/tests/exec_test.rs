@@ -771,6 +771,23 @@ tasks:
         }
 
         #[test]
+        fn errors_for_unknown_all_target_even_when_quiet() {
+            let sandbox = create_pipeline_sandbox();
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("exec")
+                    .arg(":unknown")
+                    .arg("--quiet")
+                    .arg("--log")
+                    .arg("off");
+            });
+
+            assert
+                .failure()
+                .stderr(predicate::str::contains("No tasks found"));
+        }
+
+        #[test]
         fn can_run_many_targets() {
             let sandbox = create_pipeline_sandbox();
 
@@ -1801,6 +1818,61 @@ tasks:
             assert!(predicate::str::contains("affected by changed files").eval(&output));
             assert!(predicate::str::contains("untracked").eval(&output));
             assert!(predicate::str::contains("deleted").eval(&output));
+        }
+
+        #[test]
+        fn doesnt_print_notice_if_not_affected_and_quiet() {
+            let sandbox = create_pipeline_sandbox();
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("exec")
+                    .arg("shared:base")
+                    .arg("--affected")
+                    .arg("--log")
+                    .arg("off");
+            });
+
+            assert
+                .success()
+                .stderr(predicate::str::contains("CAUTION"))
+                .stderr(predicate::str::contains(
+                    "No tasks affected by changed files",
+                ));
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("exec")
+                    .arg("shared:base")
+                    .arg("--affected")
+                    .arg("--quiet")
+                    .arg("--log")
+                    .arg("off");
+            });
+
+            assert
+                .success()
+                .stdout(predicate::str::is_empty())
+                .stderr(predicate::str::is_empty());
+        }
+
+        #[test]
+        fn doesnt_print_notice_if_not_affected_by_status_and_quiet() {
+            let sandbox = create_pipeline_sandbox();
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("exec")
+                    .arg("shared:base")
+                    .arg("--affected")
+                    .arg("--status")
+                    .arg("untracked")
+                    .arg("-q")
+                    .arg("--log")
+                    .arg("off");
+            });
+
+            assert
+                .success()
+                .stdout(predicate::str::is_empty())
+                .stderr(predicate::str::is_empty());
         }
 
         #[test]

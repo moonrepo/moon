@@ -14,6 +14,9 @@
   `moon query affected`) hung indefinitely when stdin was an open pipe that never reached EOF,
   such as in git hooks, CI steps, or agent shells. Stdin reads now time out after 5 seconds and
   fall back to VCS changed files.
+- Fixed an issue where setting `MOON_TOOLCHAIN_FORCE_GLOBALS` to a list of toolchains would still
+  install proto when the other toolchains don't configure a `version`, though only toolchains with a
+  `version` are installed with proto.
 
 ## 2.6.8
 

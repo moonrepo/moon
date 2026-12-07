@@ -22,9 +22,11 @@ fn create_config(toolchains: &[(&str, Option<&str>)]) -> ToolchainsConfig {
 fn create_bag(force_globals: Option<&str>) -> GlobalEnvBag {
     let bag = GlobalEnvBag::default();
 
-    if let Some(value) = force_globals {
-        bag.set("MOON_TOOLCHAIN_FORCE_GLOBALS", value);
-    }
+    match force_globals {
+        Some(value) => bag.set("MOON_TOOLCHAIN_FORCE_GLOBALS", value),
+        // Otherwise the bag falls back to the process, which may have it
+        None => bag.remove("MOON_TOOLCHAIN_FORCE_GLOBALS"),
+    };
 
     bag
 }

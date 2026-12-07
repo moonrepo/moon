@@ -405,9 +405,8 @@ impl Cli {
         bag.set("STARBASE_LOG", self.log.to_string());
         bag.set("STARBASE_THEME", self.theme.to_string());
 
-        if !bag.has("MOON_CACHE") {
-            bag.set("MOON_CACHE", self.cache.to_string());
-        }
+        // Clap already resolves the explicit flag, environment, and default in order.
+        bag.set("MOON_CACHE", self.cache.to_string());
 
         if !bag.has("MOON_LOG") {
             bag.set("MOON_LOG", self.log.to_string());

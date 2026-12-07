@@ -233,6 +233,7 @@ impl GitTree {
     #[instrument(skip(self))]
     pub async fn exec_ls_files(&self, dir: &RelativePath) -> miette::Result<Vec<PathBuf>> {
         let mut args = vec![
+            "--literal-pathspecs",
             "ls-files",
             "--full-name",
             "--cached",
@@ -246,6 +247,7 @@ impl GitTree {
             // This doesn't work with the `--modified` and `--others`
             // flags, so we need to drill into each submodule manually
             // "--recurse-submodules",
+            "--",
         ];
 
         if dir.as_str().is_empty() {

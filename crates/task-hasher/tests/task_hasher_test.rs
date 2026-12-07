@@ -511,6 +511,58 @@ mod task_hasher {
         }
 
         #[tokio::test(flavor = "multi_thread")]
+        async fn respects_git_ignores_for_root_and_cross_project_glob_inputs() {
+            let sandbox = create_sandbox("projects");
+            sandbox.create_file(
+                "moon.yml",
+                "tasks:\n  check:\n    command: noop\n    inputs: ['**/hash-*.json', '/external/explicit.log']\n",
+            );
+            sandbox.create_file(
+                "inputs/moon.yml",
+                "tasks:\n  check:\n    command: noop\n    inputs: ['/external/**/hash-*.json', '/external/explicit.log']\n",
+            );
+            sandbox.create_file(
+                "external/.gitignore",
+                "hash-ignored.json\nhash-forced.json\n*.log\n",
+            );
+            sandbox.create_file("external/hash-forced.json", "{}");
+            sandbox.enable_git();
+            sandbox.run_git(|cmd| {
+                cmd.args(["add", "-f", "external/hash-forced.json"]);
+            });
+            sandbox.create_file("external/hash-ignored.json", "{}");
+            sandbox.create_file("external/hash-new.json", "{}");
+            sandbox.create_file("external/explicit.log", "");
+
+            let (wg, app) = mock_workspace(sandbox.path()).await;
+            let (vcs_config, glob_config) = create_hasher_configs();
+
+            for id in ["inputs", "root"] {
+                let project = wg.get_project(id).unwrap();
+                let task = wg.get_task_from_project(id, "check").unwrap();
+
+                let vcs = generate_hash(&project, &task, &wg, &app, &vcs_config).await;
+                assert_eq!(
+                    get_input_files(vcs.inputs),
+                    [
+                        "external/explicit.log",
+                        "external/hash-forced.json",
+                        "external/hash-new.json"
+                    ],
+                    "{id} VCS inputs"
+                );
+
+                let glob = generate_hash(&project, &task, &wg, &app, &glob_config).await;
+                assert!(
+                    glob.inputs.contains_key(&WorkspaceRelativePathBuf::from(
+                        "external/hash-ignored.json"
+                    )),
+                    "{id} glob inputs"
+                );
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
         async fn can_include_external_project_using_file_group() {
             let sandbox = create_sandbox("projects");
             sandbox.enable_git();

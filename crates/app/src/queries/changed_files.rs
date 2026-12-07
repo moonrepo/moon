@@ -9,7 +9,14 @@ use serde::{Deserialize, Serialize};
 use starbase_styles::color;
 use starbase_utils::json;
 use std::io::{IsTerminal, Read, stdin};
+use std::time::Duration;
 use tracing::{debug, warn};
+
+// Stdin is read implicitly for affected checks, so it may be an open pipe
+// that never reaches EOF (git hooks, CI steps, agent shells). Bound the wait
+// so the command can't hang forever, and keep the read off the async runtime
+// so signals are still handled while waiting.
+const STDIN_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -198,6 +205,25 @@ async fn query_changed_files_without_stdin(
     })
 }
 
+async fn read_stdin_to_string<R>(mut reader: R, timeout: Duration) -> miette::Result<Option<String>>
+where
+    R: Read + Send + 'static,
+{
+    let handle = tokio::task::spawn_blocking(move || {
+        let mut buffer = String::new();
+        reader.read_to_string(&mut buffer).map(|_| buffer)
+    });
+
+    match tokio::time::timeout(timeout, handle).await {
+        Ok(result) => Ok(Some(result.into_diagnostic()?.into_diagnostic()?)),
+        Err(_) => {
+            warn!("Timed out waiting for changed files from stdin, falling back to the VCS");
+
+            Ok(None)
+        }
+    }
+}
+
 async fn query_changed_files_with_stdin(
     vcs: &BoxedVcs,
     options: QueryChangedFilesOptions,
@@ -206,8 +232,10 @@ async fn query_changed_files_with_stdin(
 
     // Only read piped data when stdin is not a TTY,
     // otherwise the process will hang indefinitely waiting for EOF.
-    if !stdin().is_terminal() {
-        stdin().read_to_string(&mut buffer).into_diagnostic()?;
+    if !stdin().is_terminal()
+        && let Some(contents) = read_stdin_to_string(stdin(), STDIN_READ_TIMEOUT).await?
+    {
+        buffer = contents;
     }
 
     // If piped via stdin, parse and use it
@@ -256,4 +284,53 @@ pub async fn query_changed_files_for_affected(
     query_changed_files(vcs, options)
         .await
         .map(|result| result.files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn reads_stdin_until_eof() {
+        let contents =
+            read_stdin_to_string(&b"file-a.txt\nfile-b.txt\n"[..], Duration::from_secs(1))
+                .await
+                .unwrap();
+
+        assert_eq!(contents.as_deref(), Some("file-a.txt\nfile-b.txt\n"));
+    }
+
+    #[tokio::test]
+    async fn returns_empty_contents_for_empty_stdin() {
+        let contents = read_stdin_to_string(std::io::empty(), Duration::from_secs(1))
+            .await
+            .unwrap();
+
+        assert_eq!(contents.as_deref(), Some(""));
+    }
+
+    #[tokio::test]
+    async fn returns_none_when_stdin_never_reaches_eof() {
+        // A pipe with an open writer and no data blocks `read_to_string`
+        // forever, as happens with git hooks and agent shells.
+        let (reader, _writer) = std::io::pipe().unwrap();
+
+        let contents = read_stdin_to_string(reader, Duration::from_millis(50))
+            .await
+            .unwrap();
+
+        assert_eq!(contents, None);
+    }
+
+    #[tokio::test]
+    async fn returns_none_when_stdin_stays_open_after_data() {
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        std::io::Write::write_all(&mut writer, b"file-a.txt\n").unwrap();
+
+        let contents = read_stdin_to_string(reader, Duration::from_millis(50))
+            .await
+            .unwrap();
+
+        assert_eq!(contents, None);
+    }
 }

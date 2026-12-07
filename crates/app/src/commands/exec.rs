@@ -230,6 +230,12 @@ impl ExecWorkflow {
         let (action_context, action_graph) = self.build_action_graph(changed_files).await?;
 
         if self.targets.is_empty() {
+            if self.affected && self.console.out.is_quiet() {
+                debug!("No tasks affected by changed files, skipping action pipeline");
+
+                return Ok(None);
+            }
+
             let status = self.get_status();
             let targets = self.get_targets();
 

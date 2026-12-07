@@ -8,8 +8,8 @@ use moon_config::{HasherConfig, HasherWalkStrategy};
 use moon_env_var::GlobalEnvBag;
 use moon_project::Project;
 use moon_task::{Target, Task};
-use rustc_hash::{FxHashMap, FxHashSet};
-use starbase_utils::glob::GlobSet;
+use rustc_hash::FxHashSet;
+use starbase_utils::glob::{GlobSet, partition_patterns};
 use std::path::PathBuf;
 use tracing::{debug, warn};
 
@@ -112,8 +112,7 @@ impl<'task> TaskHasher<'task> {
         }
 
         if !self.task.input_globs.is_empty() {
-            let use_globs = &self.project.root == workspace_root
-                || matches!(self.hasher_config.walk_strategy, HasherWalkStrategy::Glob)
+            let use_globs = matches!(self.hasher_config.walk_strategy, HasherWalkStrategy::Glob)
                 || !vcs_enabled;
 
             // Collect inputs by walking and globbing the file system
@@ -125,31 +124,26 @@ impl<'task> TaskHasher<'task> {
             }
             // Collect inputs by querying VCS which is faster than globbing
             else {
-                for file in self
-                    .app_context
-                    .vcs
-                    .get_file_tree(&self.project.source)
-                    .await?
+                // Query the directories covered by the globs so Git applies its
+                // ignore and index rules to root and cross-project inputs too.
+                let mut scopes = FxHashSet::default();
+                for dir in
+                    partition_patterns(workspace_root, self.task.get_input_globs()).into_keys()
                 {
-                    files.insert(file.to_logical_path(workspace_root));
+                    let scope = if self.project.root != *workspace_root
+                        && dir.starts_with(&self.project.root)
+                    {
+                        self.project.source.clone()
+                    } else {
+                        dir.relative_to(workspace_root).into_diagnostic()?
+                    };
+                    scopes.insert(scope);
                 }
 
-                // However that completely ignores workspace level globs,
-                // so we must still manually glob those here! The keys are
-                // the globs as configured, so the source isn't escaped
-                // in them (`get_input_files_with_globs` walks with that)
-                let workspace_globs = self
-                    .task
-                    .input_globs
-                    .iter()
-                    .filter(|(glob, _)| !glob.starts_with(&self.project.source))
-                    .collect::<FxHashMap<_, _>>();
-
-                if !workspace_globs.is_empty() {
-                    files.extend(
-                        self.task
-                            .get_input_files_with_globs(workspace_root, workspace_globs)?,
-                    );
+                for scope in scopes {
+                    for file in self.app_context.vcs.get_file_tree(&scope).await? {
+                        files.insert(file.to_logical_path(workspace_root));
+                    }
                 }
             }
         }
@@ -199,12 +193,6 @@ impl<'task> TaskHasher<'task> {
             if workspace_relative_path == output || workspace_relative_path.starts_with(output) {
                 return false;
             }
-        }
-
-        // Input may be in another project, or the workspace,
-        // so the task-level globs should not apply to it
-        if !workspace_relative_path.starts_with(&self.project.source) {
-            return true;
         }
 
         // Filter inputs second

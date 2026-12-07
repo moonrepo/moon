@@ -102,6 +102,15 @@ pub fn with_shared_exec_args(attr: TokenStream, item: TokenStream) -> TokenStrea
             )]
             pub job_total: Option<usize>
         },
+        quote! {
+            #[arg(
+                long,
+                env = "MOON_JOB_FAIL_ON_DUPLICATE",
+                help = "Fail if any task is scheduled to run in more than one job",
+                help_heading = super::HEADING_PARALLELISM,
+            )]
+            pub fail_on_duplicate: bool
+        },
     ];
 
     if params.passthrough {

@@ -62,3 +62,10 @@ tasks:
   os-none:
     options:
       os: []
+
+  ci-weight:
+    options:
+      ciWeight: 25
+  ci-weight-zero:
+    options:
+      ciWeight: 0

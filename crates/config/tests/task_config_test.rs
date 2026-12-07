@@ -1271,6 +1271,7 @@ checks:
                 r"
 options:
   cache: false
+  ciWeight: 25
   expectFailure: true
   runDepsInParallel: false
   mergeDeps: replace
@@ -1282,11 +1283,21 @@ options:
             let opts = config.options;
 
             assert_eq!(opts.cache, Some(TaskOptionCache::Enabled(false)));
+            assert_eq!(opts.ci_weight, Some(25));
             assert_eq!(opts.expect_failure, Some(true));
             assert_eq!(opts.run_deps_in_parallel, Some(false));
             assert_eq!(opts.merge_deps, Some(MergeStrategy::Replace));
             assert_eq!(opts.merge_tags, Some(MergeStrategy::Replace));
             assert_eq!(opts.output_style, Some(TaskOutputStyle::Stream));
+        }
+
+        #[test]
+        fn ci_weight_supports_zero_and_defaults_to_none() {
+            let default_cfg = test_parse_config("{}", load_config_from_code);
+            assert_eq!(default_cfg.options.ci_weight, None);
+
+            let zero_cfg = test_parse_config("options:\n  ciWeight: 0", load_config_from_code);
+            assert_eq!(zero_cfg.options.ci_weight, Some(0));
         }
 
         #[test]

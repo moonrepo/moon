@@ -295,6 +295,7 @@ pub fn load_tasks_config_in_format(format: &str) {
                 cache: Some(TaskOptionCache::Enabled(false)),
                 cache_key: None,
                 cache_lifetime: None,
+                ci_weight: None,
                 env_file: Some(TaskOptionEnvFile::File(FilePath(".env".into()))),
                 env_override: None,
                 expect_failure: None,

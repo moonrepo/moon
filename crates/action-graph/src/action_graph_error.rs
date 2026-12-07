@@ -11,6 +11,16 @@ pub enum ActionGraphError {
     CycleDetected(String),
 
     #[diagnostic(
+        code(action_graph::jobs::duplicated_targets),
+        help = "Mark cheap per-job tasks with `options.ciWeight: 0`, or adjust your job partitions so shared dependencies stay in the same job."
+    )]
+    #[error(
+        "Tasks are scheduled to run in more than one job: {}.",
+        .targets.join(", ").style(Style::Id),
+    )]
+    DuplicatedJobTargets { targets: Vec<String> },
+
+    #[diagnostic(
         code(action_graph::jobs::invalid_index),
         help = "Indexes are zero-based."
     )]

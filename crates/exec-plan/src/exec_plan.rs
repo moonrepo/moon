@@ -37,6 +37,7 @@ cacheable!(
     pub struct PipelineBlock {
         pub ci: Option<bool>,
         pub concurrency: Option<u8>,
+        pub fail_on_duplicate: Option<bool>,
         pub ignore_ci_checks: Option<bool>,
         pub no_actions: Option<bool>,
         pub on_failure: Option<OnFailure>,

@@ -366,6 +366,13 @@ config_struct!(
         #[serde(skip_serializing_if = "Option::is_none")]
         pub cache_lifetime: Option<String>,
 
+        /// Relative weight (cost) of the task when partitioning across CI jobs
+        /// (`--job` / `--job-total`). Heavier groups are assigned first onto the
+        /// least-loaded job. A value of `0` marks the task as cheap or per-job,
+        /// allowing it to be excluded when grouping shared dependencies.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub ci_weight: Option<u64>,
+
         /// Loads and sets environment variables from the `.env` file(s) when
         /// running the task.
         #[serde(skip_serializing_if = "Option::is_none")]

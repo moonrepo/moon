@@ -973,6 +973,21 @@ tasks:
         use super::*;
 
         #[tokio::test(flavor = "multi_thread")]
+        async fn ci_weight() {
+            let sandbox = create_sandbox("builder");
+            let container = TasksBuilderContainer::new(sandbox.path());
+
+            let tasks = container.build_tasks("options").await;
+
+            assert_eq!(tasks.get("ci-weight").unwrap().options.ci_weight, Some(25));
+            assert_eq!(
+                tasks.get("ci-weight-zero").unwrap().options.ci_weight,
+                Some(0)
+            );
+            assert_eq!(tasks.get("affected").unwrap().options.ci_weight, None);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
         async fn expect_failure() {
             let sandbox = create_sandbox("builder");
             let container = TasksBuilderContainer::new(sandbox.path());

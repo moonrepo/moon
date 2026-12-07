@@ -62,6 +62,9 @@ api_struct!(
         #[serde(skip_serializing_if = "Option::is_none")]
         pub duration: Option<Duration>,
 
+        /// The error that the operation failed with, which fails the action
+        /// once the plugin function returns. A failed operation without an
+        /// error, like one tracked with `track_with_fallback`, does not.
         #[serde(skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
 
@@ -139,6 +142,8 @@ impl Operation {
 
     /// Create a new operation and track its state when executing
     /// the provided callback, but do not bubble up a result error.
+    /// The error is recorded on the operation instead, which fails
+    /// the action once the plugin function returns.
     pub fn track_with_error<I, F, R>(id: I, func: F) -> AnyResult<(Self, Option<R>)>
     where
         I: AsRef<str>,
@@ -161,5 +166,81 @@ impl Operation {
         };
 
         Ok(res)
+    }
+
+    /// Create a new operation and track its state when executing
+    /// the provided callback, for a failure that the plugin recovers
+    /// from, like with a fallback. A failure is recorded without an
+    /// error, so that it does not fail the action, and the callback's
+    /// result is returned for the plugin to handle, like logging it.
+    pub fn track_with_fallback<I, F, R>(id: I, func: F) -> AnyResult<(Self, AnyResult<R>)>
+    where
+        I: AsRef<str>,
+        F: FnOnce() -> AnyResult<R>,
+    {
+        let mut op = Self::new(id)?;
+        let result = func();
+
+        op.finish(if result.is_ok() {
+            OperationStatus::Passed
+        } else {
+            OperationStatus::Failed
+        });
+
+        Ok((op, result))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fail() -> AnyResult<()> {
+        Err(std::io::Error::other("Something went wrong").into())
+    }
+
+    mod track_with_error {
+        use super::*;
+
+        #[test]
+        fn passes() {
+            let (op, result) = Operation::track_with_error("test", || Ok(1)).unwrap();
+
+            assert_eq!(op.status, OperationStatus::Passed);
+            assert_eq!(op.error, None);
+            assert_eq!(result, Some(1));
+        }
+
+        #[test]
+        fn fails_with_an_error() {
+            let (op, result) = Operation::track_with_error("test", fail).unwrap();
+
+            assert_eq!(op.status, OperationStatus::Failed);
+            assert_eq!(op.error.as_deref(), Some("Something went wrong"));
+            assert_eq!(result, None);
+        }
+    }
+
+    mod track_with_fallback {
+        use super::*;
+
+        #[test]
+        fn passes() {
+            let (op, result) = Operation::track_with_fallback("test", || Ok(1)).unwrap();
+
+            assert_eq!(op.status, OperationStatus::Passed);
+            assert_eq!(op.error, None);
+            assert_eq!(result.unwrap(), 1);
+        }
+
+        #[test]
+        fn fails_without_an_error() {
+            let (op, result) = Operation::track_with_fallback("test", fail).unwrap();
+
+            assert_eq!(op.status, OperationStatus::Failed);
+            assert_eq!(op.error, None);
+            assert!(op.finished_at.is_some());
+            assert_eq!(result.unwrap_err().to_string(), "Something went wrong");
+        }
     }
 }

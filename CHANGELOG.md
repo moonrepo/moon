@@ -72,6 +72,14 @@
   - Renamed the `generator` setting in `.moon/workspace.*` to `codegen`. Use `codegen.templates`
     instead of `generator.templates`. The old setting has been removed, and fails validation. The
     `GeneratorConfig` types in `@moonrepo/types` have been renamed to `CodegenConfig`.
+  - The `pipeline.syncProjects` and `pipeline.syncWorkspace` settings now also apply to `moon sync`
+    and `moon sync projects`, which previously synced regardless. The `SyncProject` and
+    `SyncWorkspace` actions are now always in the action graph, and are skipped when disabled,
+    instead of being left out of it.
+  - The `InstallDependencies` actions are now always in the action graph, and are skipped when
+    disabled with `pipeline.installDependencies`, instead of being left out of it. As a result, when
+    disabled, toolchains still locate their dependencies root, so that tasks are hashed with it, and
+    still setup their environment in it (`SetupEnvironment`), like when installing is enabled.
 - **Execution plans**
   - Replaced the `affected.includeRelations` field with `affected.depth`, the `graph.downstream`
     field with `graph.dependents`, and the `graph.upstream` field with the new
@@ -195,6 +203,8 @@
     single project's package, instead of only the workspace's. The root project isn't passed as the
     plugin's `project`, as the actions are for the whole workspace. Members that don't override the
     version still run their tasks with the workspace's, which they set up on their own.
+  - The `SetupProto` action now depends on the `SyncWorkspace` action, like the `SetupToolchain`
+    action, instead of being a root of the graph.
 - **Action pipeline**
   - Reading the states of task dependencies, while hashing and running tasks, no longer takes an
     exclusive lock, which serialized tasks running concurrently.
@@ -323,6 +333,18 @@
   - Loading the same plugin concurrently, like when the daemon reloads changed configs, now only
     loads it once. Previously, each caller loaded and compiled its own instance of the plugin, and
     all but one were discarded.
+  - The `sync_project` and `sync_workspace` plugin functions can now return `skipped: true`, which
+    leaves the plugin's operations and changed files out of the action. Previously, the field was
+    ignored.
+  - An operation that a plugin returns with an `error` is now marked as failed, and its error is
+    recorded on the action's operation (and in the run report), with a new `error` field on the
+    `Operation` type in `@moonrepo/types`. Previously, the error was discarded. The error now also
+    fails the action (like a sync or a toolchain setup), once the plugin functions have returned and
+    their operations have been recorded on it, while a failed operation without an error (like one
+    with a fallback) doesn't.
+  - Added an `Operation::track_with_fallback` method to the PDK, for an operation that a plugin
+    recovers from when it fails, like with a fallback. A failure is recorded without an error, so it
+    doesn't fail the action, and the callback's result is returned for the plugin to handle.
 - **Toolchains**
   - Added an `inherits_root_from` field to `DefineRequirementsOutput` in the toolchain plugin API,
     which names the toolchain whose dependencies root a toolchain inherits, when it doesn't locate
@@ -413,6 +435,9 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where a task's `MOON_PROJECT_SNAPSHOT` file was not created (or was stale) when
+  project syncing was disabled with `pipeline.syncProjects`, as the snapshot is written by the
+  project's sync, which was left out of the action graph.
 - Fixed an issue where development and build dependencies that inherit their version from the
   workspace, like `serde = { workspace = true }` under `[dev-dependencies]` in Cargo, were not
   included in task hashes, as their version was only looked up in the workspace's dependencies of

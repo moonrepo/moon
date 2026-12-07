@@ -127,6 +127,18 @@ pub async fn setup_environment(
     let setup_op = Operation::setup_operation(action.get_prefix())?;
     let skipped = output.commands.is_empty() && output.operations.is_empty();
 
+    finalize_action_operations(
+        action,
+        &toolchain,
+        setup_op,
+        output.operations,
+        output
+            .changed_files
+            .into_iter()
+            .map(|path| path.to_path_buf())
+            .collect(),
+    )?;
+
     // Execute all commands
     debug!(
         root = node.root.as_str(),
@@ -153,18 +165,6 @@ pub async fn setup_environment(
 
         action.operations.extend(operations);
     }
-
-    finalize_action_operations(
-        action,
-        &toolchain,
-        setup_op,
-        output.operations,
-        output
-            .changed_files
-            .into_iter()
-            .map(|path| path.to_path_buf())
-            .collect(),
-    )?;
 
     lock.persist_hash_fingerprint(&cache_engine.objects_storage)
         .await?;

@@ -21,18 +21,31 @@ pub async fn sync_workspace(
     app_context: Arc<AppContext>,
     workspace_graph: Arc<WorkspaceGraph>,
 ) -> miette::Result<ActionStatus> {
-    let _lock = app_context.cache_engine.create_lock(action.get_prefix())?;
+    let workspace_config = &app_context.workspace_config;
 
-    if should_skip_action("MOON_SKIP_SYNC_WORKSPACE").is_some() {
+    if !workspace_config.pipeline.sync_workspace {
         debug!(
+            "Skipping workspace sync because {} is disabled",
+            color::property("pipeline.syncWorkspace")
+        );
+
+        return Ok(ActionStatus::Skipped);
+    }
+
+    if let Some(value) = should_skip_action("MOON_SKIP_SYNC_WORKSPACE") {
+        debug!(
+            env = value,
             "Skipping workspace sync because {} is set",
-            color::symbol("MOON_SKIP_SYNC_WORKSPACE")
+            color::symbol("MOON_SKIP_SYNC_WORKSPACE"),
         );
 
         return Ok(ActionStatus::Skipped);
     }
 
     debug!("Syncing workspace");
+
+    // Lock the workspace to avoid collisions
+    let _lock = app_context.cache_engine.create_lock(action.get_prefix())?;
 
     // Run operations in parallel
     let mut set = JoinSet::<miette::Result<Vec<Operation>>>::new();
@@ -54,7 +67,7 @@ pub async fn sync_workspace(
         });
     }
 
-    if app_context.workspace_config.codeowners.sync {
+    if workspace_config.codeowners.sync {
         debug!(
             "Syncing code owners ({} enabled)",
             color::property("codeowners.sync"),
@@ -74,10 +87,10 @@ pub async fn sync_workspace(
         });
     }
 
-    if app_context.workspace_config.vcs.sync {
+    if workspace_config.vcs.sync {
         debug!(
             "Syncing {} hooks ({} enabled)",
-            app_context.workspace_config.vcs.client,
+            workspace_config.vcs.client,
             color::property("vcs.sync"),
         );
 
@@ -109,6 +122,10 @@ pub async fn sync_workspace(
                 })
                 .await?
             {
+                if sync_result.output.skipped {
+                    continue;
+                }
+
                 ops.push(finalize_sync_operation(sync_result)?);
             }
 
@@ -133,6 +150,10 @@ pub async fn sync_workspace(
                 })
                 .await?
             {
+                if sync_result.output.skipped {
+                    continue;
+                }
+
                 ops.push(finalize_sync_operation(sync_result)?);
             }
 

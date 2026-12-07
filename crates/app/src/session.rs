@@ -112,12 +112,15 @@ impl MoonSession {
         let config = &self.workspace_config.pipeline;
 
         self.build_action_graph_with_options(ActionGraphBuilderOptions {
-            install_dependencies: config.install_dependencies.clone(),
+            // The actions skip themselves with `pipeline.installDependencies`,
+            // `pipeline.syncProjects`, and `pipeline.syncWorkspace`, as a project
+            // sync still writes the snapshot that its tasks reference
+            install_dependencies: true.into(),
             setup_environment: true.into(),
             setup_toolchains: true.into(),
-            sync_projects: config.sync_projects.clone(),
+            sync_projects: true.into(),
             sync_project_dependencies: config.sync_project_dependencies,
-            sync_workspace: config.sync_workspace,
+            sync_workspace: true,
         })
         .await
     }

@@ -3,6 +3,7 @@ use moon_action_context::ActionContext;
 use moon_actions::actions::install_dependencies;
 use moon_affected::Affected;
 use moon_common::{Id, is_ci, path::WorkspaceRelativePathBuf};
+use moon_config::PipelineActionSwitch;
 use moon_test_utils::WorkspaceMocker;
 use starbase_sandbox::{Sandbox, create_empty_sandbox};
 use starbase_utils::json::{JsonValue, serde_json};
@@ -119,6 +120,45 @@ fn count_execs(action: &Action) -> usize {
 
 mod install_dependencies {
     use super::*;
+
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn skips_when_disabled_by_config() {
+        let (_sandbox, ws) = create_workspace();
+        let ws = ws.update_workspace_config(|config| {
+            config.pipeline.install_dependencies = false.into();
+        });
+
+        let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Skipped);
+        assert!(action.operations.is_empty());
+    }
+
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn skips_toolchains_not_enabled_by_config() {
+        let (_sandbox, ws) = create_workspace();
+        let ws = ws.update_workspace_config(|config| {
+            config.pipeline.install_dependencies =
+                PipelineActionSwitch::Only(vec![Id::raw("tc-tier3")]);
+        });
+
+        let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Skipped);
+        assert!(action.operations.is_empty());
+
+        let ws = ws.update_workspace_config(|config| {
+            config.pipeline.install_dependencies =
+                PipelineActionSwitch::Only(vec![Id::raw("tc-tier2")]);
+        });
+
+        let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Passed);
+        assert_eq!(count_execs(&action), 1);
+    }
 
     #[serial_test::serial]
     #[tokio::test(flavor = "multi_thread")]

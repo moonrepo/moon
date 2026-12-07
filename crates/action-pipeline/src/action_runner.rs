@@ -3,6 +3,7 @@ use crate::job_context::JobContext;
 use moon_action::{Action, ActionNode, ActionStatus};
 use moon_action_context::ActionContext;
 use moon_actions::actions::*;
+use moon_actions::plugins::check_plugin_operation_errors;
 use moon_app_context::AppContext;
 use moon_common::color;
 use std::sync::Arc;
@@ -45,6 +46,8 @@ pub async fn run_action(
             let result =
                 sync_workspace(action, action_context, app_context, workspace_graph.clone()).await;
 
+            let result = check_operations(result, action);
+
             emitter
                 .emit(Event::WorkspaceSynced {
                     error: extract_error(&result),
@@ -69,6 +72,8 @@ pub async fn run_action(
                 inner,
             )
             .await;
+
+            let result = check_operations(result, action);
 
             emitter
                 .emit(Event::ProjectSynced {
@@ -103,6 +108,8 @@ pub async fn run_action(
             )
             .await;
 
+            let result = check_operations(result, action);
+
             emitter
                 .emit(Event::EnvironmentInitialized {
                     error: extract_error(&result),
@@ -115,7 +122,11 @@ pub async fn run_action(
             result
         }
 
-        ActionNode::SetupProto(_) => setup_proto(action, action_context, app_context).await,
+        ActionNode::SetupProto(_) => {
+            let result = setup_proto(action, action_context, app_context).await;
+
+            check_operations(result, action)
+        }
 
         ActionNode::SetupToolchain(inner) => {
             emitter
@@ -125,6 +136,8 @@ pub async fn run_action(
                 .await?;
 
             let result = setup_toolchain(action, action_context, app_context, inner).await;
+
+            let result = check_operations(result, action);
 
             emitter
                 .emit(Event::ToolchainInstalled {
@@ -159,6 +172,8 @@ pub async fn run_action(
             )
             .await;
 
+            let result = check_operations(result, action);
+
             emitter
                 .emit(Event::DependenciesInstalled {
                     error: extract_error(&result),
@@ -189,6 +204,8 @@ pub async fn run_action(
                 inner,
             )
             .await;
+
+            let result = check_operations(result, action);
 
             emitter
                 .emit(Event::TaskRan {
@@ -266,6 +283,19 @@ fn should_abort_on_failure(node: &ActionNode) -> bool {
             | ActionNode::SetupEnvironment { .. }
             | ActionNode::InstallDependencies { .. }
     )
+}
+
+// A plugin's operation may record an error without the plugin failing, so an
+// action that otherwise passed fails with the first error that was recorded
+fn check_operations(
+    result: miette::Result<ActionStatus>,
+    action: &Action,
+) -> miette::Result<ActionStatus> {
+    let status = result?;
+
+    check_plugin_operation_errors(&action.operations)?;
+
+    Ok(status)
 }
 
 fn extract_error<T>(result: &miette::Result<T>) -> Option<String> {

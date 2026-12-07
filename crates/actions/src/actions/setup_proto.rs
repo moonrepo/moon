@@ -15,7 +15,7 @@ use tracing::{debug, instrument};
 
 #[instrument(skip_all)]
 pub async fn setup_proto(
-    _action: &mut Action,
+    action: &mut Action,
     _action_context: Arc<ActionContext>,
     app_context: Arc<AppContext>,
 ) -> miette::Result<ActionStatus> {
@@ -70,7 +70,7 @@ pub async fn setup_proto(
     }
 
     // Install proto
-    let _lock = app_context.cache_engine.create_lock("proto-install")?;
+    let _lock = app_context.cache_engine.create_lock(action.get_prefix())?;
 
     app_context.console.print_checkpoint(
         Checkpoint::Setup,

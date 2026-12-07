@@ -48,7 +48,23 @@ pub async fn install_dependencies(
 ) -> miette::Result<ActionStatus> {
     let deps_root = node.root.to_logical_path(&app_context.workspace_root);
 
-    // Skip this action if requested by the user
+    // Skip action if requested too
+    if !app_context
+        .workspace_config
+        .pipeline
+        .install_dependencies
+        .is_enabled(&node.toolchain_id)
+    {
+        debug!(
+            root = node.root.as_str(),
+            toolchain_id = node.toolchain_id.as_str(),
+            "Skipping dependency install because {} is disabled",
+            color::property("pipeline.installDependencies")
+        );
+
+        return Ok(ActionStatus::Skipped);
+    }
+
     if let Some(value) = should_skip_action_matching("MOON_SKIP_INSTALL_DEPS", &node.toolchain_id) {
         debug!(
             root = node.root.as_str(),

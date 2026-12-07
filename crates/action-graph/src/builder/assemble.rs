@@ -418,7 +418,7 @@ impl<'app> GraphAssembler<'app> {
                 .await?
             }
             ProvisionRequest::SetupProto => {
-                Slot::FallThrough(self.setup_proto().into_iter().collect())
+                Slot::FallThrough(self.setup_proto()?.into_iter().collect())
             }
             ProvisionRequest::SetupToolchain(spec, project) => {
                 self.setup_toolchain(&spec, project.as_deref()).await?
@@ -490,12 +490,18 @@ impl<'app> GraphAssembler<'app> {
         Some(self.get_or_insert_node(NodeKey::SyncWorkspace, ActionNode::sync_workspace))
     }
 
-    fn setup_proto(&mut self) -> Option<NodeIndex> {
+    fn setup_proto(&mut self) -> miette::Result<Option<NodeIndex>> {
         let version = &self.app_context.toolchains_config.proto.version;
 
-        Some(self.get_or_insert_node(NodeKey::SetupProto, || {
+        let index = self.get_or_insert_node(NodeKey::SetupProto, || {
             ActionNode::setup_proto(version.clone())
-        }))
+        });
+
+        let edges = vec![self.sync_workspace()];
+
+        self.link_available_edges(index, edges)?;
+
+        Ok(Some(index))
     }
 
     async fn setup_toolchain(
@@ -571,7 +577,7 @@ impl<'app> GraphAssembler<'app> {
         let mut edges = vec![self.sync_workspace()];
 
         if spec.req.is_some() || app_context.toolchains_config.requires_proto() {
-            edges.push(self.setup_proto());
+            edges.push(self.setup_proto()?);
         }
 
         let index = self.get_or_insert_node(NodeKey::SetupToolchain(spec.to_owned()), || {

@@ -172,6 +172,9 @@ pub struct ExecWorkflow {
     /// Task targets inserted into the graph
     targets: FxHashMap<NodeIndex, Target>,
 
+    /// Total runnable tasks across all jobs when partitioning is active
+    partition_total: Option<usize>,
+
     /// Are we in a test environment?
     test_env: bool,
 }
@@ -200,6 +203,7 @@ impl ExecWorkflow {
             session,
             step: 0,
             targets: FxHashMap::default(),
+            partition_total: None,
             test_env: is_test_env(),
             args,
             ui: ci_env::get_output().unwrap_or(CiOutput {
@@ -230,6 +234,25 @@ impl ExecWorkflow {
         let (action_context, action_graph) = self.build_action_graph(changed_files).await?;
 
         if self.targets.is_empty() {
+            if let Some(job) = self.get_job()
+                && let Some(job_total) = self.get_job_total()
+                && self.partition_total.is_some_and(|total| total > 0)
+            {
+                self.console.render_err(element! {
+                    Container {
+                        Notice(variant: Variant::Info) {
+                            StyledText(
+                                content: format!(
+                                    "No tasks assigned to job <property>{job}</property> of <property>{job_total}</property>."
+                                )
+                            )
+                        }
+                    }
+                })?;
+
+                return Ok(None);
+            }
+
             let status = self.get_status();
             let targets = self.get_targets();
 
@@ -492,6 +515,7 @@ impl ExecWorkflow {
                     ci_check: self.ci_check,
                     dependencies: upstream,
                     dependents: downstream,
+                    fail_on_duplicate: self.get_fail_on_duplicate(),
                     include_relations: self.get_include_relations(),
                     interactive: self.args.interactive,
                     job,
@@ -517,6 +541,66 @@ impl ExecWorkflow {
                 "Partition size: <property>{}</property>",
                 partition.size.unwrap_or_default()
             ))?;
+
+            if let Some(weight) = partition.weight {
+                self.print(format!("Partition weight: <property>{weight}</property>"))?;
+            }
+
+            if !partition.duplicated_targets.is_empty() {
+                let target_list = partition
+                    .duplicated_targets
+                    .iter()
+                    .map(|(target, jobs)| {
+                        let job_list = jobs
+                            .iter()
+                            .map(|j| j.to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+
+                        format!("{target} (jobs {job_list})")
+                    })
+                    .collect::<Vec<_>>();
+
+                self.print(format!(
+                    "Duplicated targets across jobs: <mutedlight>{}</mutedlight>",
+                    partition.duplicated_targets.len()
+                ))?;
+
+                for item in &target_list {
+                    self.print(format!("\t<id>{item}</id>"))?;
+                }
+
+                warn!(
+                    targets = ?target_list,
+                    "Tasks are scheduled to run in more than one job"
+                );
+
+                self.console.render_err(element! {
+                    Container {
+                        Notice(variant: Variant::Caution) {
+                            StyledText(
+                                content: format!(
+                                    "Tasks are scheduled to run in more than one job: {}.",
+                                    partition
+                                        .duplicated_targets
+                                        .iter()
+                                        .map(|(target, jobs)| {
+                                            let job_list = jobs
+                                                .iter()
+                                                .map(|j| j.to_string())
+                                                .collect::<Vec<_>>()
+                                                .join(", ");
+
+                                            format!("<id>{target}</id> (jobs {job_list})")
+                                        })
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                )
+                            )
+                        }
+                    }
+                })?;
+            }
         }
 
         self.print(format!(
@@ -542,6 +626,7 @@ impl ExecWorkflow {
             self.print(format!("\t<id>{}</id>", target.as_str()))?;
         }
 
+        self.partition_total = partition.total;
         self.targets.extend(partition.targets);
 
         Ok((action_context, action_graph))
@@ -686,6 +771,13 @@ impl ExecWorkflow {
             .downstream
             .or(self.args.downstream)
             .unwrap_or(DownstreamScope::None)
+    }
+
+    fn get_fail_on_duplicate(&self) -> bool {
+        self.plan
+            .pipeline
+            .fail_on_duplicate
+            .unwrap_or(self.args.fail_on_duplicate)
     }
 
     fn get_head(&self) -> Option<String> {

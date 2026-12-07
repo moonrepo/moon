@@ -164,4 +164,133 @@ tasks:
             assert.success();
         }
     }
+
+    mod sharding {
+        use super::*;
+
+        fn create_sharding_sandbox() -> MoonSandbox {
+            let sandbox = create_empty_moon_sandbox();
+            sandbox.with_default_projects();
+            sandbox.create_file(
+                "app/moon.yml",
+                r#"
+tasks:
+  setup:
+    command: 'noop'
+    options:
+      ciWeight: 5
+  test-a:
+    command: 'noop'
+    deps: ['setup']
+    options:
+      ciWeight: 10
+  test-b:
+    command: 'noop'
+    deps: ['setup']
+    options:
+      ciWeight: 10
+  lint:
+    command: 'noop'
+    options:
+      ciWeight: 15
+  typecheck:
+    command: 'noop'
+    options:
+      ciWeight: 10
+"#,
+            );
+            sandbox.enable_git();
+            sandbox
+        }
+
+        #[test]
+        fn groups_shared_dependencies_and_balances_weights_across_jobs() {
+            let sandbox = create_sharding_sandbox();
+
+            commit_files(&sandbox, ["app/file.txt"]);
+
+            let job0 = sandbox.run_bin(|cmd| {
+                cmd.args(["ci", "--base", "master", "--job", "0", "--job-total", "2"]);
+            });
+            let out0 = job0.output();
+            job0.success();
+
+            let job1 = sandbox.run_bin(|cmd| {
+                cmd.args(["ci", "--base", "master", "--job", "1", "--job-total", "2"]);
+            });
+            let out1 = job1.output();
+            job1.success();
+
+            // Shared `app:setup` + its dependents (`test-a`, `test-b`) stay together in job 0
+            assert!(predicate::str::contains("RunTask(app:setup)").eval(&out0));
+            assert!(predicate::str::contains("RunTask(app:test-a)").eval(&out0));
+            assert!(predicate::str::contains("RunTask(app:test-b)").eval(&out0));
+
+            // Job 1 runs the independent tasks without duplicating `app:setup`
+            assert!(!predicate::str::contains("RunTask(app:setup)").eval(&out1));
+            assert!(predicate::str::contains("RunTask(app:lint)").eval(&out1));
+            assert!(predicate::str::contains("RunTask(app:typecheck)").eval(&out1));
+        }
+
+        #[test]
+        fn handles_more_jobs_than_components_cleanly() {
+            let sandbox = create_sharding_sandbox();
+
+            commit_files(&sandbox, ["app/file.txt"]);
+
+            // Only 3 connected components (`{setup,test-a,test-b}`, `{lint}`, `{typecheck}`),
+            // so job 3 of 4 receives 0 tasks and exits cleanly.
+            let job3 = sandbox.run_bin(|cmd| {
+                cmd.args(["ci", "--base", "master", "--job", "3", "--job-total", "4"]);
+            });
+            let out3 = job3.output();
+
+            assert!(predicate::str::contains("No tasks assigned to job 3 of 4").eval(&out3));
+            job3.success();
+        }
+
+        #[test]
+        fn reports_and_fails_on_duplicate_targets_in_partitioned_plan() {
+            let sandbox = create_sharding_sandbox();
+
+            sandbox.create_file(
+                "plan.json",
+                r#"{
+                    "pipeline": { "jobTotal": 2 },
+                    "targets": {
+                        "jobs": [
+                            ["app:test-a"],
+                            ["app:test-b"]
+                        ]
+                    }
+                }"#,
+            );
+
+            // Default warns about duplicated shared dependency `app:setup` and succeeds
+            let warn_assert = sandbox.run_bin(|cmd| {
+                cmd.args(["exec", "--plan", "plan.json", "--job", "0"]);
+            });
+            let warn_output = warn_assert.output();
+
+            assert!(predicate::str::contains("more than one job").eval(&warn_output));
+            assert!(predicate::str::contains("app:setup").eval(&warn_output));
+            warn_assert.success();
+
+            // `--fail-on-duplicate` fails with an error
+            let fail_assert = sandbox.run_bin(|cmd| {
+                cmd.args([
+                    "exec",
+                    "--plan",
+                    "plan.json",
+                    "--job",
+                    "0",
+                    "--fail-on-duplicate",
+                ]);
+            });
+            let fail_output = fail_assert.output();
+
+            assert!(predicate::str::contains("app:setup").eval(&fail_output));
+            fail_assert.failure();
+        }
+    }
 }

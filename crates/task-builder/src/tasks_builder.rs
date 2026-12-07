@@ -719,6 +719,10 @@ impl<'proj> TasksBuilder<'proj> {
                 options.cache_lifetime = Some(cache_lifetime.to_owned());
             }
 
+            if let Some(ci_weight) = &config.ci_weight {
+                options.ci_weight = Some(*ci_weight);
+            }
+
             if let Some(env_file) = &config.env_file {
                 options.env_files = self.resolve_env_files(id, env_file)?;
             }

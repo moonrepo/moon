@@ -1,5 +1,9 @@
 use crate::action_graph::ActionGraph;
 use crate::action_graph_error::ActionGraphError;
+use crate::sharding::{
+    DEFAULT_TASK_WEIGHT, Shard, TaskReachability, detect_duplicated_targets, partition_tasks,
+    resolve_task_weight,
+};
 use daggy::{Dag, Walker};
 use miette::IntoDiagnostic;
 use moon_action::{
@@ -22,6 +26,7 @@ use moon_workspace_graph::projects::ProjectGraphError;
 use moon_workspace_graph::{GraphConnections, WorkspaceGraph};
 use petgraph::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::mem;
 use std::sync::Arc;
@@ -57,6 +62,7 @@ pub struct RunRequirements {
     pub ci_check: bool,              // Check the `runInCI` option
     pub dependencies: UpstreamScope, // Run dependency tasks
     pub dependents: DownstreamScope, // Run dependent tasks
+    pub fail_on_duplicate: bool,     // Fail if any task runs in multiple jobs
     pub include_relations: bool,     // Include graph relations for affected
     pub interactive: bool,           // Entire pipeline is interactive
     pub job: Option<usize>,          // Current job index
@@ -72,6 +78,7 @@ impl Default for RunRequirements {
             ci_check: false,
             dependencies: UpstreamScope::Deep,
             dependents: DownstreamScope::None,
+            fail_on_duplicate: false,
             include_relations: false,
             interactive: false,
             job: None,
@@ -86,6 +93,9 @@ impl Default for RunRequirements {
 pub struct RunPartition {
     pub targets: FxHashMap<NodeIndex, Target>,
     pub size: Option<usize>,
+    pub total: Option<usize>,
+    pub weight: Option<u64>,
+    pub duplicated_targets: BTreeMap<Target, Vec<usize>>,
 }
 
 /// The graph edges produced by a task's dependencies.
@@ -191,6 +201,9 @@ pub struct ActionGraphBuilder<'query> {
     // another task, which must always run their command when they do.
     cleanup_targets: FxHashSet<Target>,
     wait_targets: FxHashSet<Target>,
+
+    // Optional external task weight overrides (e.g. from historical run reports)
+    task_weights: FxHashMap<Target, u64>,
 }
 
 impl<'query> ActionGraphBuilder<'query> {
@@ -219,6 +232,7 @@ impl<'query> ActionGraphBuilder<'query> {
             cleanup_indices: FxHashSet::default(),
             cleanup_targets: FxHashSet::default(),
             wait_targets: FxHashSet::default(),
+            task_weights: FxHashMap::default(),
             changed_files: None,
             workspace_graph,
         })
@@ -341,6 +355,10 @@ impl<'query> ActionGraphBuilder<'query> {
         self.changed_files = Some(changed_files);
 
         Ok(())
+    }
+
+    pub fn set_task_weights(&mut self, weights: FxHashMap<Target, u64>) {
+        self.task_weights = weights;
     }
 
     pub async fn track_affected(
@@ -725,31 +743,63 @@ impl<'query> ActionGraphBuilder<'query> {
                 tasks = new_tasks;
             }
 
-            // Then slice and partition the tasks based on the job index and total
-            let size = tasks.len().div_ceil(job_total);
-            let (start, stop) =
-                // beginning
-                if job_index == 0 {
-                    (0, size)
-                }
-                // end
-                else if job_index == job_total - 1 {
-                    ((size * job_index), tasks.len())
-                }
-                // middle
-                else {
-                    ((size * job_index), (size * (job_index + 1)))
-                };
+            // Deduplicate and canonically sort tasks so every job computes
+            // the exact same partition regardless of input or map order.
+            let mut tasks_by_target: FxHashMap<Target, Arc<Task>> = FxHashMap::default();
 
-            if tasks.get(start).is_some() {
-                if tasks.get(stop).is_some() {
-                    tasks = tasks[start..stop].to_vec();
-                } else {
-                    tasks = tasks[start..].to_vec();
+            for task in tasks {
+                tasks_by_target.entry(task.target.clone()).or_insert(task);
+            }
+
+            let mut sorted_targets: Vec<Target> = tasks_by_target.keys().cloned().collect();
+            sorted_targets.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+
+            // Collect reachability and resolved weights for each runnable task.
+            // Tasks that neither run themselves (e.g. `runInCI: false` or skipped
+            // persistent tasks) nor pull in any runnable dependents are omitted so
+            // they do not skew shard load or counts.
+            let mut candidates = vec![];
+            let mut reachability = FxHashMap::default();
+            let mut resolved_weights = FxHashMap::default();
+
+            for target in sorted_targets {
+                let task = &tasks_by_target[&target];
+                let reach = self
+                    .collect_task_reachability(task, &reqs, &mut resolved_weights)
+                    .await?;
+
+                if !reach.executed.is_empty() {
+                    candidates.push(target.clone());
+                    reachability.insert(target, reach);
                 }
             }
 
-            partition.size = Some(size);
+            partition.total = Some(candidates.len());
+
+            let plan = partition_tasks(&candidates, &reachability, &resolved_weights, job_total);
+
+            if reqs.fail_on_duplicate && !plan.duplicated_targets.is_empty() {
+                return Err(ActionGraphError::DuplicatedJobTargets {
+                    targets: plan
+                        .duplicated_targets
+                        .keys()
+                        .map(|target| target.to_string())
+                        .collect(),
+                }
+                .into());
+            }
+
+            let shard = &plan.shards[job_index];
+
+            tasks = shard
+                .targets
+                .iter()
+                .filter_map(|target| tasks_by_target.get(target).cloned())
+                .collect();
+
+            partition.size = Some(tasks.len());
+            partition.weight = Some(shard.weight);
+            partition.duplicated_targets = plan.duplicated_targets;
         }
 
         for task in tasks {
@@ -791,6 +841,98 @@ impl<'query> ActionGraphBuilder<'query> {
                         .into());
                     }
 
+                    // Inspect all manual job partitions to compute shard weights
+                    // and report any non-trivial tasks shared across jobs.
+                    let mut all_job_tasks: Vec<Vec<Arc<Task>>> = Vec::with_capacity(jobs.len());
+                    let mut all_resolved_tasks: Vec<Arc<Task>> = vec![];
+
+                    for job_locators in jobs {
+                        let mut job_tasks = vec![];
+
+                        for locator in job_locators {
+                            job_tasks.extend(
+                                self.internal_resolve_tasks_from_target_locator(locator, false)
+                                    .await?,
+                            );
+                        }
+
+                        all_resolved_tasks.extend(job_tasks.iter().cloned());
+                        all_job_tasks.push(job_tasks);
+                    }
+
+                    if !reqs.skip_affected
+                        && let Some(affected) = &mut self.affected
+                    {
+                        let is_async = self
+                            .app_context
+                            .workspace_config
+                            .experiments
+                            .async_affected_tracking;
+
+                        if reqs.include_relations {
+                            if is_async {
+                                affected.track_tasks_async().await?;
+                            } else {
+                                affected.track_tasks()?;
+                            }
+                        } else if is_async {
+                            affected
+                                .track_tasks_by_instance_async(&all_resolved_tasks)
+                                .await?;
+                        } else {
+                            affected.track_tasks_by_instance(&all_resolved_tasks)?;
+                        }
+                    }
+
+                    let mut resolved_weights = FxHashMap::default();
+                    let mut plan_shards = Vec::with_capacity(all_job_tasks.len());
+                    let mut total_runnable = 0usize;
+
+                    for job_tasks in &all_job_tasks {
+                        let mut shard = Shard::default();
+
+                        for task in job_tasks {
+                            if !reqs.skip_affected && !self.is_task_affected(task, &reqs)? {
+                                continue;
+                            }
+
+                            let reach = self
+                                .collect_task_reachability(task, &reqs, &mut resolved_weights)
+                                .await?;
+
+                            if !reach.executed.is_empty() {
+                                total_runnable += 1;
+                                shard.targets.push(task.target.clone());
+
+                                for exec_target in reach.executed {
+                                    if shard.executed_targets.insert(exec_target.clone()) {
+                                        let weight = resolved_weights
+                                            .get(&exec_target)
+                                            .copied()
+                                            .unwrap_or(DEFAULT_TASK_WEIGHT);
+                                        shard.weight = shard.weight.saturating_add(weight);
+                                    }
+                                }
+
+                                shard.grouping_targets.extend(reach.grouping);
+                            }
+                        }
+
+                        plan_shards.push(shard);
+                    }
+
+                    let duplicated_targets = detect_duplicated_targets(&plan_shards);
+
+                    if reqs.fail_on_duplicate && !duplicated_targets.is_empty() {
+                        return Err(ActionGraphError::DuplicatedJobTargets {
+                            targets: duplicated_targets
+                                .keys()
+                                .map(|target| target.to_string())
+                                .collect(),
+                        }
+                        .into());
+                    }
+
                     // Reset job handling since we already did it
                     reqs.job = None;
                     reqs.job_total = None;
@@ -799,6 +941,9 @@ impl<'query> ActionGraphBuilder<'query> {
 
                     partition.targets = self.run_tasks(targets, reqs).await?.targets;
                     partition.size = Some(targets.len());
+                    partition.total = Some(total_runnable);
+                    partition.weight = Some(plan_shards[job_index].weight);
+                    partition.duplicated_targets = duplicated_targets;
                 } else {
                     return Err(ActionGraphError::InvalidPlanJobs.into());
                 }
@@ -2116,6 +2261,146 @@ impl<'query> ActionGraphBuilder<'query> {
         // Always affected
         Ok(true)
     }
+
+    fn resolve_weight_for_task(&self, task: &Task) -> u64 {
+        resolve_task_weight(
+            task,
+            (!self.task_weights.is_empty()).then_some(&self.task_weights),
+        )
+    }
+
+    /// Collect all task targets that will execute when `root_task` runs under
+    /// `reqs`, mirroring [`Self::internal_run_task`] without mutating the graph.
+    ///
+    /// Returns both the full executed task set (for accurate weight accounting)
+    /// and the non-trivial grouping set (excluding cleanup-only dependencies
+    /// and tasks marked `ciWeight: 0`) used to form connected components.
+    async fn collect_task_reachability(
+        &mut self,
+        root_task: &Arc<Task>,
+        reqs: &RunRequirements,
+        resolved_weights: &mut FxHashMap<Target, u64>,
+    ) -> miette::Result<TaskReachability> {
+        struct ReachFrame {
+            task: Arc<Task>,
+            depth: u8,
+            via_dependency: bool,
+            via_dependent: bool,
+            via_cleanup: bool,
+            skip_affected: bool,
+        }
+
+        let mut reach = TaskReachability::default();
+        let mut visited: FxHashSet<(Target, bool, bool, bool, bool)> = FxHashSet::default();
+        let mut affected_reqs = reqs.clone();
+        affected_reqs.skip_affected = false;
+
+        let mut stack = vec![ReachFrame {
+            task: Arc::clone(root_task),
+            depth: 0,
+            via_dependency: false,
+            via_dependent: false,
+            via_cleanup: false,
+            skip_affected: reqs.skip_affected,
+        }];
+
+        while let Some(frame) = stack.pop() {
+            if !frame.skip_affected && !self.is_task_affected(&frame.task, &affected_reqs)? {
+                continue;
+            }
+
+            let should_run_deps = reqs.dependencies.is_in_scope(frame.depth);
+            let should_run_dependents =
+                !frame.via_dependency && reqs.dependents.is_in_scope(frame.depth);
+            let next_depth = frame.depth.saturating_add(1);
+
+            let is_passthrough = reqs.ci_check && !frame.task.should_run(reqs.ci);
+            let is_skipped_persistent = frame.task.is_persistent()
+                && !frame.via_dependency
+                && (reqs.skip_persistent || (reqs.ci && reqs.ci_check && frame.via_dependent));
+            let executes = !is_passthrough && !is_skipped_persistent;
+
+            let visit_key = (
+                frame.task.target.clone(),
+                should_run_deps,
+                should_run_dependents,
+                frame.via_cleanup,
+                executes,
+            );
+
+            if !visited.insert(visit_key) {
+                continue;
+            }
+
+            if executes {
+                let target = frame.task.target.clone();
+                let weight = self.resolve_weight_for_task(&frame.task);
+
+                resolved_weights.entry(target.clone()).or_insert(weight);
+                reach.executed.insert(target.clone());
+
+                if !frame.via_cleanup && frame.task.options.ci_weight != Some(0) {
+                    reach.grouping.insert(target);
+                }
+
+                // Follow upstream dependencies (or cleanup-only when deps are out of scope)
+                for dep in &frame.task.deps {
+                    let is_cleanup = matches!(dep.type_of, TaskDependencyType::Cleanup);
+
+                    if !should_run_deps && !is_cleanup {
+                        continue;
+                    }
+
+                    for dep_task in self
+                        .internal_resolve_tasks_from_target(&dep.target, true)
+                        .await?
+                    {
+                        stack.push(ReachFrame {
+                            task: dep_task,
+                            depth: next_depth,
+                            via_dependency: true,
+                            via_dependent: false,
+                            via_cleanup: frame.via_cleanup || is_cleanup,
+                            skip_affected: true,
+                        });
+                    }
+                }
+            }
+
+            // Follow downstream dependents (even for passthrough / skipped persistent tasks)
+            if should_run_dependents {
+                let cleanup_targets = frame
+                    .task
+                    .deps
+                    .iter()
+                    .filter(|dep| matches!(dep.type_of, TaskDependencyType::Cleanup))
+                    .map(|dep| &dep.target)
+                    .collect::<FxHashSet<_>>();
+
+                for dep_target in self.workspace_graph.tasks.dependents_of(&frame.task) {
+                    if cleanup_targets.contains(&dep_target) {
+                        continue;
+                    }
+
+                    for dep_task in self
+                        .internal_resolve_tasks_from_target(&dep_target, true)
+                        .await?
+                    {
+                        stack.push(ReachFrame {
+                            task: dep_task,
+                            depth: next_depth,
+                            via_dependency: false,
+                            via_dependent: true,
+                            via_cleanup: frame.via_cleanup,
+                            skip_affected: false,
+                        });
+                    }
+                }
+            }
+        }
+
+        Ok(reach)
+    }
 }
 
 #[cfg(debug_assertions)]
@@ -2137,6 +2422,7 @@ impl ActionGraphBuilder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moon_graph_utils::GraphToDot;
     use moon_test_utils::WorkspaceMocker;
     use starbase_sandbox::create_sandbox;
     use std::fs;
@@ -2285,5 +2571,269 @@ mod tests {
         });
 
         assert!(inner.find_edge(qux_index, baz_index).is_some());
+    }
+
+    async fn create_builder_without_test_toolchains(
+        root: &std::path::Path,
+    ) -> ActionGraphBuilder<'static> {
+        let mocker = WorkspaceMocker::new(root)
+            .load_default_configs()
+            .with_default_projects()
+            .with_global_envs();
+
+        ActionGraphBuilder::new(
+            Arc::new(mocker.mock_app_context()),
+            Arc::new(mocker.mock_workspace_graph().await),
+            Default::default(),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sharding_groups_shared_deps_and_dependents_and_balances_weights() {
+        let sandbox = create_sandbox("tasks");
+        sandbox.create_file(
+            "shard-suite/moon.yml",
+            r#"
+tasks:
+  setup:
+    command: 'noop'
+    options:
+      ciWeight: 5
+  test-a:
+    command: 'noop'
+    deps: ['setup']
+    options:
+      ciWeight: 10
+  test-b:
+    command: 'noop'
+    deps: ['setup']
+    options:
+      ciWeight: 10
+  lint:
+    command: 'noop'
+    options:
+      ciWeight: 15
+  typecheck:
+    command: 'noop'
+    options:
+      ciWeight: 10
+"#,
+        );
+
+        let locators = vec![
+            TargetLocator::parse("shard-suite:test-a").unwrap(),
+            TargetLocator::parse("shard-suite:test-b").unwrap(),
+            TargetLocator::parse("shard-suite:lint").unwrap(),
+            TargetLocator::parse("shard-suite:typecheck").unwrap(),
+        ];
+
+        let mut executed_per_job = vec![];
+        let mut primary_per_job = vec![];
+
+        for job in 0..2 {
+            let mut builder = create_builder_without_test_toolchains(sandbox.path()).await;
+            let partition = builder
+                .run_tasks(
+                    locators.clone(),
+                    RunRequirements {
+                        fail_on_duplicate: true,
+                        job: Some(job),
+                        job_total: Some(2),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert!(partition.duplicated_targets.is_empty());
+            assert_eq!(partition.weight, Some(25));
+            assert_eq!(partition.total, Some(4));
+
+            let (context, graph) = builder.build();
+            let executed: FxHashSet<Target> = graph
+                .get_nodes()
+                .into_iter()
+                .filter_map(|node| match node {
+                    ActionNode::RunTask(inner) => Some(inner.target.clone()),
+                    _ => None,
+                })
+                .collect();
+
+            executed_per_job.push(executed);
+            primary_per_job.push(context.primary_targets);
+        }
+
+        assert_eq!(
+            primary_per_job[0],
+            FxHashSet::from_iter([
+                Target::parse("shard-suite:test-a").unwrap(),
+                Target::parse("shard-suite:test-b").unwrap(),
+            ])
+        );
+        assert_eq!(
+            primary_per_job[1],
+            FxHashSet::from_iter([
+                Target::parse("shard-suite:lint").unwrap(),
+                Target::parse("shard-suite:typecheck").unwrap(),
+            ])
+        );
+        assert!(executed_per_job[0].contains(&Target::parse("shard-suite:setup").unwrap()));
+        assert!(!executed_per_job[1].contains(&Target::parse("shard-suite:setup").unwrap()));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sharding_allows_cleanup_and_zero_weight_splits_and_reports_plan_duplicates() {
+        let sandbox = create_sandbox("tasks");
+        sandbox.create_file(
+            "shard-edge/moon.yml",
+            r#"
+tasks:
+  cheap-setup:
+    command: 'noop'
+    options:
+      ciWeight: 0
+  heavy-setup:
+    command: 'noop'
+    options:
+      ciWeight: 10
+  cleanup:
+    command: 'noop'
+  split-a:
+    command: 'noop'
+    deps:
+      - 'cheap-setup'
+      - target: 'cleanup'
+        type: 'cleanup'
+  split-b:
+    command: 'noop'
+    deps:
+      - 'cheap-setup'
+      - target: 'cleanup'
+        type: 'cleanup'
+  dup-a:
+    command: 'noop'
+    deps: ['heavy-setup']
+  dup-b:
+    command: 'noop'
+    deps: ['heavy-setup']
+"#,
+        );
+
+        // `split-a` and `split-b` split cleanly across jobs 0 and 1
+        let mut split_primary = vec![];
+        for job in 0..2 {
+            let mut builder = create_builder_without_test_toolchains(sandbox.path()).await;
+            let partition = builder
+                .run_tasks(
+                    vec![
+                        TargetLocator::parse("shard-edge:split-a").unwrap(),
+                        TargetLocator::parse("shard-edge:split-b").unwrap(),
+                    ],
+                    RunRequirements {
+                        fail_on_duplicate: true,
+                        job: Some(job),
+                        job_total: Some(2),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert!(partition.duplicated_targets.is_empty());
+            let (context, _) = builder.build();
+            split_primary.push(context.primary_targets);
+        }
+
+        assert_eq!(
+            split_primary[0],
+            FxHashSet::from_iter([Target::parse("shard-edge:split-a").unwrap()])
+        );
+        assert_eq!(
+            split_primary[1],
+            FxHashSet::from_iter([Target::parse("shard-edge:split-b").unwrap()])
+        );
+
+        // Manual partitioned plan sharing `heavy-setup` reports duplicate and fails when requested
+        let plan = ExecutionPlan {
+            targets: TargetsBlock::Partitioned {
+                jobs: vec![
+                    vec![TargetLocator::parse("shard-edge:dup-a").unwrap()],
+                    vec![TargetLocator::parse("shard-edge:dup-b").unwrap()],
+                ],
+            },
+            ..Default::default()
+        };
+
+        let mut builder = create_builder_without_test_toolchains(sandbox.path()).await;
+        let part = builder
+            .run_tasks_with_plan(
+                &plan,
+                RunRequirements {
+                    job: Some(0),
+                    job_total: Some(2),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            part.duplicated_targets
+                .get(&Target::parse("shard-edge:heavy-setup").unwrap()),
+            Some(&vec![0, 1])
+        );
+
+        let mut builder = create_builder_without_test_toolchains(sandbox.path()).await;
+        let err = builder
+            .run_tasks_with_plan(
+                &plan,
+                RunRequirements {
+                    fail_on_duplicate: true,
+                    job: Some(0),
+                    job_total: Some(2),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("shard-edge:heavy-setup"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sharding_partition_dot_matches_balanced_lpt_snapshots() {
+        let sandbox = create_sandbox("tasks");
+        let mut counts = vec![];
+        let mut dots = vec![];
+
+        for job in 0..3 {
+            let mut builder = create_builder_without_test_toolchains(sandbox.path()).await;
+            builder
+                .run_tasks(
+                    vec![TargetLocator::parse("partition:task-*").unwrap()],
+                    RunRequirements {
+                        job: Some(job),
+                        job_total: Some(3),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+
+            let (context, graph) = builder.build();
+            counts.push(context.primary_targets.len());
+            dots.push(graph.to_dot());
+        }
+
+        assert_eq!(counts, vec![4, 3, 3]);
+        assert!(dots[0].contains("RunTask(partition:task-1)"));
+        assert!(dots[0].contains("RunTask(partition:task-3)"));
+        assert!(dots[0].contains("RunTask(partition:task-6)"));
+        assert!(dots[0].contains("RunTask(partition:task-9)"));
+        assert!(dots[1].contains("RunTask(partition:task-10)"));
+        assert!(dots[1].contains("RunTask(partition:task-4)"));
+        assert!(dots[1].contains("RunTask(partition:task-7)"));
+        assert!(dots[2].contains("RunTask(partition:task-2)"));
+        assert!(dots[2].contains("RunTask(partition:task-5)"));
+        assert!(dots[2].contains("RunTask(partition:task-8)"));
     }
 }

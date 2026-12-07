@@ -5311,7 +5311,7 @@ mod action_graph_builder {
 
             let (context, graph) = builder.build();
 
-            assert_eq!(context.primary_targets.len(), 4);
+            assert_eq!(context.primary_targets.len(), 3);
             assert_snapshot!(graph.to_dot());
 
             // 2
@@ -5333,8 +5333,419 @@ mod action_graph_builder {
 
             let (context, graph) = builder.build();
 
-            assert_eq!(context.primary_targets.len(), 2);
+            assert_eq!(context.primary_targets.len(), 3);
             assert_snapshot!(graph.to_dot());
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn partitions_shared_upstream_dependency_into_single_job() {
+            let sandbox = create_sandbox("tasks");
+            sandbox.create_file(
+                "shard-dep/moon.yml",
+                r#"
+tasks:
+  setup:
+    command: 'noop'
+    options:
+      ciWeight: 5
+  test-a:
+    command: 'noop'
+    deps: ['setup']
+    options:
+      ciWeight: 10
+  test-b:
+    command: 'noop'
+    deps: ['setup']
+    options:
+      ciWeight: 10
+  lint:
+    command: 'noop'
+    options:
+      ciWeight: 15
+  typecheck:
+    command: 'noop'
+    options:
+      ciWeight: 10
+"#,
+            );
+
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let locators = vec![
+                TargetLocator::parse("shard-dep:test-a").unwrap(),
+                TargetLocator::parse("shard-dep:test-b").unwrap(),
+                TargetLocator::parse("shard-dep:lint").unwrap(),
+                TargetLocator::parse("shard-dep:typecheck").unwrap(),
+            ];
+
+            let mut job_tasks: Vec<FxHashSet<Target>> = vec![];
+            let mut job_primary: Vec<FxHashSet<Target>> = vec![];
+
+            for job in 0..2 {
+                let mut builder = container
+                    .create_builder(container.create_workspace_graph().await)
+                    .await;
+
+                let partition = builder
+                    .run_tasks(
+                        locators.clone(),
+                        RunRequirements {
+                            job: Some(job),
+                            job_total: Some(2),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+
+                assert!(partition.duplicated_targets.is_empty());
+                assert_eq!(partition.weight, Some(25));
+
+                let (context, graph) = builder.build();
+                let executed: FxHashSet<Target> = graph
+                    .get_nodes()
+                    .into_iter()
+                    .filter_map(|node| match node {
+                        ActionNode::RunTask(inner) => Some(inner.target.clone()),
+                        _ => None,
+                    })
+                    .collect();
+
+                job_tasks.push(executed);
+                job_primary.push(context.primary_targets);
+            }
+
+            // `test-a` and `test-b` must share the same job so `setup` runs once
+            assert_eq!(
+                job_primary[0],
+                FxHashSet::from_iter([
+                    Target::parse("shard-dep:test-a").unwrap(),
+                    Target::parse("shard-dep:test-b").unwrap(),
+                ])
+            );
+            assert_eq!(
+                job_primary[1],
+                FxHashSet::from_iter([
+                    Target::parse("shard-dep:lint").unwrap(),
+                    Target::parse("shard-dep:typecheck").unwrap(),
+                ])
+            );
+            assert!(job_tasks[0].contains(&Target::parse("shard-dep:setup").unwrap()));
+            assert!(!job_tasks[1].contains(&Target::parse("shard-dep:setup").unwrap()));
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn partitions_shared_downstream_aggregate_dependent_into_same_job() {
+            let sandbox = create_sandbox("tasks");
+            sandbox.create_file(
+                "shard-agg/moon.yml",
+                r#"
+tasks:
+  test-a:
+    command: 'noop'
+  test-b:
+    command: 'noop'
+  test:
+    command: 'noop'
+    deps: ['test-a', 'test-b']
+  lint:
+    command: 'noop'
+"#,
+            );
+
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let locators = vec![
+                TargetLocator::parse("shard-agg:test-a").unwrap(),
+                TargetLocator::parse("shard-agg:test-b").unwrap(),
+                TargetLocator::parse("shard-agg:lint").unwrap(),
+            ];
+
+            let mut job_tasks: Vec<FxHashSet<Target>> = vec![];
+            let mut job_primary: Vec<FxHashSet<Target>> = vec![];
+
+            for job in 0..2 {
+                let mut builder = container
+                    .create_builder(container.create_workspace_graph().await)
+                    .await;
+
+                let partition = builder
+                    .run_tasks(
+                        locators.clone(),
+                        RunRequirements {
+                            dependents: DownstreamScope::Direct,
+                            job: Some(job),
+                            job_total: Some(2),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+
+                assert!(partition.duplicated_targets.is_empty());
+
+                let (context, graph) = builder.build();
+                let executed: FxHashSet<Target> = graph
+                    .get_nodes()
+                    .into_iter()
+                    .filter_map(|node| match node {
+                        ActionNode::RunTask(inner) => Some(inner.target.clone()),
+                        _ => None,
+                    })
+                    .collect();
+
+                job_tasks.push(executed);
+                job_primary.push(context.primary_targets);
+            }
+
+            // `test-a` and `test-b` both pull in aggregate `test` as direct dependent,
+            // so they must be grouped into job 0 while `lint` runs in job 1
+            assert_eq!(
+                job_primary[0],
+                FxHashSet::from_iter([
+                    Target::parse("shard-agg:test-a").unwrap(),
+                    Target::parse("shard-agg:test-b").unwrap(),
+                ])
+            );
+            assert_eq!(
+                job_primary[1],
+                FxHashSet::from_iter([Target::parse("shard-agg:lint").unwrap()])
+            );
+            assert!(job_tasks[0].contains(&Target::parse("shard-agg:test").unwrap()));
+            assert!(!job_tasks[1].contains(&Target::parse("shard-agg:test").unwrap()));
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn splits_across_cleanup_and_zero_weight_dependencies() {
+            let sandbox = create_sandbox("tasks");
+            sandbox.create_file(
+                "shard-per-job/moon.yml",
+                r#"
+tasks:
+  cheap-setup:
+    command: 'noop'
+    options:
+      ciWeight: 0
+  cleanup:
+    command: 'noop'
+  test-a:
+    command: 'noop'
+    deps:
+      - 'cheap-setup'
+      - target: 'cleanup'
+        type: 'cleanup'
+    options:
+      ciWeight: 10
+  test-b:
+    command: 'noop'
+    deps:
+      - 'cheap-setup'
+      - target: 'cleanup'
+        type: 'cleanup'
+    options:
+      ciWeight: 10
+"#,
+            );
+
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let locators = vec![
+                TargetLocator::parse("shard-per-job:test-a").unwrap(),
+                TargetLocator::parse("shard-per-job:test-b").unwrap(),
+            ];
+
+            let mut job_primary: Vec<FxHashSet<Target>> = vec![];
+
+            for job in 0..2 {
+                let mut builder = container
+                    .create_builder(container.create_workspace_graph().await)
+                    .await;
+
+                let partition = builder
+                    .run_tasks(
+                        locators.clone(),
+                        RunRequirements {
+                            fail_on_duplicate: true,
+                            job: Some(job),
+                            job_total: Some(2),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+
+                assert!(partition.duplicated_targets.is_empty());
+
+                let (context, _) = builder.build();
+                job_primary.push(context.primary_targets);
+            }
+
+            // Both `cheap-setup` (ciWeight: 0) and `cleanup` are per-job, so
+            // `test-a` and `test-b` split cleanly across jobs 0 and 1.
+            assert_eq!(
+                job_primary[0],
+                FxHashSet::from_iter([Target::parse("shard-per-job:test-a").unwrap()])
+            );
+            assert_eq!(
+                job_primary[1],
+                FxHashSet::from_iter([Target::parse("shard-per-job:test-b").unwrap()])
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn balances_shards_by_ci_weight_and_external_weights() {
+            let sandbox = create_sandbox("tasks");
+            sandbox.create_file(
+                "shard-weight/moon.yml",
+                r#"
+tasks:
+  slow:
+    command: 'noop'
+    options:
+      ciWeight: 25
+  fast-1:
+    command: 'noop'
+  fast-2:
+    command: 'noop'
+  fast-3:
+    command: 'noop'
+  fast-4:
+    command: 'noop'
+"#,
+            );
+
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let locators = vec![TargetLocator::parse("shard-weight:*").unwrap()];
+
+            let mut job_primary: Vec<FxHashSet<Target>> = vec![];
+            let mut job_weights: Vec<u64> = vec![];
+
+            for job in 0..2 {
+                let mut builder = container
+                    .create_builder(container.create_workspace_graph().await)
+                    .await;
+
+                // External override for `fast-1` (weight 5), while `slow` keeps explicit ciWeight 25
+                builder.set_task_weights(FxHashMap::from_iter([
+                    (Target::parse("shard-weight:slow").unwrap(), 1),
+                    (Target::parse("shard-weight:fast-1").unwrap(), 5),
+                ]));
+
+                let partition = builder
+                    .run_tasks(
+                        locators.clone(),
+                        RunRequirements {
+                            job: Some(job),
+                            job_total: Some(2),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+
+                let (context, _) = builder.build();
+                job_primary.push(context.primary_targets);
+                job_weights.push(partition.weight.unwrap());
+            }
+
+            // Job 0 gets only `slow` (weight 25); job 1 gets all four fast tasks (5 + 1 + 1 + 1 = 8)
+            assert_eq!(
+                job_primary[0],
+                FxHashSet::from_iter([Target::parse("shard-weight:slow").unwrap()])
+            );
+            assert_eq!(job_primary[1].len(), 4);
+            assert_eq!(job_weights, vec![25, 8]);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn handles_single_job_sparse_jobs_and_deterministic_ordering() {
+            let sandbox = create_sandbox("tasks");
+            let mut container = ActionGraphContainer::new(sandbox.path());
+
+            // Single job
+            let mut builder = container
+                .create_builder(container.create_workspace_graph().await)
+                .await;
+            let single = builder
+                .run_tasks(
+                    vec![
+                        TargetLocator::parse("partition:task-2").unwrap(),
+                        TargetLocator::parse("partition:task-1").unwrap(),
+                    ],
+                    RunRequirements {
+                        job: Some(0),
+                        job_total: Some(1),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(single.size, Some(2));
+            assert_eq!(single.total, Some(2));
+
+            // More jobs than tasks: trailing shards must be empty (not duplicate all tasks)
+            let locators_a = vec![
+                TargetLocator::parse("partition:task-2").unwrap(),
+                TargetLocator::parse("partition:task-1").unwrap(),
+            ];
+            let locators_b = vec![
+                TargetLocator::parse("partition:task-1").unwrap(),
+                TargetLocator::parse("partition:task-2").unwrap(),
+            ];
+
+            let mut all_assigned = FxHashSet::default();
+
+            for job in 0..4 {
+                let mut builder_a = container
+                    .create_builder(container.create_workspace_graph().await)
+                    .await;
+                let part_a = builder_a
+                    .run_tasks(
+                        locators_a.clone(),
+                        RunRequirements {
+                            job: Some(job),
+                            job_total: Some(4),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+
+                let (ctx_a, _) = builder_a.build();
+
+                let mut builder_b = container
+                    .create_builder(container.create_workspace_graph().await)
+                    .await;
+                let part_b = builder_b
+                    .run_tasks(
+                        locators_b.clone(),
+                        RunRequirements {
+                            job: Some(job),
+                            job_total: Some(4),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+
+                let (ctx_b, _) = builder_b.build();
+
+                // Deterministic regardless of input locator order
+                assert_eq!(ctx_a.primary_targets, ctx_b.primary_targets);
+                assert_eq!(part_a.size, part_b.size);
+                assert_eq!(part_a.total, Some(2));
+
+                if job < 2 {
+                    assert_eq!(part_a.size, Some(1));
+                    assert_eq!(ctx_a.primary_targets.len(), 1);
+                } else {
+                    assert_eq!(part_a.size, Some(0));
+                    assert!(ctx_a.primary_targets.is_empty());
+                }
+
+                for target in ctx_a.primary_targets {
+                    assert!(all_assigned.insert(target));
+                }
+            }
+
+            assert_eq!(all_assigned.len(), 2);
         }
     }
 
@@ -6903,6 +7314,78 @@ mod action_graph_builder {
                     )
                     .await
                     .unwrap();
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn reports_and_fails_on_duplicated_dependencies_across_partitions() {
+                let sandbox = create_sandbox("tasks");
+                sandbox.create_file(
+                    "plan-dup/moon.yml",
+                    r#"
+tasks:
+  setup:
+    command: 'noop'
+  test-a:
+    command: 'noop'
+    deps: ['setup']
+  test-b:
+    command: 'noop'
+    deps: ['setup']
+"#,
+                );
+
+                let mut container = ActionGraphContainer::new(sandbox.path());
+                let plan = ExecutionPlan {
+                    targets: TargetsBlock::Partitioned {
+                        jobs: vec![
+                            vec![TargetLocator::parse("plan-dup:test-a").unwrap()],
+                            vec![TargetLocator::parse("plan-dup:test-b").unwrap()],
+                        ],
+                    },
+                    ..Default::default()
+                };
+
+                // Default mode reports duplicated shared dependency `plan-dup:setup`
+                let mut builder = container
+                    .create_builder(container.create_workspace_graph().await)
+                    .await;
+                let partition = builder
+                    .run_tasks_with_plan(
+                        &plan,
+                        RunRequirements {
+                            job: Some(0),
+                            job_total: Some(2),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+
+                assert_eq!(
+                    partition
+                        .duplicated_targets
+                        .get(&Target::parse("plan-dup:setup").unwrap()),
+                    Some(&vec![0, 1])
+                );
+
+                // `fail_on_duplicate: true` returns an error
+                let mut builder = container
+                    .create_builder(container.create_workspace_graph().await)
+                    .await;
+                let err = builder
+                    .run_tasks_with_plan(
+                        &plan,
+                        RunRequirements {
+                            fail_on_duplicate: true,
+                            job: Some(0),
+                            job_total: Some(2),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap_err();
+
+                assert!(err.to_string().contains("plan-dup:setup"));
             }
         }
 

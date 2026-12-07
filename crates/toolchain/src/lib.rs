@@ -23,22 +23,20 @@ pub fn requires_proto(bag: &GlobalEnvBag, config: &ToolchainsConfig) -> bool {
         return false;
     }
 
-    let mut count = 0;
     let force_globals = force_globals.split(',').collect::<Vec<_>>();
 
-    for id in config.plugins.keys() {
+    // Only toolchains with a version are installed with proto,
+    // unless they've been forced to use globals instead
+    config.plugins.iter().any(|(id, plugin)| {
+        if plugin.version.is_none() {
+            return false;
+        }
+
         let (stable_id, unstable_id) = Id::stable_and_unstable(id);
 
-        if force_globals.contains(&stable_id.as_str())
-            || force_globals.contains(&unstable_id.as_str())
-        {
-            continue;
-        } else {
-            count += 1;
-        }
-    }
-
-    count > 0
+        !force_globals.contains(&stable_id.as_str())
+            && !force_globals.contains(&unstable_id.as_str())
+    })
 }
 
 pub fn is_using_global_toolchains(bag: &GlobalEnvBag) -> bool {

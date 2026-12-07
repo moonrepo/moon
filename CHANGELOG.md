@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+#### 🐞 Fixes
+
+- Fixed an issue where setting `MOON_TOOLCHAIN_FORCE_GLOBALS` to a list of toolchains would still
+  install proto when the other toolchains don't configure a `version`, though only toolchains with a
+  `version` are installed with proto.
+
 ## 2.6.8
 
 > This is a re-release of v2.6.7 as it failed to publish.

@@ -80,6 +80,27 @@ mod ci {
         }
 
         #[test]
+        fn doesnt_print_notice_when_quiet() {
+            let sandbox = create_persistent_sandbox();
+
+            commit_files(&sandbox, ["app/server.txt"]);
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("ci")
+                    .arg("--base")
+                    .arg("master")
+                    .arg("--quiet")
+                    .arg("--log")
+                    .arg("off");
+            });
+
+            assert
+                .success()
+                .stdout(predicate::str::is_empty())
+                .stderr(predicate::str::is_empty());
+        }
+
+        #[test]
         fn doesnt_run_as_a_dependent() {
             let sandbox = create_persistent_sandbox();
 

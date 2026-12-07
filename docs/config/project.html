@@ -14,7 +14,7 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.06008beb.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.d23b6943.js" defer="defer"></script>
 <script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
 </head>
 <body>
@@ -908,9 +908,10 @@ other useful settings.</p>
 </blockquote>
 <h4 class="anchor anchorTargetStickyNavbar_tleR" id="priority"><code>priority</code><span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v1.35.0</span><a href="#priority" class="hash-link" aria-label="Direct link to priority" title="Direct link to priority" translate="no">​</a></h4>
 <!-- -->
-<p>The priority level determines the position of the task within the action pipeline queue. A task with
-a higher priority will run sooner rather than later, while still respecting the topological order.
-Supports the following levels:</p>
+<p>In moon v2, the dispatcher considers higher-priority tasks first and can dispatch their dependencies
+early. Tasks that need a concurrency slot acquire one in the order they begin waiting. A high-priority
+task can wait behind lower-priority tasks already queued for a slot, even if its result is cached.</p>
+<p>Supports the following levels:</p>
 <ul>
 <li class=""><code>critical</code></li>
 <li class=""><code>high</code></li>

@@ -6744,8 +6744,10 @@ tasks that depend on them.
 
 <HeadingApiLink to="/api/types/interface/TaskOptionsConfig#priority" />
 
-The priority level determines the position of the task within the action pipeline queue. A task with
-a higher priority will run sooner rather than later, while still respecting the topological order.
+In moon v2, the dispatcher considers higher-priority tasks first and can dispatch their dependencies
+early. Tasks that need a concurrency slot acquire one in the order they begin waiting. A high-priority
+task can wait behind lower-priority tasks already queued for a slot, even if its result is cached.
+
 Supports the following levels:
 
 - `critical`

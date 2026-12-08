@@ -4,9 +4,11 @@ use moon_actions::actions::install_dependencies;
 use moon_affected::Affected;
 use moon_common::{Id, is_ci, path::WorkspaceRelativePathBuf};
 use moon_config::PipelineActionSwitch;
+use moon_layout_graph::{LayoutGraph, LayoutGraphBuilder};
 use moon_test_utils::WorkspaceMocker;
 use starbase_sandbox::{Sandbox, create_empty_sandbox};
 use starbase_utils::json::{JsonValue, serde_json};
+use std::sync::Arc;
 
 fn create_workspace() -> (Sandbox, WorkspaceMocker) {
     let sandbox = create_empty_sandbox();
@@ -47,6 +49,16 @@ async fn run_toolchain_action(
     toolchain_id: &str,
     context: ActionContext,
 ) -> (Action, ActionStatus) {
+    // Without a layout, the root is probed when the action runs
+    run_toolchain_action_with_layout(ws, toolchain_id, context, LayoutGraph::default()).await
+}
+
+async fn run_toolchain_action_with_layout(
+    ws: &WorkspaceMocker,
+    toolchain_id: &str,
+    context: ActionContext,
+    layout_graph: LayoutGraph,
+) -> (Action, ActionStatus) {
     let mut action = Action::default();
     let node = InstallDependenciesNode {
         members: None,
@@ -61,6 +73,7 @@ async fn run_toolchain_action(
         context.into(),
         ws.mock_app_context().into(),
         ws.mock_workspace_graph().await.into(),
+        Arc::new(layout_graph),
         &node,
     )
     .await
@@ -169,6 +182,47 @@ mod install_dependencies {
         // run. Deduping would rewrite a pristine lockfile, since a cold
         // cache always hashes as "changed"
         let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Passed);
+        assert_eq!(count_execs(&action), 1);
+    }
+
+    // The root's files are probed when the action graph is built, before any
+    // action runs, so a vendor directory that another install in the same
+    // root (like a runtime's before its package manager's) created during the
+    // run doesn't count as installed: it's still a first install, which isn't
+    // deduped, and isn't skipped in CI
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn decides_a_first_install_from_before_the_run() {
+        let (sandbox, ws) = create_workspace();
+
+        let mut layout_builder = LayoutGraphBuilder::new(
+            Arc::new(ws.mock_app_context()),
+            Arc::new(ws.mock_workspace_graph().await),
+        );
+        layout_builder
+            .place_workspace([Id::raw("tc-tier2")])
+            .await
+            .unwrap();
+        let layout_graph = layout_builder.build();
+
+        assert_eq!(
+            layout_graph
+                .find_root(&Id::raw("tc-tier2"), &WorkspaceRelativePathBuf::default())
+                .map(|index| layout_graph.root(index).files.vendor_dir.clone()),
+            Some(None)
+        );
+
+        sandbox.create_file("vendor/dep/manifest", "");
+
+        let (action, status) = run_toolchain_action_with_layout(
+            &ws,
+            "tc-tier2",
+            ActionContext::default(),
+            layout_graph,
+        )
+        .await;
 
         assert_eq!(status, ActionStatus::Passed);
         assert_eq!(count_execs(&action), 1);

@@ -4,15 +4,16 @@ A design for a precomputed model of the repository layout: which dependencies ro
 for each of its toolchains, with which version and config, and what lives in each root. Written on
 2026-10-16 against `3.0-layout-graph` at `65588e19aa` (the head of `develop-3.0`), and updated on
 2026-10-17 with Miles's answers (see [Resolved questions](#resolved-questions)). Line references are
-as of that commit, and will drift.
+as of that commit, and will drift. Updated on 2026-12-07 to match the code on
+`3.0-tc-improvements2`.
 
-Phases 0 to 5 are implemented (see [Phases](#phases)), and the rest isn't. Estimates are marked as
-such. Claims marked **unverified** come from reading the code, and need a test before they're relied
-on.
+Phases 0 to 5, 7a and 7b are implemented (see [Phases](#phases)). Phase 6 was superseded by root
+inheritance (see [Relationship to toolchain requirements](#relationship-to-toolchain-requirements)),
+and 7c and 7d were skipped. Estimates are marked as such. Claims marked **unverified** come from
+reading the code, and need a test before they're relied on.
 
-This composes with [TOOLCHAIN_REQS.md](./TOOLCHAIN_REQS.md): delegation (its section 2) becomes a
-field of a root in this model, and membership (its section 3) is an input to it. Caching composes
-with [WS_GRAPH_NODE_CACHE.md](./WS_GRAPH_NODE_CACHE.md).
+Toolchain requirements build on it: a toolchain that doesn't locate a root inherits one from the
+toolchain that it names. Caching composes with [WS_GRAPH_NODE_CACHE.md](./WS_GRAPH_NODE_CACHE.md).
 
 ## Summary
 
@@ -45,7 +46,10 @@ owns that answer. The consumers read from it instead of locating roots themselve
 - **Where:** a separate `moon_layout_graph` crate, exposed through the session like the action graph
   builder.
 
-## Today
+## Before the layout graph
+
+How consumers derived roots on 2026-10-16, before the layout graph, which the line references point
+to.
 
 ### Who derives what
 
@@ -111,11 +115,11 @@ Supporting definitions:
 So the graph and the runtime disagree about which version a shared root uses. The graph sets up
 whatever the requesting members asked for. The command then runs with the workspace version, which
 **nothing in the graph sets up** when only overriding members are in the run (verified for the graph
-side by the `shared_root_versions` action graph tests, which failed this way before phase 2). For
+side by the `dependencies_roots` action graph tests, which failed this way before phase 2). For
 example, take a Cargo workspace on Rust 1.85, where crate `a` overrides it to 1.80.
 `moon run a:build` sets up 1.80 only, then runs the root's commands with `PROTO_RUST_VERSION=1.85`.
 
-This only affects the owner toolchain's own version. A delegated toolchain (like `node` under
+This only affects the owner toolchain's own version. A required toolchain (like `node` under
 `javascript`) is resolved with no project inside the environment, so the workspace version is always
 linked.
 
@@ -135,8 +139,9 @@ linked.
   - the project's spec and merged config;
   - a **placement**: in a root with a role, outside a root it located (not a member), or nowhere (no
     tier 2, or no root found).
-- **Delegated toolchains:** toolchains whose environment is set up in another toolchain's root, like
-  `node` and `pnpm` in a `javascript` root.
+- **Inherited roots:** a toolchain that doesn't locate a root (like `node`, or a package manager)
+  inherits the root of the toolchain that it names with `inherits_root_from` (like `javascript`), as
+  a root of its own at the same path.
 
 Mapping the first draft (`MoonWorkspace` and `ToolchainWorkspace`) onto this:
 
@@ -147,7 +152,7 @@ Mapping the first draft (`MoonWorkspace` and `ToolchainWorkspace`) onto this:
 | `ToolchainWorkspace.members` / `root`                 | `ToolchainDependenciesRoot.kind` / `root`                                                         |
 | `ToolchainWorkspace.projects`                         | `ToolchainDependenciesRoot.members` (project ids), plus each project's binding                    |
 | `primary_toolchain`                                   | `ToolchainDependenciesRoot.toolchain` (the owner)                                                 |
-| `setup_environments` / `setup_toolchains` (`Vec<Id>`) | `ToolchainDependenciesRoot.delegates`: each with a **spec** and config, not 2 parallel id lists   |
+| `setup_environments` / `setup_toolchains` (`Vec<Id>`) | A root for each toolchain at the same path (`inherited_from`), ordered by requirement phases      |
 
 **Naming:** "toolchain workspace config" already means the workspace-level toolchain config
 ([`toolchain_workspace_config`](../../crates/pdk-api/src/common.rs#L327)), so the root type is
@@ -192,10 +197,13 @@ pub struct LayoutGraph {
     root_keys: FxHashMap<(Id, WorkspaceRelativePathBuf), RootIndex>,
 
     /// Per project, sorted by toolchain id.
-    bindings: FxHashMap<Id, Vec<Binding>>,
+    bindings: BTreeMap<Id, Vec<Binding>>,
 
     /// Located from the workspace root without a project (`moon setup`).
     workspace_bindings: Vec<Binding>,
+
+    /// Diagnostics of the projects' placements, sorted by project (full builds only).
+    diagnostics: Vec<LayoutDiagnostic>,
 
     /// Whether every project was placed, so that `members` is complete.
     complete: bool,
@@ -213,11 +221,12 @@ pub struct ToolchainDependenciesRoot {
     pub spec: ToolchainSpec,
     pub config: Arc<serde_json::Value>,
 
-    /// Toolchains whose environment is setup in this root (TOOLCHAIN_REQS section 2).
-    pub delegates: Vec<DelegatedToolchain>,
-
     pub files: RootFiles,
     pub capabilities: RootCapabilities,
+
+    /// The toolchain this root was inherited from, when this root's toolchain
+    /// doesn't locate one itself (`inherits_root_from`).
+    pub inherited_from: Option<Id>,
 
     /// Projects placed in this root, sorted. Only complete for a full build.
     pub members: Vec<Id>,
@@ -230,16 +239,12 @@ pub enum RootKind {
     Package,
 }
 
-pub struct DelegatedToolchain {
-    pub spec: ToolchainSpec,
-    pub config: Arc<serde_json::Value>,
-}
-
-/// Probed at the root from the toolchain's registered names.
+/// Probed at the root from the toolchain's registered names, when it's located.
 pub struct RootFiles {
     /// Every registered lockfile name that exists, as more than one can.
     pub lockfiles: Vec<WorkspaceRelativePathBuf>,
     pub manifests: Vec<WorkspaceRelativePathBuf>,
+    /// Only when it's not empty.
     pub vendor_dir: Option<WorkspaceRelativePathBuf>,
 }
 
@@ -260,7 +265,7 @@ pub struct Binding {
 pub enum Placement {
     Root { index: RootIndex, role: DependenciesWorkspaceRole },
     /// Located a root, but isn't a member of it (issue 2653's shape). No root is
-    /// created for it, and it gets only toolchain setup, as today.
+    /// created for it, and it gets only toolchain setup.
     Outside { root: WorkspaceRelativePathBuf },
     /// The toolchain doesn't support tier 2, or no root was located.
     None,
@@ -269,11 +274,11 @@ pub enum Placement {
 
 Queries:
 
-- `binding(project, toolchain)` and `bindings(project)`;
-- `root(index)` and `root_for(project, toolchain)`;
-- `roots_of(toolchain)`, `members(index)`, and `iter_roots()`;
-- `delegate_root(project, toolchain)`: the root in which a delegated toolchain lives for this
-  project (see [reverse inference](#relationship-to-toolchain_reqsmd)).
+- `binding(project, toolchain)`, `bindings(project)`, and `iter_bindings()`;
+- `workspace_binding(toolchain)` and `workspace_bindings()`;
+- `root(index)`, `root_for(project, toolchain)`, and `find_root(toolchain, root)`;
+- `roots()` and `roots_of(toolchain)`;
+- `diagnostics()` and `is_complete()`.
 
 ### Root fields depend only on the root
 
@@ -292,7 +297,7 @@ built once.
 
 ### Rules
 
-| Root kind                | `spec` / `config` (install level)                                | Today                                                |
+| Root kind                | `spec` / `config` (install level)                                | Before the layout graph                              |
 | :----------------------- | :--------------------------------------------------------------- | :--------------------------------------------------- |
 | Package (owner = P)      | P's spec (including an override), workspace + P's config         | Same, via `project_id` on the node                   |
 | Workspace, no owner      | Workspace spec and config                                        | Same                                                 |
@@ -315,7 +320,7 @@ repeated `create_merged_config` calls and the 2 extra copies of the version logi
 
 ### Divergence
 
-A member whose spec for the owner toolchain or a delegate differs from the root's spec is
+A member whose spec for the owner toolchain or a required toolchain differs from the root's spec is
 **divergent**. That's legitimate: tasks in a member can run on Node 20 against dependencies
 installed with Node 22. The layout records it, and the action graph links it as follows (decided on
 2026-10-17).
@@ -336,7 +341,7 @@ installed with Node 22. The layout records it, and the action graph links it as 
 
 | Edge          | Why                                                        |
 | :------------ | :--------------------------------------------------------- |
-| 1 → 2         | the install slot, as today                                 |
+| 1 → 2         | the install slot, as before                                |
 | 2 → 3         | the root's actions wait on the version they run with, only |
 | `a:build` → 1 | every member waits on the install                          |
 | `b:build` → 1 |                                                            |
@@ -345,10 +350,10 @@ installed with Node 22. The layout records it, and the action graph links it as 
 
 `SyncWorkspace` and `SetupProto` edges are unchanged, and left out of the tables.
 
-Today the same run links 2 → 3 and 2 → 4, so the install waits on 1.99, which it doesn't use.
-`moon run a:build` alone links 2 → 4 only, so 3 doesn't exist, while the root's commands still run
-with `PROTO_RUST_VERSION=1.90` (see [Versions in a shared root](#versions-in-a-shared-root)). Phase
-2 implements these tables, and the `shared_root_versions` tests cover them.
+Before phase 2, the same run linked 2 → 3 and 2 → 4, so the install waited on 1.99, which it doesn't
+use. `moon run a:build` alone linked 2 → 4 only, so 3 didn't exist, while the root's commands still
+ran with `PROTO_RUST_VERSION=1.90` (see [Versions in a shared root](#versions-in-a-shared-root)).
+Phase 2 implements these tables, and the `dependencies_roots` tests cover them.
 
 **Principle (decided on 2026-10-17):** an overridden version is only required to run that project's
 tasks. It's never involved in a root's actions (`SetupEnvironment`, `InstallDependencies`, and the
@@ -356,7 +361,7 @@ toolchain setup they wait on), except for the project at the root:
 
 - **Package root** (the dependencies root is the project's own root, a single package and not a
   workspace): the project's overridden version is used for toolchain setup, environment setup and
-  install, as today. The root has exactly one project, so no other project depends on its state.
+  install, as before. The root has exactly one project, so no other project depends on its state.
 - **Workspace root:** the workspace's configured version, unless the root directory is also a
   project (the root project) that overrides it, in which case the root's actions use the root
   project's version, like a package root's (decided on 2026-10-18). Members that don't override the
@@ -383,27 +388,26 @@ time.
    the toolchain has no `setup_environment`, `InstallDependencies` links it directly. When it has no
    `install_dependencies`, the slot is `SetupEnvironment`, with the same edge.
 2. A shared root's chain is resolved **without a project**: the root's spec, and requirement specs
-   from the workspace config. A project's spec is only used for that project's own edge. Today the
-   install slot calls `setup_toolchain(spec, Some(project))` first
+   from the workspace config. A project's spec is only used for that project's own edge. Before
+   phase 2, the install slot called `setup_toolchain(spec, Some(project))` first
    ([assemble.rs:702](../../crates/action-graph/src/builder/assemble.rs#L702)). A `PackageRoot`
-   chain is resolved with its owner project, as today.
+   chain is resolved with its owner project, as before.
 3. A task links `SetupToolchain(own spec)` **only when its binding diverges** from its root. A
    member on the root's spec reaches it through the install, so `b` and `c` get no extra edge.
-4. Delegated toolchains follow the same rules. For example, take a `javascript` root on Node 22,
+4. Required toolchains follow the same rules. For example, take a `javascript` root on Node 22,
    whose member `a` overrides Node to 20:
    - the root's actions reach `SetupToolchain(node 22)` only;
-   - `a`'s tasks link `SetupToolchain(node 20)`. They already do today, through the task's own
+   - `a`'s tasks link `SetupToolchain(node 20)`. They already did before, through the task's own
      `node` toolchain.
 
-   Rule 2 is what removes Node 20 from the root's chain. Today `a`'s request reaches the shared
-   `SetupToolchain(javascript)` placeholder with `a`'s project, and its `for_setup_toolchain`
-   requirements then link `SetupToolchain(node 20)`. That node is keyed by spec only, so the root's
-   install waits on Node 20 through it (verified by the
-   `root_actions_use_the_workspace_version_of_required_toolchains` test, with `tc-tier2-reqs`
-   requiring `tc-tier3`).
+   Rule 2 is what removes Node 20 from the root's chain. Before phase 2, `a`'s request reached the
+   shared `SetupToolchain(javascript)` placeholder with `a`'s project, and its requirements then
+   linked `SetupToolchain(node 20)`. That node is keyed by spec only, so the root's install waited
+   on Node 20 through it (covered by the `dependencies_roots` test
+   `with_overrides_of_required_toolchains`).
 
 5. An `Outside` or unplaced binding has no root, so its task links `SetupToolchain(own spec)` as the
-   install slot, as today.
+   install slot, as before.
 
 Install-affecting config (like `javascript.packageManager` in a member) can also diverge, but moon
 can't tell which keys matter. That would need a plugin hook, so it's out of scope here.
@@ -414,13 +418,13 @@ What the provisioning actions pass to their plugin, for each kind of root, which
 rules above. The `plugin_inputs` pipeline tests record these inputs in the test plugins
 (`testRecordInputs`), and assert them for each case.
 
-| Input                                                               | Dependencies workspace                                 | Package root                                | No root       |
-| :------------------------------------------------------------------ | :----------------------------------------------------- | :------------------------------------------ | :------------ |
-| `SetupEnvironmentInput.project`, `InstallDependenciesInput.project` | none                                                   | the owner project                           | no action     |
-| `.root`                                                             | the root                                               | the project's root                          | no action     |
-| `.toolchain_config`                                                 | the workspace's, with its `version`                    | the owner's merged config, with its version | no action     |
-| `SetupToolchainInput.configured_version`                            | the node's spec: the workspace's, or a member's own    | the owner's                                 | the project's |
-| `SetupToolchainInput.toolchain_config`                              | the workspace's, with `version` set to the node's spec | the same                                    | the same      |
+| Input                                                               | Dependencies workspace                                                                 | Package root                                | No root       |
+| :------------------------------------------------------------------ | :------------------------------------------------------------------------------------- | :------------------------------------------ | :------------ |
+| `SetupEnvironmentInput.project`, `InstallDependenciesInput.project` | none                                                                                   | the owner project                           | no action     |
+| `.root`                                                             | the root                                                                               | the project's root                          | no action     |
+| `.toolchain_config`                                                 | the root project's merged config, otherwise the workspace's, with its `version`        | the owner's merged config, with its version | no action     |
+| `SetupToolchainInput.configured_version`                            | the node's spec: the root's (the root project's or the workspace's), or a member's own | the owner's                                 | the project's |
+| `SetupToolchainInput.toolchain_config`                              | the workspace's, with `version` set to the node's spec                                 | the same                                    | the same      |
 
 A `SetupToolchain` node is shared by every project that needs its spec, so its config is the
 workspace's, but its `version` is aligned with the node's spec. Before that fix, a member's version
@@ -437,19 +441,38 @@ and a required toolchain's override), package root (without and with an override
 
 ## Toolchain metadata per root
 
-| Field            | Source                                                                                       | Consumers                                                                    |
-| :--------------- | :------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
-| `kind`           | `locate_dependencies_root`                                                                   | install `packages`, manifest hashing, docker prune                           |
-| `owner_project`  | path lookup                                                                                  | config and spec rules, node identity                                         |
-| `spec`, `config` | rules above                                                                                  | `SetupEnvironment`, `InstallDependencies`, `prune_docker` inputs             |
-| `delegates`      | TOOLCHAIN_REQS's `LocateDependenciesRootOutput.toolchains`; fallback: the owner's `requires` | environment delegation                                                       |
-| `files`          | probe `lock_file_names`, `manifest_file_names` and `vendor_dir_name` at the root             | task hasher, docker scaffold, `first_install`, daemon and cache invalidation |
-| `capabilities`   | `has_func`                                                                                   | install slot rows 5–6 without plugin calls                                   |
-| `members`        | bindings                                                                                     | docker, install `packages`, queries                                          |
+| Field            | Source                                                                           | Consumers                                                              |
+| :--------------- | :------------------------------------------------------------------------------- | :--------------------------------------------------------------------- |
+| `kind`           | `locate_dependencies_root`                                                       | the install node's member globs (manifest hashing), docker prune       |
+| `owner_project`  | path lookup                                                                      | config and spec rules, node identity, docker prune and scaffold        |
+| `spec`, `config` | rules above                                                                      | `SetupEnvironment`, `InstallDependencies`, `prune_docker` inputs       |
+| `inherited_from` | `DefineRequirementsOutput.inherits_root_from`                                    | the root of a toolchain that doesn't locate one, `layout-graph --info` |
+| `files`          | probe `lock_file_names`, `manifest_file_names` and `vendor_dir_name` at the root | install action: lockfile hashes, `first_install`, and the CI skip      |
+| `capabilities`   | `has_func`                                                                       | `layout-graph --info` only, as the builder calls `has_func` itself     |
+| `members`        | bindings                                                                         | `moon layout-graph` (`--info` and the visualizer)                      |
 
 Files are probed, with no PDK change. Several package managers' lockfiles can exist at once
 (`package-lock.json` and `pnpm-lock.yaml`), so `lockfiles` keeps all of them. That matches the task
-hasher today, which parses every registered lockfile name that exists.
+hasher, which parses every registered lockfile name that exists. The vendor dir is only kept when
+it's not empty, as that's when dependencies are installed in it.
+
+`files` are probed when a root is located, before any action runs, so they describe the root before
+the run. That's what the install action needs (done, on 2026-12-07): whether dependencies were
+installed before moon ran decides a first install and the CI skip, and an install in the same root
+(like a runtime's before its package manager's) may create the vendor dir during the run. It's also
+why the other planned consumers don't use them:
+
+- The task hasher hashes after installs ran, and an install can create a lockfile (like after
+  deleting it to resolve again), which a snapshot would leave out of the hash, and reuse a cache
+  entry that was built against other dependencies. It still probes the root when it hashes.
+- Docker scaffold copies a root's files by the plugin's `scaffold_globs`, which also include config
+  files that `files` doesn't have.
+- Daemon watching was skipped (7d).
+
+`capabilities` and `members` are only read by `moon layout-graph`. The action graph builder decides
+which actions a toolchain has with `has_func` (`has_setup_environment` and
+`has_install_dependencies` in `assemble.rs`), as it also needs it for toolchains without a root, to
+fall through. Docker reads each root's placed bindings instead of `members`.
 
 ## Building it
 
@@ -484,12 +507,14 @@ add pairs.
 1. For each (project, toolchain) pair:
    - resolve the spec (the one shared helper) and the merged config;
    - for tier 2 toolchains, locate the root and compute the role.
-2. Group placed bindings into roots by (toolchain, root), and find each root's owner project.
-3. Per root:
-   - resolve the spec, config and delegates, under the rules above;
+2. Inherit roots: a toolchain that didn't locate one takes the root of the toolchain that it names
+   with `inherits_root_from`, for the same project, which can be passed on in turn.
+3. Group placed bindings into roots by (toolchain, root), and find each root's owner project.
+4. Per root:
+   - resolve the spec and config, under the rules above;
    - probe its files, and read its capabilities.
-4. Locate from the workspace root without a project, for `moon setup`.
-5. In a full build only, run diagnostics:
+5. Locate from the workspace root without a project, for `moon setup`.
+6. In a full build only, run diagnostics:
    - **outside:** a project that located a root but isn't a member (info);
    - **shadowed:** a project placed in an inner root, while an enclosing root of the same toolchain
      matches it by glob. The outer install probably also installs it, so this is a warning.
@@ -504,9 +529,11 @@ Runs build lazily.
   - The action graph builder's select stage already knows every task instance and project before
     assembly. A new stage between select and assemble collects the (project, toolchain) pairs from
     the `TaskPlan` and places them.
-  - Locates run concurrently across toolchains. Today they're awaited one at a time inside `replay`.
-  - The result is frozen before assembly, and install slot rows 3–4 become lookups.
-  - Requirement calls remain, until TOOLCHAIN_REQS's model makes them prefetchable too.
+  - Locates run concurrently across toolchains, instead of being awaited one at a time while
+    inserting actions.
+  - The result is frozen before assembly, and the install slot reads roots from it.
+  - The assembler still calls `define_requirements` for the toolchains it links, which plugin call
+    memoization keeps to one call for each input.
 - **Full (docker, `moon setup`, queries, validation):** every project.
 
 Cost estimate (unverified): one WASM call is tens to a few hundred µs, plus WASI file walks. At 1000
@@ -540,8 +567,11 @@ docker and queries, but not for every `moon run`.
     a project got `(tc, "", None)` from `setup_environment_root` and `(tc, "", Some(root))` from a
     task. That only happened across different graphs, so it was latent, not a race.
 - **Docker prune (done, phase 4):** places only the focused projects of the scaffold's manifest,
-  with their own toolchains (see phase 4). Docker scaffold never locates roots, so it's unchanged,
-  and `docker setup` already reads placements through the action graph.
+  with their own toolchains (see phase 4), and focuses each root's install on their package names
+  (`packages`). `docker setup` reads placements through the action graph.
+- **Docker scaffold:** builds a full layout, and copies the files of roots that aren't the workspace
+  root or a project's root (like a workspace whose root isn't a project), by the plugin's
+  `scaffold_globs`, as they're outside of the project graph.
 - **Task hasher (done, phase 3):** reads the root's path from the binding: a root's, or the root
   that an `Outside` project located, whose lockfiles are still hashed, as before. The lockfile and
   manifest probing after that is unchanged, so hashes are the same. It never locates a root itself:
@@ -550,26 +580,36 @@ docker and queries, but not for every `moon run`.
   in `extend_command`. Passing the root in `ExtendCommandInput` would let them stop re-locating, as
   a later PDK change.
 - **Install action:** keeps walking member globs for manifest hashing, as non-project packages
-  matter. It can take `packages` from members when installs are scoped (docker today).
+  matter. It reads its root's `files` (lockfiles and the vendor dir) from the layout, as of before
+  the run, and probes the root itself only for a graph without a layout. Only docker prune passes
+  `packages`, as it's the only scoped install.
 - **Introspection (done, ahead of phase 5):** `moon layout-graph [id]` (`moon lg`) serves the
   visualizer, with projects linking to roots (and a root at the workspace root linking to the
   workspace, as it's within it), labeled with their role, sent in the visualizer's labeled format
   with a node `type` (`layout-workspace`, `layout-root`, `layout-project`) that it styles by.
-  `--info` prints every root with its fields and members, the bindings that aren't in a root, and
-  the workspace bindings. `--dot` renders the same graph, and `--json` serializes the `LayoutGraph`
-  itself. Diagnostics can go in `moon toolchain info` or `moon check` later.
+  `--info` prints every root with its fields (including the toolchain it was inherited from) and
+  members, the bindings that aren't in a root, and the workspace bindings. `--dot` renders the same
+  graph, and `--json` serializes the `LayoutGraph` itself. Diagnostics can go in
+  `moon toolchain info` or `moon check` later.
 
-## Relationship to TOOLCHAIN_REQS.md
+## Relationship to toolchain requirements
 
-- **Delegation (its section 2)** becomes `ToolchainDependenciesRoot.delegates`. This is the layout's
-  job: which toolchains live in a root, and with which specs.
-- **Ordering (its section 1)** stays in the action graph, which combines placements with
-  requirements. The layout holds no edges between toolchains.
-- **Reverse inference (its open question 3)** gets a concrete source. A `node` task in project P
-  installs into the `javascript` root that delegates `node` among P's bindings, so
-  `delegate_root(P, node)` answers it. That happens at action graph time, without adding
-  `javascript` to `task.toolchains` at graph build time.
-- **Membership (its section 3)** is an input. The layout consumes project and task toolchain sets,
+The layout was planned with TOOLCHAIN_REQS.md's delegation (a root listing the toolchains that are
+setup in it) and reverse inference (`delegate_root`). #2800 and root inheritance (on 2026-11-21)
+superseded both, and that doc was removed.
+
+- **Inheritance instead of delegation:** a toolchain that doesn't implement
+  `locate_dependencies_root` names the toolchain whose root it inherits, with
+  `DefineRequirementsOutput.inherits_root_from` (like `node` and the package managers naming
+  `javascript`). The layout places it in a root of its own at that path, for the same project
+  (`ToolchainDependenciesRoot.inherited_from`), so each toolchain keeps its own spec, config and
+  actions there. A toolchain that inherited a root can pass it on.
+- **Ordering stays in the action graph:** the phases of a `ToolchainRequirement` (`setup_toolchain`,
+  `setup_environment`, and `install_dependencies`, each before or after) order the toolchains'
+  actions within a root. The layout holds no edges between toolchains.
+- **No reverse inference:** a `node` task's toolchain inherits the `javascript` root, so it's
+  placed, and its actions run in that root, without a `delegate_root` query.
+- **Membership is an input:** the layout places the project and task toolchain sets that it's given,
   and doesn't compute them.
 
 ## Phases
@@ -591,7 +631,7 @@ docker and queries, but not for every `moon run`.
      and full builds agreeing. `tc-tier2` gained an opt-in `testLocateRoots` config, which locates
      like a real plugin: the closest `tc.lock` from the project, with member globs in that root's
      `tc.root.cfg`. Without it, `tc-tier2` still decides the root from `context.working_dir`.
-   - Not yet: `delegates` (phase 6), and diagnostics (phase 5).
+   - Diagnostics came in phase 5, and `delegates` (phase 6) were superseded by root inheritance.
    - `owner_project` is found through the workspace graph's sources, so a partial graph that doesn't
      include the owner leaves it `None`. Only a package root's spec and config depend on the owner.
      Its owner is the project placed at it, except from `place_workspace`.
@@ -612,10 +652,11 @@ docker and queries, but not for every `moon run`.
    - `moon setup` (`setup_environment_root`) on a single-package root at the workspace root, which
      is also a project, now uses that project's spec and config, as its owner, following the package
      root rule. Before, it used the workspace's.
-   - Tests: `shared_root_versions` (the Rust example, a member running alone, the Node-style
-     required toolchain, and the `moon setup` package root), on a `shared-root` fixture. They failed
-     before the change. The only other changes were the 2 tests that request 2 versions for one
-     package root, whose install no longer waits on the second version.
+   - Tests: `shared_root_versions`, now part of `dependencies_roots` (the Rust example, a member
+     running alone, the Node-style required toolchain, and the `moon setup` package root), on a
+     `shared-root` fixture. They failed before the change. The only other changes were the 2 tests
+     that request 2 versions for one package root, whose install no longer waits on the second
+     version.
    - Benchmarks (`cargo bench -p moon_action_graph --bench action_graph_builder`, against a baseline
      of the builder before phase 2, on 2026-10-17): the workspace without toolchains is unchanged
      within noise (−6% to +1%), and the toolchain workspace is +4% at 10 projects (290 µs, from 284
@@ -627,7 +668,9 @@ docker and queries, but not for every `moon run`.
    - The built `ActionGraph` carries the layout (`get_layout_graph`, an empty layout for graphs that
      weren't built by the builder). The pipeline puts it in `JobContext.layout_graph`, next to the
      workspace graph, and passes it to `run_task`, `TaskRunner::new`, and
-     `hash_toolchain_task_contents`, which all require it.
+     `hash_toolchain_task_contents`, which all require it, and since 2026-12-07 to
+     `install_dependencies`, which reads its root's `files` (see
+     [Toolchain metadata per root](#toolchain-metadata-per-root)).
    - Placement always includes the toolchains of selected tasks, even when they don't install
      dependencies, while install requests are still only placed when they do.
    - The hasher reads the root's path from the binding (see the task hasher above), and never calls
@@ -655,7 +698,11 @@ docker and queries, but not for every `moon run`.
      updated), and the production install gets no project and the workspace's config for a
      dependencies workspace, even when its root project is the only focused project (which used to
      get that project and its merged config). A package root's install gets its owner.
-   - Scaffold is unchanged, as it never locates roots.
+   - Scaffold was unchanged then. Since #2800, it also builds a full layout, to copy the files of
+     roots that aren't a project's (see [Consumers](#consumers-after-the-change)).
+   - Since 2026-11-23, the production install is focused on the focused projects' package names
+     (`packages`), without the root's owner. Its config is the root's `config`, so a workspace
+     root's is its root project's when it has one (see [Rules](#rules)).
    - Tests: `docker_prune_layout` in `docker_prune_test.rs`, on a `docker-layout` fixture, asserts
      the recorded prune and install inputs (`tc-tier1`'s `prune_docker` records under
      `testRecordInputs`) for a workspace member, the root project only, a package root, both, a
@@ -677,7 +724,9 @@ docker and queries, but not for every `moon run`.
    - Docs: `website/docs/how-it-works/layout-graph.mdx`, an "Overriding versions" section in the
      project config docs, the command docs, and a "Layout graph" section in the v3.0 blog post.
 6. **TOOLCHAIN_REQS phases 3–4** on top: `delegates`, and reverse inference via the layout.
-   - Moved to a separate PR, with the rest of [TOOLCHAIN_REQS.md](./TOOLCHAIN_REQS.md).
+   - Superseded by root inheritance (`inherits_root_from` and `inherited_from`), and the
+     `ToolchainRequirement` phases. See
+     [Relationship to toolchain requirements](#relationship-to-toolchain-requirements).
 7. **Perf:** batch locate, persisted layout, daemon watching.
    - **7a, measure (done):** `cargo bench -p moon_layout_graph --bench layout_graph_builder` places
      every project of a generated workspace (`create_layout_workspace`: `packages/*` members of a
@@ -732,7 +781,10 @@ Decided on 2026-10-17. No questions are open.
    actions. In a shared root, the root's actions use the workspace version (or the root project's,
    since 2026-10-18), and a divergent member's tasks get an extra edge to their own version, even
    when the member runs alone. A package root (the project's own root, not a workspace) uses its
-   project's overridden version for setup and install, as today (see [Divergence](#divergence)).
+   project's overridden version for setup and install, as before (see [Divergence](#divergence)).
 8. **Divergence diagnostics:** info only, never a warning.
 9. **Task-only toolchains:** placed in both lazy and full builds. Full builds load every project's
    tasks to get them.
+10. **Delegation:** a toolchain that doesn't locate a root names the toolchain whose root it
+    inherits with `inherits_root_from`, and gets a root of its own at that path (decided on
+    2026-11-21), instead of a root listing delegated toolchains.

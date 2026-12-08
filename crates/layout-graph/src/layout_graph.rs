@@ -1,10 +1,12 @@
 use moon_common::Id;
 use moon_common::path::WorkspaceRelativePathBuf;
 use moon_toolchain::{DependenciesWorkspaceRole, ToolchainSpec};
+use moon_toolchain_plugin::ToolchainPlugin;
 use rustc_hash::FxHashMap;
 use serde::{Serialize, Serializer};
 use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 // `Arc` is only serializable with serde's `rc` feature
@@ -51,14 +53,49 @@ pub enum RootKind {
     Package,
 }
 
-/// Files that exist in a root, probed from the toolchain's registered names.
+/// Files that exist in a root, probed from the toolchain's registered names
+/// when the root is located, so before any action has ran in it.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RootFiles {
     /// Every registered lockfile name that exists, as more than one can.
     pub lockfiles: Vec<WorkspaceRelativePathBuf>,
     pub manifests: Vec<WorkspaceRelativePathBuf>,
+    /// The vendor directory, when dependencies are installed in it (it's not
+    /// empty).
     pub vendor_dir: Option<WorkspaceRelativePathBuf>,
+}
+
+impl RootFiles {
+    /// Probe the toolchain's registered file names in a root, at its absolute
+    /// path, and its path relative to the workspace root.
+    pub fn probe(
+        toolchain: &ToolchainPlugin,
+        abs_root: &Path,
+        root: &WorkspaceRelativePathBuf,
+    ) -> Self {
+        let probe = |names: &[String]| {
+            names
+                .iter()
+                .filter(|name| abs_root.join(name).is_file())
+                .map(|name| root.join(name))
+                .collect::<Vec<_>>()
+        };
+
+        RootFiles {
+            lockfiles: probe(&toolchain.metadata.lock_file_names),
+            manifests: probe(&toolchain.metadata.manifest_file_names),
+            vendor_dir: toolchain
+                .metadata
+                .vendor_dir_name
+                .as_ref()
+                .filter(|name| {
+                    std::fs::read_dir(abs_root.join(name))
+                        .is_ok_and(|mut entries| entries.next().is_some())
+                })
+                .map(|name| root.join(name)),
+        }
+    }
 }
 
 /// Functions that the toolchain's plugin supports for its roots.

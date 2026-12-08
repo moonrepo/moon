@@ -206,6 +206,12 @@
   - The `SetupProto` action now depends on the `SyncWorkspace` action, like the `SetupToolchain`
     action, instead of being a root of the graph.
 - **Action pipeline**
+  - The `InstallDependencies` action now decides whether dependencies were installed before moon ran
+    (for a first install, which isn't deduped, and to skip installing in CI), and which lockfiles to
+    hash, from the files of its root as they were when the action graph was built, instead of
+    checking the root again when it runs. So an install no longer counts as installed, or is skipped
+    in CI, because another toolchain's install in the same root (like a runtime's before its package
+    manager's) created the vendor directory first.
   - Reading the states of task dependencies, while hashing and running tasks, no longer takes an
     exclusive lock, which serialized tasks running concurrently.
   - Tasks (and their checks) now run in a process group (Unix) or job object (Windows) of their own,

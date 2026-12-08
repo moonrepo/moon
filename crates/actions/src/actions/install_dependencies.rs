@@ -10,6 +10,7 @@ use moon_common::path::PathExt;
 use moon_common::{Id, color, is_ci, path::WorkspaceRelativePathBuf};
 use moon_env_var::GlobalEnvBag;
 use moon_hash::fingerprint;
+use moon_layout_graph::{LayoutGraph, RootFiles};
 use moon_pdk_api::{
     DefineRequirementsInput, InstallDependenciesInput, ManifestDependency, ParseManifestInput,
 };
@@ -38,12 +39,13 @@ fingerprint!(
     }
 );
 
-#[instrument(skip(action, action_context, app_context, workspace_graph))]
+#[instrument(skip(action, action_context, app_context, workspace_graph, layout_graph))]
 pub async fn install_dependencies(
     action: &mut Action,
     action_context: Arc<ActionContext>,
     app_context: Arc<AppContext>,
     workspace_graph: Arc<WorkspaceGraph>,
+    layout_graph: Arc<LayoutGraph>,
     node: &InstallDependenciesNode,
 ) -> miette::Result<ActionStatus> {
     let deps_root = node.root.to_logical_path(&app_context.workspace_root);
@@ -115,10 +117,19 @@ pub async fn install_dependencies(
         return Ok(ActionStatus::Skipped);
     }
 
-    // Determine this before any commands run, as the install itself
-    // will create the vendor directory
-    let first_install = toolchain.metadata.vendor_dir_name.is_some()
-        && !has_vendor_installed_dependencies(&toolchain, &deps_root);
+    // The root's files from when it was located, before any action ran, as an
+    // install in the same root (like a runtime's before its package manager's)
+    // may have created the vendor directory since. A graph that wasn't built
+    // by the action graph builder has no layout, so the root is probed instead
+    let root_files = layout_graph
+        .find_root(&node.toolchain_id, &node.root)
+        .map(|index| layout_graph.root(index).files.clone())
+        .unwrap_or_else(|| RootFiles::probe(&toolchain, &deps_root, &node.root));
+
+    // Whether dependencies were installed before moon ran, as the install
+    // itself will create the vendor directory
+    let installed_before = root_files.vendor_dir.is_some();
+    let first_install = toolchain.metadata.vendor_dir_name.is_some() && !installed_before;
 
     // When running against affected files, avoid install as it interrupts the workflow,
     // especially when used with VSC hooks. However, if dependencies have never been
@@ -143,7 +154,7 @@ pub async fn install_dependencies(
 
     // When in CI, we can avoid installing dependencies if the vendor directory exists
     // because we can assume they've already been installed before moon runs!
-    if is_ci() && has_vendor_installed_dependencies(&toolchain, &deps_root) {
+    if is_ci() && installed_before {
         debug!(
             root = node.root.as_str(),
             toolchain_id = node.toolchain_id.as_str(),
@@ -185,11 +196,6 @@ pub async fn install_dependencies(
             .create_merged_config(&toolchain.id, &config_project.config);
     }
 
-    // Determine this before any commands run, as the install itself
-    // will create the vendor directory
-    let first_install = toolchain.metadata.vendor_dir_name.is_some()
-        && !has_vendor_installed_dependencies(&toolchain, &deps_root);
-
     // Create a lock if we haven't run before
     let cache_engine = Arc::clone(&app_context.cache_engine);
 
@@ -200,7 +206,7 @@ pub async fn install_dependencies(
             &app_context,
             &action_context,
             &toolchain,
-            &deps_root,
+            &root_files,
             node,
             &input,
             config_project.as_deref(),
@@ -301,11 +307,12 @@ async fn create_hash_content<'action>(
     app_context: &Arc<AppContext>,
     action_context: &Arc<ActionContext>,
     toolchain: &Arc<ToolchainPlugin>,
-    deps_root: &Path,
+    root_files: &RootFiles,
     node: &'action InstallDependenciesNode,
     input: &'action InstallDependenciesInput,
     config_project: Option<&Project>,
 ) -> miette::Result<InstallDependenciesFingerprint<'action>> {
+    let deps_root = node.root.to_logical_path(&app_context.workspace_root);
     let mut fingerprint = InstallDependenciesFingerprint {
         action_node: node,
         config_file_hashes: BTreeMap::default(),
@@ -359,7 +366,7 @@ async fn create_hash_content<'action>(
         vec![]
     } else {
         glob::walk_fast_with_options(
-            deps_root,
+            &deps_root,
             &config_file_globs,
             GlobWalkOptions::default().files(),
         )?
@@ -372,19 +379,11 @@ async fn create_hash_content<'action>(
         fingerprint.config_file_hashes = app_context.hash_files(&config_paths).await?;
     }
 
-    // Hash every lockfile that exists, as more than one can, like one that another
-    // package manager left behind, so the order of the lockfile names doesn't matter
-    let lock_paths = toolchain
-        .metadata
-        .lock_file_names
-        .iter()
-        .map(|lock_file_name| deps_root.join(lock_file_name))
-        .filter(|lock_path| lock_path.exists())
-        .filter_map(|lock_path| lock_path.relative_to(&app_context.workspace_root).ok())
-        .collect::<Vec<_>>();
-
-    if !lock_paths.is_empty() {
-        fingerprint.lock_file_hashes = app_context.hash_files(&lock_paths).await?;
+    // Hash every lockfile in the root, as more than one can exist, like one that
+    // another package manager left behind, so the order of the lockfile names
+    // doesn't matter. Their contents are read now
+    if !root_files.lockfiles.is_empty() {
+        fingerprint.lock_file_hashes = app_context.hash_files(&root_files.lockfiles).await?;
     }
 
     // Extract dependencies from all applicable manifests
@@ -400,7 +399,7 @@ async fn create_hash_content<'action>(
             hash_manifest_contents(
                 app_context,
                 toolchain,
-                deps_root,
+                &deps_root,
                 node,
                 manifest_file_name,
                 &input.toolchain_config,
@@ -532,21 +531,4 @@ async fn hash_manifest_contents<'action>(
     }
 
     Ok(())
-}
-
-fn has_vendor_installed_dependencies(toolchain: &ToolchainPlugin, deps_root: &Path) -> bool {
-    let Some(vendor_dir_name) = &toolchain.metadata.vendor_dir_name else {
-        return false;
-    };
-
-    let vendor_dir = deps_root.join(vendor_dir_name);
-
-    if !vendor_dir.exists() {
-        return false;
-    }
-
-    match std::fs::read_dir(vendor_dir) {
-        Ok(mut contents) => contents.next().is_some(),
-        Err(_) => false,
-    }
 }

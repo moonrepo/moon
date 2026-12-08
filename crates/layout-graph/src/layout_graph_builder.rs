@@ -53,32 +53,6 @@ impl PendingBinding {
     }
 }
 
-/// Probe the toolchain's registered file names in a root.
-fn probe_root_files(
-    toolchain: &ToolchainPlugin,
-    abs_root: &Path,
-    root: &WorkspaceRelativePathBuf,
-) -> RootFiles {
-    let probe = |names: &[String]| {
-        names
-            .iter()
-            .filter(|name| abs_root.join(name).is_file())
-            .map(|name| root.join(name))
-            .collect::<Vec<_>>()
-    };
-
-    RootFiles {
-        lockfiles: probe(&toolchain.metadata.lock_file_names),
-        manifests: probe(&toolchain.metadata.manifest_file_names),
-        vendor_dir: toolchain
-            .metadata
-            .vendor_dir_name
-            .as_ref()
-            .filter(|name| abs_root.join(name).is_dir())
-            .map(|name| root.join(name)),
-    }
-}
-
 /// Diagnose the placements of the graph's projects, in project order.
 fn diagnose(
     graph: &LayoutGraph,
@@ -720,7 +694,7 @@ impl LayoutGraphBuilder {
             owner_project,
             spec,
             config,
-            files: probe_root_files(&resolved.toolchain, &deps_workspace.root, root),
+            files: RootFiles::probe(&resolved.toolchain, &deps_workspace.root, root),
             capabilities: RootCapabilities::default(),
             inherited_from: resolved.inherited_from.clone(),
             members: vec![],

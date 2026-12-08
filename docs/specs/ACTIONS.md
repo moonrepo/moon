@@ -119,11 +119,15 @@ function, a dependencies root has been located, and installing is enabled with t
 
 - Builds the plugin input using the toolchain's configuration, merged with the project's
   configuration (or the owner project's for a dependencies workspace).
+- Reads the root's files from the layout graph (`RootFiles`), which probed them when the action
+  graph was built, before any action ran: its lockfiles, and whether dependencies were installed in
+  its vendor directory. A graph without a layout probes the root instead.
 - Generates a fingerprint from the node, the toolchain configurations (including those of required
   toolchains), configuration files in the root, lockfiles, and the dependencies of each manifest in
   the root (only when a manifest has changed).
 - Acquires a lock using the fingerprint, and skips if the fingerprint already exists (it has been
-  installed before), unless it's the first install (the vendor directory does not exist).
+  installed before), unless it's the first install (dependencies were not installed in the vendor
+  directory before the run).
 - Calls the `install_dependencies` plugin function, and tracks all
   `InstallDependenciesOutput.operations`.
   - Executes the `install_command`, which streams its output, and is never cached.
@@ -154,7 +158,7 @@ Otherwise returns `Passed`.
 - When there is no internet connection (offline)
 - When the cache is write-only
 - When running against affected files (not in CI), unless it's the first install
-- When in CI and the vendor directory already exists
+- When in CI and dependencies were installed in the vendor directory before the run
 - When nothing has changed since the last install (the fingerprint exists)
 - `MOON_SKIP_INSTALL_DEPS` environment variable
 - `pipeline.installDependencies` workspace configuration setting

@@ -168,6 +168,7 @@ pub async fn run_action(
                 action_context,
                 app_context,
                 workspace_graph.clone(),
+                layout_graph.clone(),
                 inner,
             )
             .await;

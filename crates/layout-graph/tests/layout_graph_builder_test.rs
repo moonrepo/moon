@@ -492,6 +492,22 @@ mod inherit {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn lists_the_toolchains_at_the_same_path() {
+        let sandbox = create_sandbox("layout");
+        let container = create_container(&sandbox, &[(child(), parent())]).await;
+        let graph = place(&container, &[parent(), child()]).await;
+
+        let mut toolchains = graph.toolchains_at(&path("")).cloned().collect::<Vec<_>>();
+        toolchains.sort();
+
+        let mut expected = vec![parent(), child()];
+        expected.sort();
+
+        assert_eq!(toolchains, expected);
+        assert_eq!(graph.toolchains_at(&path("nested")).count(), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn doesnt_inherit_without_naming_a_toolchain() {
         let sandbox = create_sandbox("layout");
         let container = create_container(&sandbox, &[]).await;
@@ -574,6 +590,49 @@ mod inherit {
             get_toolchain_root(&graph, &child()).inherited_from,
             Some(parent())
         );
+    }
+}
+
+mod dependencies_roots {
+    use super::*;
+
+    fn get_roots(graph: &LayoutGraph, project_id: &str) -> Vec<(Id, WorkspaceRelativePathBuf)> {
+        let mut roots = graph
+            .dependencies_roots(&Id::raw(project_id))
+            .into_iter()
+            .collect::<Vec<_>>();
+        roots.sort();
+        roots
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn returns_the_root_of_each_toolchain() {
+        let sandbox = create_sandbox("layout");
+        let container = Container::new(&sandbox).await;
+        let mut builder = container.builder();
+
+        builder
+            .place([
+                (container.project("a"), tc()),
+                (container.project("a"), Id::raw("tc-tier1")),
+                (container.project("tools"), tc()),
+            ])
+            .await
+            .unwrap();
+
+        let graph = builder.build();
+
+        // A member's root, while a toolchain without a root has none
+        assert_eq!(get_roots(&graph, "a"), [(tc(), path(""))]);
+
+        // The root that a project located without being a member of it
+        assert_eq!(get_roots(&graph, "tools"), [(tc(), path(""))]);
+        assert_eq!(
+            graph.binding_root(graph.binding(&Id::raw("tools"), &tc()).unwrap()),
+            Some(&path(""))
+        );
+
+        assert!(get_roots(&graph, "unknown").is_empty());
     }
 }
 

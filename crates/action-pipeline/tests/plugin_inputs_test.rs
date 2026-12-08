@@ -1,6 +1,7 @@
 use moon_action_graph::BuildOutput;
 use moon_common::Id;
 use moon_common::path::WorkspaceRelativePathBuf;
+use moon_task::TargetLocator;
 use moon_test_utils::WorkspaceMocker;
 use serde_json::Value;
 use starbase_sandbox::{Sandbox, create_sandbox};
@@ -57,6 +58,25 @@ async fn run_installs_with_changed_files(
         .unwrap();
 }
 
+async fn run_tasks(mocker: &WorkspaceMocker, targets: &[&str]) {
+    let mut builder = mocker.create_action_graph().await;
+
+    builder.run_tasks(
+        targets
+            .iter()
+            .map(|target| TargetLocator::parse(target).unwrap()),
+    );
+
+    let BuildOutput { context, graph, .. } = builder.build().await.unwrap();
+
+    mocker
+        .mock_action_pipeline()
+        .await
+        .run_with_context(graph, context)
+        .await
+        .unwrap();
+}
+
 fn read_inputs(sandbox: &Sandbox, func: &str) -> Vec<Value> {
     let dir = sandbox
         .path()
@@ -75,10 +95,31 @@ fn read_inputs(sandbox: &Sandbox, func: &str) -> Vec<Value> {
         .collect()
 }
 
+fn find_single_input(sandbox: &Sandbox, func: &str, filter: impl Fn(&Value) -> bool) -> Value {
+    let mut inputs = read_inputs(sandbox, func)
+        .into_iter()
+        .filter(|input| filter(input))
+        .collect::<Vec<_>>();
+
+    assert_eq!(inputs.len(), 1, "Expected one matching {func} input");
+
+    inputs.remove(0)
+}
+
 fn write_project(sandbox: &Sandbox, source: &str, toolchains: &str) {
     sandbox.create_file(
         format!("{source}/moon.yml"),
         format!("{toolchains}\ntasks:\n  build:\n    command: 'build'\n"),
+    );
+}
+
+// With tasks that can run, for the command hooks
+fn uses_toolchain_with_tasks(sandbox: &Sandbox, source: &str) {
+    sandbox.create_file(
+        format!("{source}/moon.yml"),
+        format!(
+            "toolchains:\n  default: '{TC}'\ntasks:\n  build:\n    command: 'git --version'\n  script:\n    script: 'git --version'\n"
+        ),
     );
 }
 
@@ -311,6 +352,120 @@ mod plugin_inputs {
                 get_setup_toolchain_versions(&sandbox),
                 [("1.99.0".into(), "1.99.0".into())]
             );
+        }
+    }
+
+    // The command hooks get the toolchain's dependencies root from the layout
+    mod command_hooks {
+        use super::*;
+
+        fn get_task_root(sandbox: &Sandbox, func: &str, target: &str) -> Value {
+            find_single_input(sandbox, func, |input| input["task"]["target"] == target)
+                ["dependencies_root"]
+                .clone()
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn passes_the_root_to_tasks() {
+            let sandbox = create_sandbox("shared-root");
+
+            uses_toolchain_with_tasks(&sandbox, "packages/a");
+            uses_toolchain_with_tasks(&sandbox, "standalone");
+            uses_toolchain_with_tasks(&sandbox, "tools");
+
+            run_tasks(
+                &create_mocker(&sandbox),
+                &["a:build", "a:script", "standalone:build", "tools:build"],
+            )
+            .await;
+
+            // A member, a package root, and a project outside of the root it located
+            assert_eq!(
+                get_task_root(&sandbox, "extend_task_command", "a:build"),
+                "/workspace"
+            );
+            assert_eq!(
+                get_task_root(&sandbox, "extend_task_script", "a:script"),
+                "/workspace"
+            );
+            assert_eq!(
+                get_task_root(&sandbox, "extend_task_command", "standalone:build"),
+                "/workspace/standalone"
+            );
+            assert_eq!(
+                get_task_root(&sandbox, "extend_task_command", "tools:build"),
+                "/workspace"
+            );
+
+            let input = find_single_input(&sandbox, "extend_command", |input| {
+                input["command"] == "git" && input["current_dir"] == "/workspace/packages/a"
+            });
+
+            assert_eq!(input["dependencies_root"], "/workspace");
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn passes_no_root_to_tasks_without_one() {
+            let sandbox = create_sandbox("shared-root");
+
+            std::fs::remove_file(sandbox.path().join("tc.lock")).unwrap();
+            uses_toolchain_with_tasks(&sandbox, "tools");
+
+            run_tasks(&create_mocker(&sandbox), &["tools:build"]).await;
+
+            assert!(get_task_root(&sandbox, "extend_task_command", "tools:build").is_null());
+        }
+
+        // Without a project, the command is extended in the root that it runs
+        // in, instead of the current working directory
+        #[tokio::test(flavor = "multi_thread")]
+        async fn passes_the_root_to_a_workspace_install() {
+            let sandbox = create_sandbox("shared-root");
+
+            uses_toolchain(&sandbox, "packages/a");
+
+            let mocker = create_mocker(&sandbox)
+                .update_toolchains_config(|cfg| {
+                    cfg.plugins
+                        .get_mut(&Id::raw(TC))
+                        .unwrap()
+                        .config
+                        .insert("testInstallCommands".into(), serde_json::json!(true));
+                })
+                .set_working_dir(sandbox.path().join("packages/b"));
+
+            run_installs(&mocker, &["a"]).await;
+
+            let input = find_single_input(&sandbox, "extend_command", |input| {
+                input["command"] == "git"
+            });
+
+            assert_eq!(input["current_dir"], "/workspace");
+            assert_eq!(input["dependencies_root"], "/workspace");
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn passes_the_root_to_a_package_install() {
+            let sandbox = create_sandbox("shared-root");
+
+            uses_toolchain(&sandbox, "standalone");
+
+            let mocker = create_mocker(&sandbox).update_toolchains_config(|cfg| {
+                cfg.plugins
+                    .get_mut(&Id::raw(TC))
+                    .unwrap()
+                    .config
+                    .insert("testInstallCommands".into(), serde_json::json!(true));
+            });
+
+            run_installs(&mocker, &["standalone"]).await;
+
+            let input = find_single_input(&sandbox, "extend_command", |input| {
+                input["command"] == "git"
+            });
+
+            assert_eq!(input["current_dir"], "/workspace/standalone");
+            assert_eq!(input["dependencies_root"], "/workspace/standalone");
         }
     }
 }

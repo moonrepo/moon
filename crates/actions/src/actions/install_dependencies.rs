@@ -235,6 +235,12 @@ pub async fn install_dependencies(
     let console = app_context.console.clone();
 
     let options = ExecCommandOptions {
+        dependencies_roots: get_action_dependencies_roots(
+            &layout_graph,
+            project.as_deref(),
+            &node.toolchain_id,
+            &node.root,
+        ),
         project,
         prefix: action.get_prefix().into(),
         working_dir: Some(deps_root),

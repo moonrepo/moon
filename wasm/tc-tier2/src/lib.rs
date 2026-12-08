@@ -260,10 +260,33 @@ pub fn install_dependencies(
 }
 
 #[plugin_fn]
+pub fn extend_command(
+    Json(input): Json<ExtendCommandInput>,
+) -> FnResult<Json<ExtendCommandOutput>> {
+    record_input(
+        &input.context,
+        &input.toolchain_config,
+        "extend_command",
+        &format!("{} {}", input.command, input.current_dir),
+        json::to_value(&input)?,
+    )?;
+
+    Ok(Json(ExtendCommandOutput::default()))
+}
+
+#[plugin_fn]
 pub fn extend_task_command(
     Json(input): Json<ExtendTaskCommandInput>,
 ) -> FnResult<Json<ExtendTaskCommandOutput>> {
     let mut output = ExtendTaskCommandOutput::default();
+
+    record_input(
+        &input.context,
+        &input.toolchain_config,
+        "extend_task_command",
+        input.task.target.as_str(),
+        json::to_value(&input)?,
+    )?;
 
     match input.task.target.get_task_id().unwrap() {
         "command" => {
@@ -307,6 +330,14 @@ pub fn extend_task_script(
     Json(input): Json<ExtendTaskScriptInput>,
 ) -> FnResult<Json<ExtendTaskScriptOutput>> {
     let mut output = ExtendTaskScriptOutput::default();
+
+    record_input(
+        &input.context,
+        &input.toolchain_config,
+        "extend_task_script",
+        input.task.target.as_str(),
+        json::to_value(&input)?,
+    )?;
 
     match input.task.target.get_task_id().unwrap() {
         "env" => {

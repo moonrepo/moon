@@ -351,6 +351,11 @@
   - Added an `Operation::track_with_fallback` method to the PDK, for an operation that a plugin
     recovers from when it fails, like with a fallback. A failure is recorded without an error, so it
     doesn't fail the action, and the callback's result is returned for the plugin to handle.
+  - Added a `dependencies_root` field to `ExtendCommandInput`, `ExtendTaskCommandInput`, and
+    `ExtendTaskScriptInput`, with the toolchain's dependencies root from the layout graph: the root
+    located for the project (even when it isn't a member of it), or the root that a toolchain's
+    command (like an install) runs in. Plugins no longer need to locate it again, which could find
+    another root, like a virtual environment in a nested directory.
 - **Toolchains**
   - Added an `inherits_root_from` field to `DefineRequirementsOutput` in the toolchain plugin API,
     which names the toolchain whose dependencies root a toolchain inherits, when it doesn't locate
@@ -441,6 +446,9 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where the commands that toolchains return without a project, like the install of a
+  dependencies workspace, were extended by plugins (`extend_command`) with the current working
+  directory as `current_dir`, instead of the directory that the command runs in.
 - Fixed an issue where a task's `MOON_PROJECT_SNAPSHOT` file was not created (or was stale) when
   project syncing was disabled with `pipeline.syncProjects`, as the snapshot is written by the
   project's sync, which was left out of the action graph.

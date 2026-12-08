@@ -5,6 +5,7 @@ use moon_action_context::ActionContext;
 use moon_app_context::AppContext;
 use moon_common::color;
 use moon_hash::fingerprint;
+use moon_layout_graph::LayoutGraph;
 use moon_pdk_api::{ExecCommand, Operation as PluginOperation, SetupEnvironmentInput};
 use moon_project::ProjectFragment;
 use moon_workspace_graph::WorkspaceGraph;
@@ -24,12 +25,13 @@ fingerprint!(
     }
 );
 
-#[instrument(skip(action, _action_context, app_context, workspace_graph))]
+#[instrument(skip(action, _action_context, app_context, workspace_graph, layout_graph))]
 pub async fn setup_environment(
     action: &mut Action,
     _action_context: Arc<ActionContext>,
     app_context: Arc<AppContext>,
     workspace_graph: Arc<WorkspaceGraph>,
+    layout_graph: Arc<LayoutGraph>,
     node: &SetupEnvironmentNode,
 ) -> miette::Result<ActionStatus> {
     // Skip this action if requested by the user
@@ -153,6 +155,12 @@ pub async fn setup_environment(
             app_context.clone(),
             output.commands,
             ExecCommandOptions {
+                dependencies_roots: get_action_dependencies_roots(
+                    &layout_graph,
+                    project.as_deref(),
+                    &node.toolchain_id,
+                    &node.root,
+                ),
                 project,
                 prefix: action.get_prefix().into(),
                 working_dir: Some(node.root.to_logical_path(&app_context.workspace_root)),

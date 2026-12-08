@@ -1,8 +1,12 @@
 use super::{DockerManifest, MANIFEST_NAME, docker_error::AppDockerError};
 use crate::session::{MoonSession, SessionResult};
 use miette::IntoDiagnostic;
-use moon_actions::plugins::{ExecCommandOptions, exec_plugin_command};
+use moon_actions::plugins::{
+    ExecCommandOptions, exec_plugin_command, get_action_dependencies_roots,
+};
 use moon_async_utils::run_pooled_tasks;
+use moon_common::Id;
+use moon_common::path::WorkspaceRelativePathBuf;
 use moon_layout_graph::{RootIndex, RootKind, ToolchainDependenciesRoot};
 use moon_pdk_api::{InstallDependenciesInput, ParseManifestInput, PruneDockerInput};
 use moon_project::Project;
@@ -21,6 +25,9 @@ use tracing::{debug, instrument};
 struct PruneRoot {
     /// Unfocused projects in this root, that the focused projects depend on.
     dependencies: Vec<Arc<Project>>,
+
+    /// The dependencies root of each toolchain, for the install's command.
+    dependencies_roots: FxHashMap<Id, WorkspaceRelativePathBuf>,
 
     /// The owner project of a package root, which its install is for.
     owner: Option<Arc<Project>>,
@@ -107,15 +114,22 @@ impl PruneWorkflow {
                     Some(position) => *position,
                     None => {
                         let root = layout_graph.root(index).to_owned();
+                        let owner = match (&root.kind, &root.owner_project) {
+                            (RootKind::Package, Some(owner_id)) => {
+                                Some(self.workspace_graph.get_project(owner_id)?)
+                            }
+                            _ => None,
+                        };
 
                         self.roots.push(PruneRoot {
                             dependencies: vec![],
-                            owner: match (&root.kind, &root.owner_project) {
-                                (RootKind::Package, Some(owner_id)) => {
-                                    Some(self.workspace_graph.get_project(owner_id)?)
-                                }
-                                _ => None,
-                            },
+                            dependencies_roots: get_action_dependencies_roots(
+                                &layout_graph,
+                                owner.as_deref(),
+                                &root.toolchain,
+                                &root.root,
+                            ),
+                            owner,
                             projects: vec![],
                             toolchain: self.registry.load(&root.toolchain).await?,
                             workspace: DependenciesWorkspace {
@@ -231,6 +245,7 @@ impl PruneWorkflow {
                             app_context,
                             &install,
                             &ExecCommandOptions {
+                                dependencies_roots: prune_root.dependencies_roots,
                                 project: prune_root.owner,
                                 prefix: "prune-docker".into(),
                                 working_dir: Some(prune_root.workspace.root),

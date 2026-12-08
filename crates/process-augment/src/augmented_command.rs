@@ -1,9 +1,10 @@
 use moon_app_context::AppContext;
 use moon_common::Id;
+use moon_common::path::WorkspaceRelativePathBuf;
 use moon_env_var::GlobalEnvBag;
 use moon_pdk_api::{
     DefineRequirementsInput, ExecCommandInput, Extend, ExtendCommandInput, ExtendCommandOutput,
-    ExtendTaskCommandInput, ExtendTaskScriptInput, ExtendTaskScriptOutput,
+    ExtendTaskCommandInput, ExtendTaskScriptInput, ExtendTaskScriptOutput, VirtualPath,
 };
 use moon_process::{Arg, Command, CommandExt, Env};
 use moon_project::Project;
@@ -12,6 +13,7 @@ use moon_toolchain::{
     get_toolchain_spec, get_version_env_key, get_version_env_value, is_using_global_toolchain,
     is_using_global_toolchains,
 };
+use moon_toolchain_plugin::ToolchainPlugin;
 use rustc_hash::FxHashMap;
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -69,6 +71,10 @@ pub struct AugmentedCommand<'app> {
     command: Command,
     bag: &'app GlobalEnvBag,
     context: &'app AppContext,
+
+    /// The dependencies root of each toolchain, which is passed to its plugin
+    /// when extending the command.
+    dependencies_roots: FxHashMap<Id, WorkspaceRelativePathBuf>,
 }
 
 impl<'app> AugmentedCommand<'app> {
@@ -81,6 +87,7 @@ impl<'app> AugmentedCommand<'app> {
             command: Command::create(bin),
             bag,
             context,
+            dependencies_roots: FxHashMap::default(),
         }
     }
 
@@ -135,6 +142,18 @@ impl<'app> AugmentedCommand<'app> {
 
     pub fn augment(self) -> Command {
         self.command
+    }
+
+    /// Set the dependencies root of each toolchain (from the layout graph),
+    /// which is passed to its plugin when extending the command.
+    pub fn set_dependencies_roots(&mut self, roots: FxHashMap<Id, WorkspaceRelativePathBuf>) {
+        self.dependencies_roots = roots;
+    }
+
+    fn get_dependencies_root(&self, toolchain: &ToolchainPlugin) -> Option<VirtualPath> {
+        self.dependencies_roots.get(&toolchain.id).map(|root| {
+            toolchain.to_virtual_path(root.to_logical_path(&self.context.workspace_root))
+        })
     }
 
     pub fn get_toolchain_ids(&self, project: Option<&Project>, task: Option<&Task>) -> Vec<Id> {
@@ -224,9 +243,18 @@ impl<'app> AugmentedCommand<'app> {
         task: Option<&Task>,
     ) -> miette::Result<()> {
         let toolchain_ids = self.get_toolchain_ids(project, task);
-        let current_dir = project
-            .map(|p| &p.root)
-            .unwrap_or(&self.context.working_dir);
+
+        // A command without a project runs in the directory that it was given
+        // (like a dependencies root), otherwise in the current working directory
+        let current_dir = match project {
+            Some(project) => project.root.clone(),
+            None => self
+                .command
+                .cwd
+                .as_ref()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| self.context.working_dir.clone()),
+        };
 
         // Inherit for shared
         let registry = &self.context.toolchain_registry;
@@ -238,7 +266,8 @@ impl<'app> AugmentedCommand<'app> {
                         context: registry.create_context(),
                         command: self.get_bin_name(),
                         args: self.get_args_list(),
-                        current_dir: toolchain.to_virtual_path(current_dir),
+                        current_dir: toolchain.to_virtual_path(&current_dir),
+                        dependencies_root: self.get_dependencies_root(toolchain),
                         toolchain_config: match project {
                             Some(p) => registry.create_merged_config(&toolchain.id, &p.config),
                             None => registry.create_config(&toolchain.id),
@@ -257,7 +286,7 @@ impl<'app> AugmentedCommand<'app> {
                     context: registry.create_context(),
                     command: self.get_bin_name(),
                     args: self.get_args_list(),
-                    current_dir: extension.to_virtual_path(current_dir),
+                    current_dir: extension.to_virtual_path(&current_dir),
                     extension_config: registry.create_config(&extension.id),
                     ..Default::default()
                 })
@@ -280,6 +309,7 @@ impl<'app> AugmentedCommand<'app> {
                             toolchain_ids.clone().iter().collect(),
                             |toolchain| ExtendTaskScriptInput {
                                 context: registry.create_context(),
+                                dependencies_root: self.get_dependencies_root(toolchain),
                                 script: self.get_script(),
                                 project: project.to_fragment(),
                                 task: task.to_fragment(),
@@ -315,6 +345,7 @@ impl<'app> AugmentedCommand<'app> {
                             |toolchain| ExtendTaskCommandInput {
                                 context: registry.create_context(),
                                 command: self.get_bin_name(),
+                                dependencies_root: self.get_dependencies_root(toolchain),
                                 args: self.get_args_list(),
                                 project: project.to_fragment(),
                                 task: task.to_fragment(),

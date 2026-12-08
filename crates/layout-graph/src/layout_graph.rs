@@ -330,6 +330,43 @@ impl LayoutGraph {
             .map(|index| self.root(index))
     }
 
+    /// The path of a binding's dependencies root: the root that it's placed in,
+    /// or the root that it located without being a member of it.
+    pub fn binding_root<'graph>(
+        &'graph self,
+        binding: &'graph Binding,
+    ) -> Option<&'graph WorkspaceRelativePathBuf> {
+        match &binding.placement {
+            Placement::Root { index, .. } => Some(&self.root(*index).root),
+            Placement::Outside { root } => Some(root),
+            Placement::None => None,
+        }
+    }
+
+    /// The paths of the dependencies roots of a project's toolchains (see
+    /// [`LayoutGraph::binding_root`]), keyed by toolchain.
+    pub fn dependencies_roots(&self, project_id: &Id) -> FxHashMap<Id, WorkspaceRelativePathBuf> {
+        self.bindings(project_id)
+            .iter()
+            .filter_map(|binding| {
+                self.binding_root(binding)
+                    .map(|root| (binding.toolchain.clone(), root.to_owned()))
+            })
+            .collect()
+    }
+
+    /// The toolchains with a root at the path, like the toolchains that
+    /// inherited a root from another.
+    pub fn toolchains_at<'graph>(
+        &'graph self,
+        root: &'graph WorkspaceRelativePathBuf,
+    ) -> impl Iterator<Item = &'graph Id> {
+        self.roots
+            .iter()
+            .filter(move |candidate| &candidate.root == root)
+            .map(|candidate| &candidate.toolchain)
+    }
+
     /// The index of a toolchain's root at the path.
     pub fn find_root(
         &self,

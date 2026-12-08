@@ -2,8 +2,8 @@ use miette::IntoDiagnostic;
 use moon_action::ActionNode;
 use moon_action_context::ActionContext;
 use moon_app_context::AppContext;
-use moon_common::is_ci;
-use moon_common::path::PathExt;
+use moon_common::path::{PathExt, WorkspaceRelativePathBuf};
+use moon_common::{Id, is_ci};
 use moon_config::{Input, TaskOptionAffectedFilesPattern};
 use moon_env_var::{DotEnv, GlobalEnvBag};
 use moon_process::{Command, ShellType, StdinMode};
@@ -23,6 +23,7 @@ pub struct CommandBuilder<'task> {
     task: &'task Task,
     working_dir: &'task Path,
     env_bag: &'task GlobalEnvBag,
+    dependencies_roots: FxHashMap<Id, WorkspaceRelativePathBuf>,
 
     // To be built
     command: AugmentedCommand<'task>,
@@ -43,12 +44,19 @@ impl<'task> CommandBuilder<'task> {
             task,
             working_dir,
             env_bag: GlobalEnvBag::instance(),
+            dependencies_roots: FxHashMap::default(),
             command: AugmentedCommand::create(app, GlobalEnvBag::instance(), "noop"),
         }
     }
 
     pub fn set_env_bag(&mut self, bag: &'task GlobalEnvBag) {
         self.env_bag = bag;
+    }
+
+    /// Set the dependencies root of each of the project's toolchains (from the
+    /// layout graph), which is passed to the plugins that extend the command.
+    pub fn set_dependencies_roots(&mut self, roots: FxHashMap<Id, WorkspaceRelativePathBuf>) {
+        self.dependencies_roots = roots;
     }
 
     #[instrument(name = "build_command", skip_all)]
@@ -67,6 +75,8 @@ impl<'task> CommandBuilder<'task> {
         );
 
         self.command = AugmentedCommand::from_task(self.app, self.env_bag, self.task);
+        self.command
+            .set_dependencies_roots(std::mem::take(&mut self.dependencies_roots));
         self.command
             .inherit_from_plugins(Some(self.project), Some(self.task))
             .await?;

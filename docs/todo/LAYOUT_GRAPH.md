@@ -576,9 +576,14 @@ docker and queries, but not for every `moon run`.
   that an `Outside` project located, whose lockfiles are still hashed, as before. The lockfile and
   manifest probing after that is unchanged, so hashes are the same. It never locates a root itself:
   a toolchain without a binding (not placed) has no root, so no dependencies are hashed.
-- **Command env:** versions come from the binding's spec. Plugins still compute deps-root bin dirs
-  in `extend_command`. Passing the root in `ExtendCommandInput` would let them stop re-locating, as
-  a later PDK change.
+- **Command env (done, 2026-12-07):** versions come from the binding's spec. The command hooks
+  (`ExtendCommandInput`, `ExtendTaskCommandInput`, and `ExtendTaskScriptInput`) get each toolchain's
+  `dependencies_root`: a task's from its project's binding (`LayoutGraph::dependencies_roots`, the
+  root's path, or the root that an `Outside` project located), and a toolchain command's (like an
+  install's) from its action, which is its root for the action's toolchain, and the roots at the
+  same path for the others (`toolchains_at`). The Python toolchain activates the venv of that root,
+  instead of the closest one to `current_dir`. `moon bin` and `moon task`'s command preview don't
+  build a layout, so they pass none.
 - **Install action:** keeps walking member globs for manifest hashing, as non-project packages
   matter. It reads its root's `files` (lockfiles and the vendor dir) from the layout, as of before
   the run, and probes the root itself only for a graph without a layout. Only docker prune passes
@@ -675,8 +680,9 @@ superseded both, and that doc was removed.
      dependencies, while install requests are still only placed when they do.
    - The hasher reads the root's path from the binding (see the task hasher above), and never calls
      `locate_dependencies_root`.
-   - The command env is unchanged: versions were already unified in phase 0, and passing the root to
-     `extend_command` is a later PDK change.
+   - The command env was unchanged: versions were already unified in phase 0. Since 2026-12-07, the
+     command hooks also get each toolchain's `dependencies_root` (see
+     [Consumers](#consumers-after-the-change)).
    - Tests: `toolchain_hashing_test.rs` (task-hasher) checks the locked versions that are hashed for
      a member, a package root, and an outside project, that the placed root is hashed (a closer
      lockfile only applies once placed again), and that an unplaced toolchain hashes no

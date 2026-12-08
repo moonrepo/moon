@@ -9,7 +9,7 @@ use moon_config::{
     UnresolvedVersionSpec, VersionSpec,
 };
 use moon_hash::{ContentHasher, fingerprint};
-use moon_layout_graph::{LayoutGraph, Placement};
+use moon_layout_graph::LayoutGraph;
 use moon_pdk_api::{
     HashTaskContentsInput, LockDependency, ManifestDependency, MatchesVersion, ParseLockInput,
     ParseLockOutput, ParseManifestInput, ParseManifestOutput,
@@ -281,22 +281,16 @@ fn get_dependencies_root(
     toolchain_id: &Id,
 ) -> Option<DependenciesRoot> {
     let binding = layout_graph.binding(project_id, toolchain_id)?;
+    let path = layout_graph.binding_root(binding)?;
 
-    match &binding.placement {
-        Placement::Root { index, .. } => {
-            let root = layout_graph.root(*index);
-
-            Some(DependenciesRoot {
-                path: root.root.to_logical_path(&app_context.workspace_root),
-                config: Arc::clone(&root.config),
-            })
-        }
-        Placement::Outside { root } => Some(DependenciesRoot {
-            path: root.to_logical_path(&app_context.workspace_root),
-            config: Arc::clone(&binding.config),
+    Some(DependenciesRoot {
+        path: path.to_logical_path(&app_context.workspace_root),
+        // A member uses the root's config, and a project outside of it its own
+        config: Arc::clone(match binding.root_index() {
+            Some(index) => &layout_graph.root(index).config,
+            None => &binding.config,
         }),
-        Placement::None => None,
-    }
+    })
 }
 
 async fn apply_toolchain_dependencies(

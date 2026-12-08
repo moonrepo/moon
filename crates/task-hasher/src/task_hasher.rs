@@ -8,9 +8,7 @@ use moon_config::{HasherConfig, HasherWalkStrategy};
 use moon_env_var::GlobalEnvBag;
 use moon_project::Project;
 use moon_task::{Target, Task};
-use rustc_hash::FxHashSet;
 use rustc_hash::{FxHashMap, FxHashSet};
-use starbase_utils::glob::{GlobSet, has_parent_traversal};
 use starbase_utils::glob::{GlobSet, partition_patterns};
 use std::path::PathBuf;
 use tracing::{debug, warn};
@@ -137,8 +135,12 @@ impl<'task> TaskHasher<'task> {
                 // Query the directories covered by the globs so Git applies its
                 // ignore and index rules to root and cross-project inputs too.
                 let mut scopes = FxHashSet::default();
+                let patterns = input_globs
+                    .iter()
+                    .map(|(glob, params)| params.get_glob(glob))
+                    .collect::<Vec<_>>();
 
-                for dir in partition_patterns(workspace_root, input_globs).into_keys() {
+                for dir in partition_patterns(workspace_root, patterns).into_keys() {
                     let scope = if self.project.root != *workspace_root
                         && dir.starts_with(&self.project.root)
                     {

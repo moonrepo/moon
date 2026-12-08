@@ -3,12 +3,31 @@
 Changes to schematic that let moon load its last serde-only config types (`Input`, `Output`, and
 `TaskCheck`) through partials, and drop the `deserialize_untagged_verbose_error` crates. Written on
 2026-10-13 against moon `3.0-config` at `068523b0ff`, using schematic 0.20.10 (`schematic_core`
-0.1.9). Schematic references point at the published crate sources (`schematic_core/src/...`,
-`schematic/src/...`), so line numbers will drift, and the repository paths may differ.
+0.1.9). Updated on 2026-12-07 to match schematic v0.21.3 and moon on `3.0-tc-improvements2`.
+Schematic references name functions and items in the published crate sources
+(`schematic_core/src/...`, `schematic/src/...`), and the repository paths may differ.
 
-Estimates are marked as such. Nothing here has been implemented in schematic yet. The moon side was
-migrated afterwards, without schematic changes (uncommitted on top of `068523b0ff` when this was
-updated), and surfaced steps 5 to 7.
+Estimates are marked as such. Nothing here has been implemented in schematic yet, and step 1 was
+declined. The moon side was migrated afterwards, without schematic changes, in `37a26ab782`
+(moonrepo/moon#2763), and surfaced steps 5 to 7.
+
+## Status
+
+As of 2026-12-07, on `3.0-tc-improvements2` with schematic v0.21.3.
+
+| Item                                                                                                                 | Status   | Reasoning                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [1. Use the user-facing name in untagged errors](#1-use-the-user-facing-name-in-untagged-errors)                     | Skipped  | Won't fix: schematic's 2026-11-14 audit (X9 in its `docs/todo/devex.md`) kept the `Partial*` names, untagged errors included. v0.21.3 still names the partial, and moon's tests expect `PartialTaskCheckShape` and the like.                                 |
+| [2. Public API to finalize a standalone partial](#2-public-api-to-finalize-a-standalone-partial)                     | Not done | Not in v0.21.3, which keeps its layer helper hidden by decision (only `ConfigLoader::partial` does this publicly). Since 0.21.0 `finalize` skips defaults and env, so moon's `finalize_partial` re-applies them through `apply_partial_layers` (a46d4b8d93). |
+| [3. String parsing hook for untagged enums (optional)](#3-string-parsing-hook-for-untagged-enums-optional)           | Not done | Optional, and deferred by the suggested order below until other schematic users need it. v0.21.3 has no `parse_str`, and moon still uses the `*Shape` enums.                                                                                                 |
+| [4. Generate `into_partial` (optional)](#4-generate-into_partial-optional)                                           | Not done | Optional, and deferred with step 3. v0.21.3 generates no `into_partial`.                                                                                                                                                                                     |
+| [5. Check required fields when matching untagged variants](#5-check-required-fields-when-matching-untagged-variants) | Not done | v0.21.3's untagged attempts still accept a partial variant without checking its `required` fields, so `InputShape` still lists `FileGroup` before `Project`.                                                                                                 |
+| [6. Support a bare `#[setting(default)]`](#6-support-a-bare-settingdefault)                                          | Not done | A field's `default` still needs a value in v0.21.3 (only variants accept a bare one), so moon keeps the 4 schema-only serde `default`s.                                                                                                                      |
+| [7. Don't emit unused partials of tagged variants](#7-dont-emit-unused-partials-of-tagged-variants)                  | Not done | v0.21.3 still partializes the configs that tagged variants hold, and moon still excludes the 3 `PartialTaskCheck*Config` types in `typescript_types.rs`. Read from the code, not regenerated without the excludes.                                           |
+| [moon: load `Input`, `Output`, and `TaskCheck` through partials](#summary)                                           | Done     | 37a26ab782 (moonrepo/moon#2763, on schematic 0.20.12), without schematic changes: each `*Shape` derives `Config`, and the public enums use `try_from = "Partial*Shape"`.                                                                                     |
+| [moon: drop `deserialize_untagged_verbose_error`](#summary)                                                          | Done     | Removed in 37a26ab782 (moonrepo/moon#2763), and nothing on this branch references it. master (2.x) still depends on it.                                                                                                                                      |
+| [Not planned: `dead_code` on partial-only types](#not-planned)                                                       | Skipped  | Not planned, per this doc. The 3 shapes keep `#[allow(dead_code)]`.                                                                                                                                                                                          |
+| [Not planned: verbose errors for the full types](#not-planned)                                                       | Skipped  | Not planned, per this doc, as it's a moon or PDK concern. `config_untagged_enum!` types still use plain `#[serde(untagged)]`.                                                                                                                                |
 
 ## Summary
 
@@ -18,7 +37,7 @@ that serde parses directly, as they accept both a string and an object:
 
 | Type        | Parsed from                               | Contains                                                                               |
 | :---------- | :---------------------------------------- | :------------------------------------------------------------------------------------- |
-| `Input`     | `InputShape` via `#[serde(try_from)]`     | `FileInput`, `FileGroupInput`, `GlobInput`, `ProjectInput`, `ManifestDepsInput`        |
+| `Input`     | `InputShape` via `#[serde(try_from)]`     | `FileInput`, `FileGroupInput`, `GlobInput`, `ProjectInput`                             |
 | `Output`    | `OutputShape` via `#[serde(try_from)]`    | `FileOutput`, `GlobOutput`                                                             |
 | `TaskCheck` | `TaskCheckShape` via `#[serde(try_from)]` | `TaskCheckConditionConfig`, `TaskCheckRequirementConfig`, `TaskCheckFingerprintConfig` |
 
@@ -44,15 +63,15 @@ The private `*Shape` enums can derive `Config` though, and all 3 now do:
 This works without schematic changes, but has rough edges that schematic should fix, plus an
 optional larger feature that would remove the shape enums entirely:
 
-| #   | Change                                            | Estimate | Unblocks                                          |
-| :-- | :------------------------------------------------ | :------- | :------------------------------------------------ |
-| 1   | Use the user-facing name in untagged errors       | < 1 hour | Readable errors for every untagged `Config` enum  |
-| 2   | Public API to finalize a standalone partial       | ~2 hours | Removes moon's helper and a `required` footgun    |
-| 3   | String parsing hook for untagged enums (optional) | ~3 days  | `Input`, `Output`, `TaskCheck` as `Config` enums  |
-| 4   | Generate `into_partial` (optional)                | ~3 days  | Hooks that return full types                      |
-| 5   | Check required fields when matching variants      | ~4 hours | Untagged partial enums that don't depend on order |
-| 6   | Support a bare `#[setting(default)]`              | ~1 hour  | Dropping serde `default`s that only feed schemas  |
-| 7   | Don't emit unused partials of tagged variants     | ~2 hours | Clean TS output without exclude entries           |
+| #   | Change                                                 | Estimate | Unblocks                                          |
+| :-- | :----------------------------------------------------- | :------- | :------------------------------------------------ |
+| 1   | Use the user-facing name in untagged errors (declined) | < 1 hour | Readable errors for every untagged `Config` enum  |
+| 2   | Public API to finalize a standalone partial            | ~2 hours | Removes moon's helper and a `required` footgun    |
+| 3   | String parsing hook for untagged enums (optional)      | ~3 days  | `Input`, `Output`, `TaskCheck` as `Config` enums  |
+| 4   | Generate `into_partial` (optional)                     | ~3 days  | Hooks that return full types                      |
+| 5   | Check required fields when matching variants           | ~4 hours | Untagged partial enums that don't depend on order |
+| 6   | Support a bare `#[setting(default)]`                   | ~1 hour  | Dropping serde `default`s that only feed schemas  |
+| 7   | Don't emit unused partials of tagged variants          | ~2 hours | Clean TS output without exclude entries           |
 
 ## 1. Use the user-facing name in untagged errors
 
@@ -60,16 +79,22 @@ The generated `Deserialize` for untagged partial enums names the partial type in
 
 ```
 checks[0]: failed to parse as any variant of PartialTaskCheckShape:
-- String: failed to deserialize; expected a string, found { "check": "unknown", "script": "test" }
+- String: expected a string, found a map
 - Tagged: unknown variant `unknown`, expected one of `condition`, `requirement`, `fingerprint`
 ```
 
 Users never see `Partial*` types, so the name should come from the full type.
 
-**Where:** `schematic_core/src/container.rs`, `impl_partial_type_deserialize` (L557), which formats
-the message with `stringify!(#partial_name)` (L593-596).
+**Decision:** won't fix. Schematic's 2026-11-14 audit (X9 in its `docs/todo/devex.md`) chose to keep
+the `Partial*` names in user errors, untagged errors included, as serde's derived messages name the
+partial too, and only `#[serde(expecting)]` changes those. The rest of this step is kept for
+reference.
 
-**Change:** format the message with `self.get_name()` (L126) instead. It already returns the
+**Where:** `Container::impl_partial_type_deserialize` (`schematic_core/src/container.rs`) passes
+`stringify!(#partial_name)` to `UntaggedManager::into_error`, and `untagged_error_message`
+(`schematic/src/internal/untagged.rs`) formats the message with it.
+
+**Change:** pass `self.get_name()` (`Container::get_name`) instead. It already returns the
 container's `#[config(rename)]` or `#[serde(rename)]` when set, and the type's ident otherwise, and
 is used for schema references, so the error matches the schema name.
 
@@ -85,34 +110,46 @@ is used for schema references, so the error matches the schema name.
 
 ## 2. Public API to finalize a standalone partial
 
-`Config::from_partial` (`schematic/src/config/configs.rs`, L117) doesn't apply defaults or validate.
-The generated per-field code uses `unwrap_or_default()` (`schematic_core/src/field.rs`, L567-607),
-including for `#[setting(required)]` fields, so a missing required value silently becomes the type's
-default unless validation ran first.
+`Config::from_partial` (`schematic/src/config/configs.rs`) doesn't apply defaults or validate. The
+generated per-field code (`Field::impl_full_from_partial` in `schematic_core/src/field.rs`) uses
+`unwrap_or_default()`, including for `#[setting(required)]` fields, so a missing required value
+silently becomes the type's default unless validation ran first.
 
-`ConfigLoader::load_with_context` (`schematic/src/config/loader.rs`, L131-153) already does this
-correctly after merging its layers:
+`ConfigLoader::load_with_context` (`schematic/src/config/loader.rs`) does this correctly after
+merging its sources:
 
-1. `partial.finalize(context)`. The generated `finalize` for structs
-   (`schematic_core/src/container.rs`, `impl_partial_finalize`, L1227-1300) starts from
-   `default_values()`, merges `self` on top, merges `env_values()` (with the `env` feature), and
-   then finalizes nested fields. For enums, it finalizes the active variant.
-2. `partial.validate(context, true)`, with the `validate` feature.
-3. `T::from_partial(partial)`.
+1. `internal::layers::apply_layers` reads `env_values()` (with the `env` feature) against the merged
+   sources and merges it over them, then reads `default_values()` against the result and merges
+   everything over the defaults. Since 0.21.0, these are layers of their own, reported in
+   `ConfigLoadResult.layers`.
+2. `partial.finalize(context)`, which since 0.21.0 only runs transforms and finalizes nested
+   configs. For enums, it finalizes the active variant. Items of a nested collection, which no layer
+   holds, get their defaults and env through `internal::layers::finalize_with_layers`.
+3. `partial.validate(context, true)`, with the `validate` feature.
+4. `T::from_partial(partial)`.
 
-Anything that deserializes a partial on its own, like moon's shape enums, has to repeat this.
+Anything that deserializes a partial on its own, like moon's shape enums, has to repeat this,
+including the defaults and env, which `finalize` no longer applies. Both layer helpers are in the
+hidden `schematic::internal` module. Schematic's plan for the 0.21 layers (decision 4 in its
+`docs/todo/self-aware-layers.md`) keeps them hidden until a caller needs to finalize a partial
+outside the loader, which moon does.
+
+`ConfigLoader::partial` (0.21.0) is the only public route. It adds an in-memory partial as a layer,
+so `load()` applies its defaults and env, and validates it. It's heavier than this step needs: it
+takes a name for errors, may extend other sources, and returns a `ConfigLoadResult`.
 
 **Change:** add a provided method to `Config`:
 
 ```rust
 /// Convert a partial configuration that was loaded on its own, instead of through
 /// a [`ConfigLoader`], into a full configuration, by applying its default values
-/// and environment variables, and validating it.
+/// and environment variables, finalizing it, and validating it.
 fn from_partial_finalized(
     partial: Self::Partial,
     context: &<Self::Partial as PartialConfig>::Context,
 ) -> Result<Self, ConfigError> {
-    let partial = partial.finalize(context)?;
+    // The loader's layers, as `finalize` doesn't apply them
+    let partial = crate::internal::layers::finalize_with_layers(partial, context)?;
 
     #[cfg(feature = "validate")]
     partial.validate(context, true)?;
@@ -124,9 +161,10 @@ fn from_partial_finalized(
 - **Name:** alternatives are `PartialConfig::into_config(self, context)` or
   `Config::finalize_partial`. `from_partial_finalized` sits next to `from_partial` in docs and
   autocompletion, which is where people will look.
-- **Env vars:** `finalize` merges `env_values()` for structs. That matches the loader, but a nested
-  type loaded standalone could pick up env vars meant for the top-level config if it declares
-  `#[setting(env)]`. moon's shapes declare none. Document it, or add a variant that skips env.
+- **Env vars:** `finalize_with_layers` reads `env_values()`, as the loader does, so a nested type
+  loaded standalone could pick up env vars meant for the top-level config if it declares
+  `#[setting(env)]` or `#[config(env_prefix)]`. moon's shapes declare neither. Document it, or add a
+  variant that skips env.
 - **Error location:** the loader passes validation errors through `map_validator_error` to attach
   the source file. A standalone partial has no source, so `ConfigError::Validator` has an empty
   `location`. Consider an optional label argument, or document it.
@@ -135,9 +173,9 @@ fn from_partial_finalized(
 - **Tests:** a missing `required` field is an error, a `#[setting(default = ...)]` value is applied,
   a validator on a nested struct runs, and an untagged enum's partial finalizes its active variant.
 
-**moon follow-up:** replace `crate::shapes::finalize_partial` with the new method. The moon helper
-also merges into `default_partial()` before calling `finalize`, which applies the defaults twice.
-It's harmless, but goes away with the switch.
+**moon follow-up:** replace `crate::shapes::finalize_partial` with the new method. Since
+`a46d4b8d93` (schematic 0.21), the helper applies the defaults and env vars itself, through
+`apply_partial_layers` in [lib.rs](../../crates/config/src/lib.rs). It goes away with the switch.
 
 ## 3. String parsing hook for untagged enums (optional)
 
@@ -151,24 +189,26 @@ function receives the string and returns the partial:
 fn parse_input(value: &str) -> Result<PartialInput, ParseError>;
 ```
 
-**Codegen:** in `impl_partial_type_deserialize` (`schematic_core/src/container.rs`, L557), right
-after `schematic::internal::buffer_untagged_content(deserializer)?`, strings go to the hook instead
-of the variants. Buffered strings are `serde_content::Value::String(Cow<str>)`:
+**Codegen:** in `Container::impl_partial_type_deserialize` (`schematic_core/src/container.rs`),
+right after `schematic::internal::untagged::UntaggedManager::new(deserializer)?`, strings go to the
+hook instead of the variants. `UntaggedManager::new` buffers the content, which is private, so this
+needs a method on `UntaggedManager` (`schematic/src/internal/untagged.rs`) that passes a buffered
+string to the hook, as `literal_content` already reads one for literal unions:
 
 ```rust
-if let schematic::serde_content::Value::String(value) = &content {
-    return #path(value).map_err(D::Error::custom);
+if let Some(result) = attempts.string(#path) {
+    return result.map_err(D::Error::custom);
 }
 ```
 
 - **Precedence:** strings go only to the hook, and variants never see them. This matches moon, where
   every string goes through `Input::from_str`. The alternative (hook first, then variants) is harder
   to reason about, as string variants like `EnvVar(String)` would match anything.
-- **Validation:** panic in `validate_args` when used on a struct, a unit enum, or a non-untagged
-  enum.
+- **Validation:** panic in `Container::validate_attributes` when used on a struct, a unit enum, or a
+  non-untagged enum.
 
 **Schema override:** the derive always generates `Schematic` for the full and partial types
-(`impl_schematic`, L610), which conflicts with the hand-written impls on `Input`, `Output`, and
+(`Container::impl_schematic`), which conflicts with the hand-written impls on `Input`, `Output`, and
 `TaskCheck`. The derived union would also repeat the `String` type for each string variant. Add a
 container `#[config(schema = path)]` that the full type's `build_schema` calls, with the partial's
 impl delegating to the full type's.
@@ -179,7 +219,8 @@ serializes as `"VAR"`, not `"$VAR"`. Check whether anything serializes partials 
 caching, or the Pkl renderer). If so, document that `parse_str` partials don't round-trip.
 
 **`TaskCheck` needs more:** it's a string or an object tagged with `check`. Tagged partials use
-serde's derived `Deserialize` (container.rs around L503), which has nowhere to put the hook. Either:
+serde's derived `Deserialize` (`Container::impl_partial_type` only skips the derive for untagged
+enums and literal unions), which has nowhere to put the hook. Either:
 
 - (a) when `parse_str` is set on a tagged enum, generate a manual `Deserialize` that buffers the
   content, sends strings to the hook, and otherwise deserializes into a private copy of the partial
@@ -193,9 +234,9 @@ logic for partials.
 
 ## 4. Generate `into_partial` (optional)
 
-A full to partial conversion, mirroring `from_partial` (`schematic_core/src/field.rs`, L567-607, and
-`variant.rs`, L511). With it, `parse_str` hooks could return `Self`, and schematic would convert it,
-so moon could keep its existing parsers.
+A full to partial conversion, mirroring `from_partial` (`Field::impl_full_from_partial` and
+`Variant::impl_full_from_partial` in `schematic_core`). With it, `parse_str` hooks could return
+`Self`, and schematic would convert it, so moon could keep its existing parsers.
 
 - Plain fields become `Some(value)`, nested fields become `Some(value.into_partial())`, and the
   wrapper layers (`Option`, `Vec`, and map values of nested types) map over their items, matching
@@ -217,11 +258,11 @@ therefore depends on variant order in a way the full types didn't.
 with "project: this setting is required". moon now lists `FileGroup` before `Project`, with a
 comment, and the `input_shape::parse_object::file_group` test fails if the order is swapped back.
 
-**Change:** in the per-variant attempts (`schematic_core/src/variant.rs`,
-`impl_partial_type_deserialize`, L569), treat a nested variant whose partial is missing a
-`#[setting(required)]` field as a failed attempt, with an error like "missing required field
-`project`", and move on to the next variant. This needs a generated helper on partials that reports
-missing required fields without running validators, for example
+**Change:** in the per-variant attempts (`Variant::impl_partial_type_deserialize` in
+`schematic_core/src/variant.rs`, which calls `UntaggedManager::variant`), treat a nested variant
+whose partial is missing a `#[setting(required)]` field as a failed attempt, with an error like
+"missing required field `project`", and move on to the next variant. This needs a generated helper
+on partials that reports missing required fields without running validators, for example
 `fn missing_required(&self) -> Vec<&'static str>`.
 
 - Only top-level required fields of the variant matter for matching. Nested required fields are
@@ -233,14 +274,16 @@ missing required fields without running validators, for example
 
 `Field::is_optional` (`schematic_core/src/field.rs`) treats a field as optional when it has a
 `#[setting(default = ...)]`, or a serde `default`. `#[setting(default)]` without a value isn't
-accepted, as the argument is an `Option<Expr>`.
+accepted on a field, as `FieldArgs::default` is an `Option<Expr>` that `preserve_str_literal`
+parses, which rejects a bare path. A variant accepts one, to mark the default variant.
 
 Partials already default missing non-`Option` fields to their type's `Default`, so the only
 remaining use of serde `default` on moon's shape structs is marking the setting optional in schemas.
-Without it, `FileGroupInput.format`, `ProjectInput.filter`, `ManifestDepsInput.deps`, and
-`TaskCheckFingerprintConfig.hash` become required in the full TS interfaces, which the `Input` and
-`TaskCheck` schemas reference, so `{ group: 'sources' }` would stop type checking in TS. moon keeps
-`#[serde(default)]` on those 4 fields, with a "Marks the setting as optional in schemas" comment.
+Without it, `FileGroupInput.format`, `ProjectInput.filter`, and `TaskCheckFingerprintConfig.hash`
+become required in the full TS interfaces, which the `Input` and `TaskCheck` schemas reference, so
+`{ group: 'sources' }` would stop type checking in TS. `ManifestDepsInput.deps` is the 4th, though
+nothing references it while its `Input` variant is commented out. moon keeps `#[serde(default)]` on
+those 4 fields, 3 of them with a "Marks the setting as optional in schemas" comment.
 
 **Change:** accept a bare `#[setting(default)]` that means the type's `Default`, and count it in
 `is_optional`. moon can then replace the 4 serde `default`s, so that serde attributes on `Config`
@@ -275,14 +318,11 @@ Confirm with an internally tagged enum fixture whose full type is referenced but
 
 ## Suggested order
 
-1. Steps 1 and 2 in schematic, and release them (they're additive).
+1. Step 2 in schematic, and release it (it's additive). Step 1 was declined, see its decision.
 2. Steps 5 to 7 in schematic. Step 5 changes which variant matches, so it may be worth a minor
    version.
 3. In moon (the migration itself is done), bump schematic and then:
-   - Replace `finalize_partial` with step 2's method.
-   - Update the expected messages in
-     [task_config_test.rs](../../crates/config/tests/task_config_test.rs) from
-     `failed to parse as any variant of Partial*` to the user-facing names (step 1).
+   - Replace `finalize_partial` and `apply_partial_layers` with step 2's method.
    - Optionally restore the "most complex first" variant order in `InputShape` (step 5).
    - Replace the 4 schema-only serde `default`s with `#[setting(default)]` (step 6).
    - Remove the `PartialTaskCheck*Config` exclude entries from
@@ -293,15 +333,14 @@ Confirm with an internally tagged enum fixture whose full type is referenced but
 ## Verification
 
 - **Schematic:** unit tests for each change, as listed in each step.
-- **moon against a local schematic:** uncomment the path dependency in
-  [Cargo.toml](../../Cargo.toml) (L143, `# schematic = { path = "../schematic/crates/schematic" }`),
-  then:
+- **moon against a local schematic:** uncomment the `[patch.crates-io]` section at the end of
+  [Cargo.toml](../../Cargo.toml) (`# schematic = { path = "../schematic/crates/schematic" }` and the
+  3 crates below it), then:
   - `cargo nextest run -p moon_config -p moon_task -p moon_task_builder`, with
     `CARGO_TARGET_DIR=~/.cargo/shared-target`, `MOON_TEST=true`, and `STARBASE_TEST=true`.
   - [full_struct_serde_test.rs](../../crates/config/tests/full_struct_serde_test.rs), as the
     workspace graph cache deserializes `Task.inputs`, `outputs`, and `checks` through the same
     `try_from` path.
-  - `just gen`, to confirm the JSON schemas, TS types, and Pkl modules don't change for steps 1
-    and 2.
+  - `just gen`, to confirm the JSON schemas, TS types, and Pkl modules don't change for step 2.
 - **Errors:** spot check an invalid input, output, and check in YAML, and confirm that every
-  variant's error is listed under the user-facing type name.
+  variant's error is still listed, as step 5 changes which variants fail.

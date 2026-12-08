@@ -7,28 +7,69 @@ as of that commit, and will drift.
 
 Estimates are marked as such. Only the benchmark numbers were measured.
 
+Updated on 2026-12-07 to match the code on `3.0-tc-improvements2`. The cache file that this audit
+calls `workspaceGraph.json` is now a blob in `.moon/cache/blobs` (moonrepo/moon#2807), with its
+state in `.moon/cache/objects` (moonrepo/moon#2771). Later measurements are cited with their source.
+
+## Status
+
+As of 2026-12-07, on `3.0-tc-improvements2`.
+
+| Item                                                                                                                                                   | Status      | Reasoning                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [F1. Parse configs only on a cache miss](#f1-parse-configs-only-on-a-cache-miss)                                                                       | Skipped     | Built as item 6 of the Oct perf series, then reverted to a stash ("item 6: skip project config parsing on cache hits", from `3.0-ws-graphs`): the hit path stayed slower than a rebuild (142 vs 71 ms at 1000 projects), dominated by deserializing and hashing. Deferred to [WS_GRAPH_NODE_CACHE.md](./WS_GRAPH_NODE_CACHE.md). |
+| [F2. Cache plugin metadata instead of instantiating plugins for the digest](#f2-cache-plugin-metadata-instead-of-instantiating-plugins-for-the-digest) | Not done    | `create_graph_cache_hasher` still calls `load_all` on both registries, and no measurement was found. WS_GRAPH_NODE_CACHE.md keeps it as a phase 3 item.                                                                                                                                                                          |
+| F3. `finalize` deep-clones every project and task                                                                                                      | Done        | moonrepo/moon#2751: both `finalize`s move nodes out of the graph (`filter_map_owned`, `mem::replace`) instead of cloning them.                                                                                                                                                                                                   |
+| F4. `#[instrument]` formats the whole build data map                                                                                                   | Done        | moonrepo/moon#2751: every `#[instrument]` in `moon_workspace` uses `skip_all`.                                                                                                                                                                                                                                                   |
+| F5. 3 sequential git subprocesses in `build`                                                                                                           | Done        | moonrepo/moon#2751: `load_vcs_info` runs the 3 calls with `tokio::join!` in a task spawned by `WorkspaceBuilder::new`, and `build` awaits it.                                                                                                                                                                                    |
+| F6. Cache file payload and I/O                                                                                                                         | Done        | moonrepo/moon#2751: (a) builder-only fields are `#[serde(skip)]`, (b) `from_slice` and `to_vec`, (c) `inheritedFrom` paths replace `inherited`, (d) default task options are omitted. (c) and (d) shipped as breaking JSON changes.                                                                                              |
+| F7. Cycles checked twice, per edge                                                                                                                     | Done        | moonrepo/moon#2751 checks once per scope partition after all edges exist (`find_cycle_in_scopes`), and adds edges in bulk in `set_graph`. moonrepo/moon#2767 and moonrepo/moon#2769 then removed daggy.                                                                                                                          |
+| F8. `interactive` dropped from slimmed task options (bug)                                                                                              | Done        | Fixed on master in moonrepo/moon#2750 (2.6.2): the slimmed options copy `interactive`, tested through the builder by `errors_for_interactive_wait_dep`.                                                                                                                                                                          |
+| F9. State saved before the graph file is written                                                                                                       | Done        | moonrepo/moon#2751 writes the graph before the state, and rebuilds an unreadable graph (`rebuilds_when_cache_is_unreadable`). The sources guard went with F1, so the guard still compares IDs.                                                                                                                                   |
+| F10. `new_with_cache` panics when `vcs` is `None`                                                                                                      | Done        | moonrepo/moon#2751: without an enabled VCS it falls through to an uncached build, tested by `doesnt_cache_if_no_vcs_adapter`.                                                                                                                                                                                                    |
+| F11. Unbounded, out-of-order config loading                                                                                                            | Done        | moonrepo/moon#2751: configs load through `run_pooled_blocking_tasks` (bounded to the CPUs) and are applied in sorted order, tested by `reports_duplicate_ids_deterministically`.                                                                                                                                                 |
+| F12. Serial `exists` probes for `inheritedBy.files`                                                                                                    | Done        | moonrepo/moon#2751: `get_inherited_by_paths` adds every candidate path, and `hash_files` omits the missing ones.                                                                                                                                                                                                                 |
+| [F13. Reduce allocation churn](#f13-reduce-allocation-churn)                                                                                           | Not done    | Callers still clone `config_paths` and `plugin_input_paths`, the querent is still boxed per task, and `project.id` is still cloned per task. The querent scan was skipped as tiny in the Oct perf series (item 5).                                                                                                               |
+| [F14. Pass `ProjectConfig` by value to `inherit_local_config`](#f14-pass-projectconfig-by-value-to-inherit_local_config)                               | Not done    | `inherit_local_config` still takes `&ProjectConfig` and clones it (`config.to_owned()`). No decision recorded.                                                                                                                                                                                                                   |
+| [F15. Tag-scoped task deps: edges or not? (decision)](#f15-tag-scoped-task-deps-edges-or-not-decision)                                                 | Not done    | No decision recorded. `TaskDepsBuilder` still pushes implicit project deps for `#tag:task` after the edges exist, and WS_GRAPH_NODE_CACHE.md leaves it open.                                                                                                                                                                     |
+| [F16. Cleanups](#f16-cleanups)                                                                                                                         | Partly done | moonrepo/moon#2751 made `renamed_ids` a local, used `edges_directed`, added a `loaded` flag, stores one fingerprint, and documented the context `Option`. `WorkspaceBuilder::new` is still `async`, and the `pub` helpers and fields aren't `pub(crate)`.                                                                        |
+| [F17. Test coverage gaps](#f17-test-coverage-gaps)                                                                                                     | Partly done | Done: the interactive `wait` test (moonrepo/moon#2750), unreadable cache and no VCS tests (moonrepo/moon#2751), and a chained bench (moonrepo/moon#2767). Missing: a cache vs build determinism test, querent, plugin path, and locator unit tests, and a hit path bench (only in the F1 stash).                                 |
+| [Not recommended](#not-recommended)                                                                                                                    | Skipped     | Rejected in the doc, and none were done. WS_GRAPH_NODE_CACHE.md reopens binary payloads and persisted file hashes for its phase 3.                                                                                                                                                                                               |
+
 ## Summary
 
 Every command builds the graph through `WorkspaceBuilder::new_with_cache`
 ([session.rs:390](../../crates/app/src/session.rs#L390)), so the **cache hit path** is what nearly
-every invocation pays, and it does far more than reading a cached file:
+every invocation pays. When this audit was written, it did far more than reading a cached file.
+Items 4 and 5 are now fixed, and items 1 to 3 remain:
 
-1. `preload` globs for projects, then parses every project's `moon.*` config, with one blocking task
-   per project. On a hit, the parsed configs are thrown away.
+1. `preload` globs for projects, then parses every project's `moon.*` config. On a hit, the parsed
+   configs are thrown away. Configs now load on a pool bounded to the number of CPUs, instead of a
+   blocking task per project (F11, moonrepo/moon#2751), but they're still parsed on every hit (F1
+   was skipped).
 2. The digest calls `load_all` on both plugin registries, which instantiates every configured
-   toolchain and extension WASM plugin, only to read their versions and manifest file names.
-3. Every candidate config and manifest path is hashed, and a manifest blob is written to the CAS.
-4. `workspaceGraph.json` is read through `starbase_utils::json::read_file`, which strips comments
-   from the whole file before parsing it.
-5. `build` runs 3 git subprocesses in sequence, enforces constraints, and then both builders'
-   `finalize` deep-clone every project and task. `ProjectGraph::set_graph` also re-runs a cycle
-   check per edge, on a graph that was already validated.
+   toolchain and extension WASM plugin, only to read their versions and manifest file names. This
+   remains (F2).
+3. Every candidate config and manifest path is hashed, and a hash fingerprint is stored in the
+   objects storage (moonrepo/moon#2771). This remains, though `inheritedBy.files` are no longer
+   probed for existence one at a time (F12, moonrepo/moon#2751).
+4. Fixed. The graph was read through `starbase_utils::json::read_file`, which strips comments from
+   the whole file before parsing it. It's now parsed from bytes with `serde_json::from_slice` (F6,
+   moonrepo/moon#2751), and read from a blob (moonrepo/moon#2807). Deserializing it was still the
+   largest cost of a hit when measured on `3.0-ws-graphs` in October: 73 of 142 ms at 1000 trivial
+   projects (debug build, directional).
+5. Fixed. `build` ran 3 git subprocesses in sequence, and both builders' `finalize` deep-cloned
+   every project and task. `ProjectGraph::set_graph` also re-ran a cycle check per edge, on a graph
+   that was already validated. Since moonrepo/moon#2751, the git calls run concurrently in the
+   background while the graph is built (F5), `finalize` moves nodes instead of cloning them (F3),
+   and `set_graph` checks each partition for cycles once (F7). Constraints are still enforced on
+   every hit, so that they also apply to cached graphs.
 
 ### Benchmark baseline
 
 `WorkspaceBuilder/build_graphs`
 ([workspace_graphs.rs](../../crates/workspace/benches/workspace_graphs.rs)) only covers the uncached
-path:
+path. These numbers are from 2026-10-07, before any of the fixes:
 
 | Projects | Mean     | 95% CI         | Notes               |
 | :------- | :------- | :------------- | :------------------ |
@@ -38,21 +79,31 @@ path:
 The fixed cost is ~65–85 ms, as the bench creates the whole context (a cache engine, both plugin
 registries, and a `Git::load`) inside the timed closure, and `build` shells out to git. The marginal
 cost is only ~0.26 ms per project. The 1000 project run is very noisy, most likely because of
-unbounded thread fan-out while loading configs
-([F11](#f11-bound-config-loading-and-apply-it-in-order)).
+unbounded thread fan-out while loading configs (F11, since bounded).
+
+A profile on 2026-10-14 (`develop-3.0` at `f3fb9c7f46`, after moonrepo/moon#2751) measured the same
+bench at ~80.5 ms for 1001 projects (4004 tasks, no plugins, release build). The bench still creates
+the context inside the timed closure, and still has no cached (hit path) shape, as the one written
+for F1 is only in the F1 stash. moonrepo/moon#2767 added chained and expand-all shapes.
 
 ### Cache file size
 
-On this repo (6 projects, 21 tasks), `workspaceGraph.json` is 37.8 KB:
+When this audit was written, on this repo (6 projects, 21 tasks), `workspaceGraph.json` was 37.8 KB:
 
-- `projects.graph` is 15.4 KB, of which `inherited` is 7.6 KB (49%), `config` 3.2 KB, and
+- `projects.graph` was 15.4 KB, of which `inherited` was 7.6 KB (49%), `config` 3.2 KB, and
   `fileGroups` 1.8 KB.
-- `tasks.graph` is 20.3 KB, of which `options` is 11.1 KB, as every `TaskOptions` field is
+- `tasks.graph` was 20.3 KB, of which `options` was 11.1 KB, as every `TaskOptions` field was
   serialized, including defaults.
-- `config_paths` is 1.2 KB, as it lists every _possible_ config file name per project.
+- `config_paths` was 1.2 KB, as it listed every _possible_ config file name per project.
 
-Extrapolated linearly (estimate), a 5000 project repo has tens of MB of JSON that's read,
+Extrapolated linearly (estimate), a 5000 project repo had tens of MB of JSON that was read,
 comment-stripped, parsed, and then cloned again in `finalize`.
+
+Since F6 (moonrepo/moon#2751), `config_paths` and the other builder-only fields aren't cached,
+projects store `inheritedFrom` paths instead of `inherited`, and default task options are omitted.
+Its changelog entry says the file is less than half the size. WS_GRAPH_NODE_CACHE.md reports 19 KB
+on this repo on 2026-10-15, and the 2026-10-14 profile measured 2.2 MB at 1000 trivial projects, of
+which `Project.config` with its defaults is 0.5 of the 0.8 MB of project bytes.
 
 ## Findings
 
@@ -89,8 +140,7 @@ fingerprint's `projects` map, and for the guard that compares cached and current
 IDs) and `load_build_data` (parsing). `new_with_cache` locates, generates the digest, and returns on
 a hit, and only parses on a miss. Key the fingerprint by pre-rename IDs (a rename still changes the
 hashed `moon.yml`, so still invalidates). Move the `default_project` validation and
-`determine_repo_type` to the build path, and replace the ID set guard with a sources set guard
-([F9](#f9-write-the-graph-before-the-state-and-treat-a-bad-cache-as-a-miss)).
+`determine_repo_type` to the build path, and replace the ID set guard with a sources set guard (F9).
 
 - **Impact:** Removes N config parses from every hit. Estimate 50–100 µs CPU per project, so ~10–30
   ms wall at 1000 projects.
@@ -196,22 +246,28 @@ tag deps into `project.dependencies`. Either is a behavior change, and needs a t
 
 ## Implementation order
 
-Each step can land on its own.
+Each step can land on its own. Steps 1 to 4 and 6 have landed, 5 and 7 partly, and 8 hasn't.
 
 1. **Correctness, no format changes:** F8 (with its test), F10, and the write ordering half of F9.
+   Landed in moonrepo/moon#2750 (F8) and moonrepo/moon#2751.
 2. **Zero-risk perf:** F4, F5 (`try_join!` only), F12, and the F16 cleanups that don't touch
-   serialized fields.
-3. **No clones in `finalize`:** F3.
-4. **Bounded config loading:** F11, then re-run the 1000 project bench.
+   serialized fields. Landed in moonrepo/moon#2751, except the F16 `pub(crate)` cleanups.
+3. **No clones in `finalize`:** F3. Landed in moonrepo/moon#2751.
+4. **Bounded config loading:** F11, then re-run the 1000 project bench. Landed in
+   moonrepo/moon#2751, and the 2026-10-14 profile re-ran the bench.
 5. **Restructure the cached flow:** F1, the sources guard from F9, overlapping git calls from F5,
    `renamed_ids` as a local, and the double digest fix from F16. Changes the fingerprint inputs (one
    cache miss), and `WorkspaceBuilder::new` can become sync with `preload` removed (public API).
+   Partly landed in moonrepo/moon#2751: the git calls, `renamed_ids`, and the double digest. F1 and
+   the sources guard were skipped, so `new` is still `async` and `preload` stays.
 6. **Slim the cache file:** F6 (a) and (b). Changes the `workspaceGraph.json` shape. (c) and (d)
-   only after a decision on JSON compatibility.
-7. **Cross-crate perf:** F14, F7, and the cross-crate parts of F13.
-8. **Plugin metadata caching:** F2, after measuring.
+   only after a decision on JSON compatibility. Landed in moonrepo/moon#2751, with (c) and (d) as
+   breaking JSON changes.
+7. **Cross-crate perf:** F14, F7, and the cross-crate parts of F13. F7 landed in moonrepo/moon#2751.
+   F14 and F13 haven't.
+8. **Plugin metadata caching:** F2, after measuring. Not done.
 
-Decision needed: F15.
+Decision needed: F15. It's still open.
 
 ## Not recommended
 

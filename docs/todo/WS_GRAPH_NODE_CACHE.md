@@ -6,11 +6,50 @@ instead of as one file holding the entire graph. Written on 2026-10-15 against `
 moonrepo/moon#2751 and moonrepo/moon#2767. Line references are as of that commit, and will drift.
 
 Estimates are marked as such. Only the timings in "Today's cache" were measured, and they're
-directional (debug binary, one machine). Nothing here has been implemented.
+directional (debug binary, one machine). Nothing in this design has been implemented, though the
+objects storage from moonrepo/moon#2771 now covers most of the planned keyed store (see the note in
+[Storage](#storage-a-keyed-store-in-the-local-cas)).
 
-This supersedes the cache-related findings in [WORKSPACE.md](./WORKSPACE.md) (F1, F6, F9, F16's
-double digest), and composes with the rest (F2, F15). See
+Updated on 2026-12-07 to match the code on `3.0-tc-improvements2`. "Today's cache" describes the
+cache as of the update, and keeps the timings measured in October.
+
+This supersedes F1 in [WORKSPACE.md](./WORKSPACE.md) (parse configs only on a miss), and composes
+with F2, F15, and F17's determinism test. The other cache-related findings there (F6, F9, and F16's
+double digest) had already landed in moonrepo/moon#2751. See
 [Relationship to WORKSPACE.md](#relationship-to-workspacemd) at the end.
+
+## Status
+
+As of 2026-12-07, on `3.0-tc-improvements2`.
+
+| Item                                                                                                | Status      | Reasoning                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Phase 1: partial rebuild and rewrite, CAS-backed](#phase-1-partial-rebuild-and-rewrite-cas-backed) | Not done    | The cache is still one graph blob behind one fingerprint. Only storage groundwork exists, from other work (1.1).                                                                                                                                           |
+| 1.1 Keyed `graph/` store, `KeyedStore`, graph object methods, TTL sweep                             | Partly done | Superseded in shape by `ObjectsStorage` (moonrepo/moon#2771): a local-only keyed store at `.moon/cache/objects`, with `*_by_key` methods and an mtime sweep on `moon clean`. No graph objects, no touch on use, and it never uses the shared worktree dir. |
+| 1.2 `Project.root` skipped in serde and derived on load                                             | Not done    | `Project.root` is still serialized.                                                                                                                                                                                                                        |
+| 1.3 Index and payload types, three fingerprints, node and index keys                                | Not done    | `WorkspaceGraphCacheState` and one `WorkspaceGraphFingerprint` remain. The `STATE_*_FILE_NAME` constants are already gone (`STATE_KEY`, moonrepo/moon#2771).                                                                                               |
+| 1.4 Split `load` into `locate_sources` and `load_build_data_for`                                    | Not done    | `preload` still parses every config before hashing, and `build_graph` still rewrites alias IDs. A locate split exists only in the stash of WORKSPACE.md F1.                                                                                                |
+| 1.5 `new_with_cache` as the load algorithm, with cache mode checks                                  | Not done    | Still the single hash flow. `MOON_CACHE` gates the state and fingerprint (objects storage), but not the graph blob.                                                                                                                                        |
+| 1.6 Daemon: stop resetting the cache, and watch per-node inputs                                     | Not done    | `rebuild_graphs` now resets the state object instead of deleting files, so every change is still a full rebuild. Manifests, lockfiles, `inheritedBy` files, and plugin inputs still aren't watched.                                                        |
+| 1.7 Tests, bench shapes, and changelog                                                              | Not done    | No node cache tests or `load_graphs_cached*` benches. A plain hit path bench exists only in the stash of WORKSPACE.md F1.                                                                                                                                  |
+| [Phase 2: lazy payload loading](#phase-2-lazy-payload-loading)                                      | Not done    | Depends on phase 1.                                                                                                                                                                                                                                        |
+| 2.1 Task summaries in `ProjectNodeEntry`                                                            | Not done    | No index exists.                                                                                                                                                                                                                                           |
+| 2.2 `TaskDepsBuilder` on summaries, returning deps instead of mutating                              | Not done    | It still takes `&mut Task` and `&mut Project`, and pushes implicit deps onto the project.                                                                                                                                                                  |
+| 2.3 `materialize` on first access in `ProjectGraph` and `TaskGraph`                                 | Not done    | Both graphs are fully loaded.                                                                                                                                                                                                                              |
+| 2.4 Constraints from entries, and parallel materialization                                          | Not done    | `enforce_constraints` reads loaded projects, and nothing is materialized.                                                                                                                                                                                  |
+| 2.5 Rebuild a payload that fails to load                                                            | Not done    | No payloads exist.                                                                                                                                                                                                                                         |
+| [Phase 3: precision and speed](#phase-3-precision-and-speed)                                        | Not done    | None of its items have started.                                                                                                                                                                                                                            |
+| Per-file `.moon/tasks` hashing                                                                      | Not done    | Every `.moon/tasks/**` file is still a global input.                                                                                                                                                                                                       |
+| Persisted stat cache                                                                                | Not done    | Inputs are hashed on every load.                                                                                                                                                                                                                           |
+| Payload trimming (default `Project.config` fields, binary format)                                   | Not done    | `ProjectConfig` still serializes its defaults, and the cache is still JSON.                                                                                                                                                                                |
+| Drop `in_docker` from the global hash                                                               | Not done    | Still in the fingerprint, and payloads aren't path-free.                                                                                                                                                                                                   |
+| Plugin metadata without instantiation (WORKSPACE.md F2)                                             | Not done    | The digest still calls `load_all` on both registries.                                                                                                                                                                                                      |
+| Per-project `extend_project` pdk hook                                                               | Not done    | No such function in `moon_pdk_api`.                                                                                                                                                                                                                        |
+| Storage requirements: out of `states/`, and local only                                              | Partly done | The state moved to objects storage (moonrepo/moon#2771), and the graph to a blob (moonrepo/moon#2807). That blob goes through `ActionsStorage`, so a remote cache also gets it; Miles chose to leave that (memory note `cache-objects-storage-split`).     |
+| Close the toolchain detection gap (lockfiles, `config_file_globs`)                                  | Not done    | Only `manifest_file_names` are hashed, so adding a lockfile can still leave `inheritedBy.toolchain` stale.                                                                                                                                                 |
+| Hash every loaded plugin's version                                                                  | Not done    | Only plugins that export `extend_project_graph` are hashed, so the `define_requirements` gap remains.                                                                                                                                                      |
+| Determinism test (built twice, and from the cache)                                                  | Not done    | `loads_from_cache` still only compares node keys. Graphs are already deterministic, as projects are built in sorted ID order since moonrepo/moon#2751.                                                                                                     |
+| [Rejected alternatives](#rejected-alternatives)                                                     | Skipped     | Rejected in the doc. The whole-graph cache now uses the blob plus pointer shape anyway (state to graph blob digest, moonrepo/moon#2807).                                                                                                                   |
 
 ## Summary
 
@@ -29,16 +68,16 @@ resolution, always-recomputed task dependency resolution, a global layer for inh
 
 Storage requirements, set by Miles:
 
-- Cached nodes live in the **local CAS only**, never in `states/` (which is going away) and never in
-  a remote backend.
-- It must work from the **daemon**, whose watcher today deletes the cache files and rebuilds
+- Cached nodes live in the **local CAS only**, never in `states/` (which the graph cache has since
+  left) and never in a remote backend.
+- It must work from the **daemon**, whose watcher today resets the cache state and rebuilds
   everything.
 
 The design adds a third keyed `CasStore`, `.moon/cache/graph/`, next to `blobs/` and `manifests/`. A
 node object is keyed by the hash of its inputs; a single index object, keyed by a deterministic hash
-of the workspace root, holds the topology and the per-node keys. The daemon stops deleting anything
-and runs the same incremental builder, which decides what is dirty from fingerprints, so the daemon
-needs no event-to-node mapping of its own.
+of the workspace root, holds the topology and the per-node keys. The daemon stops resetting the
+cache, and runs the same incremental builder, which decides what is dirty from fingerprints, so the
+daemon needs no event-to-node mapping of its own.
 
 Three phases: (1) partial rebuild and rewrite, CAS-backed, with the daemon changes; (2) lazy payload
 loading, so a targeted `moon run` reads only what it reaches; (3) precision and speed (per-file
@@ -48,19 +87,23 @@ loading, so a targeted `moon run` reads only what it reaches; (3) precision and 
 
 ### What is stored
 
-One file, `.moon/cache/states/workspaceGraph.json`, is the serialized `WorkspaceBuilder`
+One blob is the serialized `WorkspaceBuilder`
 ([workspace_builder.rs:220](../../crates/workspace/src/workspace_builder.rs#L220)):
 `projects.{aliases_to_ids, graph}` and `tasks.graph`, where each graph is a petgraph
-`DiGraph<NodeState<Project | Task>, _>` with the node weights inline. A sibling state file,
-`workspaceGraphStateV1.json`
-([workspace_cache.rs:19](../../crates/workspace/src/workspace_cache.rs#L19)), holds the last hash
-and the plugin-discovered input paths.
+`DiGraph<NodeState<Project | Task>, _>` with the node weights inline. The blob is content-addressed
+in `ActionsStorage`, alongside task outputs, in `.moon/cache/blobs` (or the shared worktree dir),
+and also in a remote cache when one is configured (moonrepo/moon#2807). A state object,
+`WorkspaceGraphCacheState`
+([workspace_cache.rs:19](../../crates/workspace/src/workspace_cache.rs#L19)), is keyed in the local
+`ObjectsStorage`, `.moon/cache/objects` (moonrepo/moon#2771). It holds the last hash, the graph
+blob's digest, and the plugin-discovered input paths. Until those PRs, both were files in
+`.moon/cache/states`.
 
-On this repo (6 projects, 21 tasks) the graph file is 19 KB. At 1000 trivial projects with 4 tasks
-each it is 2.2 MB, of which `Project.config` with its defaults is 0.5 of the 0.8 MB of project
-bytes, and unexpanded task `inputs` are 0.5 of the 1.6 MB of task bytes. Absolute `root` paths are
-repeated per project. Extrapolated (estimate), a 2000 project repo with 15 tasks per project and
-real inputs is 20–30 MB of JSON.
+When this was written, on this repo (6 projects, 21 tasks), the graph was 19 KB. At 1000 trivial
+projects with 4 tasks each it was 2.2 MB, of which `Project.config` with its defaults was 0.5 of the
+0.8 MB of project bytes, and unexpanded task `inputs` were 0.5 of the 1.6 MB of task bytes. Absolute
+`root` paths are repeated per project. Extrapolated (estimate), a 2000 project repo with 15 tasks
+per project and real inputs is 20–30 MB of JSON.
 
 ### What invalidates it
 
@@ -89,19 +132,20 @@ depends on plugin versions that aren't hashed unless the plugin also exports `ex
 
 `new_with_cache` ([workspace_builder.rs:86](../../crates/workspace/src/workspace_builder.rs#L86)):
 
-1. Take `workspaceGraph.lock`, load the state file.
+1. Take `workspaceGraph.lock`, load the state object.
 2. `preload`: locate sources (globs), then **parse every project config**
    ([projects_builder.rs:354](../../crates/workspace/src/projects_builder.rs#L354),
    [projects_builder.rs:734](../../crates/workspace/src/projects_builder.rs#L734)).
-3. Hash. On a match, read and deserialize the whole graph file, compare the project id sets, and
-   return the cached builder. The parsed configs are dropped.
+3. Hash. On a match, read and deserialize the whole graph blob (and mark it as used, so `moon clean`
+   keeps it), compare the project id sets, store the hash fingerprint, and return the cached
+   builder. The parsed configs are dropped.
 4. On a miss, call every plugin's `extend_project_graph` with all sources
    ([projects_builder.rs:829](../../crates/workspace/src/projects_builder.rs#L829)), build every
    project in parallel
    ([projects_builder.rs:462](../../crates/workspace/src/projects_builder.rs#L462)), resolve task
    deps across projects
    ([projects_builder.rs:382](../../crates/workspace/src/projects_builder.rs#L382)), build the task
-   DAG, write the graph file, then the state.
+   DAG, store the hash fingerprint, write the graph blob, then the state.
 
 Measured during the item 6 work on `3.0-ws-graphs` (debug binary, 1000 trivial projects, directional
 only): hit path 142 ms, of which JSON deserialize 73 ms and hashing 44 ms, against a full rebuild of
@@ -116,7 +160,8 @@ detection probes, and real config parsing on every miss.
 `.moon/{workspace,toolchains,extensions}.*`, `.moon/tasks/**`, any `moon.*`, and project directory
 creation or removal. For the last two it calls `rebuild_graphs`
 ([workspace_watcher.rs:140](../../crates/app/src/watchers/workspace_watcher.rs#L140)), which
-**deletes both cache files** and then runs `MoonSession::rebuild_graphs`
+**resets the state object** to its default (it deleted both cache files before moonrepo/moon#2771),
+and then runs `MoonSession::rebuild_graphs`
 ([session_atomic.rs:42](../../crates/app/src/session_atomic.rs#L42)): `get_workspace_graph()`, which
 is `new_with_cache` (a guaranteed miss), followed by a swap of `DaemonState.workspace_graph`. So the
 daemon is a cache warmer plus an in-memory graph holder. It does not react to manifests
@@ -157,6 +202,18 @@ the same inheritance chain, and a `moon.yml` edit invalidates all of them at onc
 project is the natural unit, and it keeps the object count at one per project.
 
 ### Storage: a keyed store in the local CAS
+
+**Update (2026-12-07):** The objects storage from moonrepo/moon#2771 (`ObjectsStorage`, with
+`LocalObjectsStorage` at `.moon/cache/objects`) now covers most of this section. It's a local-only
+keyed store: `store_object_by_key` and `retrieve_object_by_key` write and read inline, it honors
+`MOON_CACHE`, and `moon clean` sweeps it by mtime. Node and index objects could live there without
+the `graph/` store or the `KeyedStore` trait change. It has two gaps for this design. It always uses
+the checkout's own cache dir, never the shared worktree dir, so nodes can't be shared between
+worktrees (see [Shared worktree cache](#shared-worktree-cache-and-path-free-payloads)). And it has
+no touch, so objects that are in use still age out (see [Garbage collection](#garbage-collection)).
+Separately, today's graph blob goes through `ActionsStorage`, so a remote cache also gets it, which
+breaks the local-only requirement above. Miles chose to keep it that way (memory note
+`cache-objects-storage-split`).
 
 #### Why a keyed store
 
@@ -215,14 +272,13 @@ current graph" without knowing any content hash up front. Everything else is rea
 
 #### Local only
 
-Graph objects follow the existing "hash manifests (local only)" pattern:
-`Storage::store_hash_manifest_with_hasher`
-([storage.rs:348](../../crates/cache-storage/src/storage.rs#L348)) iterates `get_local_backends()`
-([storage.rs:226](../../crates/cache-storage/src/storage.rs#L226)) and writes inline, and
-`load_hash_manifest` ([storage.rs:402](../../crates/cache-storage/src/storage.rs#L402)) reads from
-local backends only. Note that the general `retrieve_blobs`
-([storage.rs:289](../../crates/cache-storage/src/storage.rs#L289)) consults remotes, so the graph
-methods must not go through it.
+Graph objects follow the existing "hash fingerprints (local only)" pattern. Since
+moonrepo/moon#2771, hash fingerprints live in `ObjectsStorage`
+([objects_storage.rs](../../crates/cache-storage/src/objects_storage.rs)), which only has local
+backends: `store_hash_fingerprint_with_hasher` writes inline, and `load_hash_fingerprint` reads from
+the local objects store. Note that `ActionsStorage::retrieve_blobs`
+([actions_storage.rs](../../crates/cache-storage/src/actions_storage.rs)) consults remotes, so the
+graph methods must not go through it.
 
 API shape, mirroring the optional trait methods that remotes already leave as no-ops (`gc`,
 [storage_backend.rs:47](../../crates/cache-storage/src/storage_backend.rs#L47);
@@ -247,7 +303,7 @@ async fn touch_keyed_object(&self, store: KeyedStore, key: &Digest, if_older_tha
     Ok(())
 }
 
-// crates/cache-storage: Storage (local backends only, like load_hash_manifest)
+// crates/cache-storage: local backends only, like ObjectsStorage::load_hash_fingerprint
 pub async fn load_graph_object(&self, key: &Digest) -> miette::Result<Option<BlobContent>>;
 pub async fn store_graph_object(&self, key: Digest, bytes: Vec<u8>) -> miette::Result<()>;
 pub async fn touch_graph_object(&self, key: &Digest, if_older_than: Duration) -> miette::Result<()>;
@@ -280,6 +336,8 @@ through the engine's `is_readable` / `is_writable`:
 
 Today the builder only skips the cache when VCS is disabled (it still needs VCS for nothing on the
 hit path; the check is historical). Keep that behavior for the no-VCS case, and add the mode check.
+`ObjectsStorage` already checks the mode, so the state and the hash fingerprint honor it today, but
+the graph blob in `ActionsStorage` doesn't.
 
 #### The lock
 
@@ -326,9 +384,10 @@ builder touches what it used, through `touch_graph_object(key, 24h)`:
 - the index on every write, and on every load when older than 24 hours, so an unchanged but actively
   used workspace never loses its index to the TTL.
 
-`moon clean --all` and the daemon's `CleanCache` RPC both reach this through `Storage::clean`
-([storage.rs:253](../../crates/cache-storage/src/storage.rs#L253)); nothing to add. An evicted node
-is a per-node miss: rebuilt and re-stored on the next load.
+`moon clean --all` and the daemon's `CleanCache` RPC both reach this through
+`CacheEngine::clean_stale_cache` ([cache_engine.rs](../../crates/cache/src/cache_engine.rs)), which
+calls `ActionsStorage::clean` and `ObjectsStorage::clean`; nothing to add. An evicted node is a
+per-node miss: rebuilt and re-stored on the next load.
 
 ### Data model
 
@@ -589,8 +648,9 @@ it's belt and braces, and it is held for microseconds rather than for the whole 
 
 Runs on every load, in this order, over index entries and loaded payloads:
 
-1. Insert project nodes into the `ProjectDiGraph` in **sorted id order** (deterministic; today's
-   order is parallel completion order).
+1. Insert project nodes into the `ProjectDiGraph` in **sorted id order**. Today's graphs are already
+   deterministic, as projects are built in sorted id order since moonrepo/moon#2751, but a
+   dependency's node is inserted when it's first referenced, which can be before its sorted place.
 2. For each project's `dependencies`, resolve the id through `aliases_to_ids` and add the edge,
    skipping `root` scope as today
    ([projects_builder.rs:505](../../crates/workspace/src/projects_builder.rs#L505) moves here and
@@ -619,12 +679,12 @@ The daemon needs no event-to-node mapping of its own. It runs the same increment
 [load algorithm](#load-algorithm) decides what is dirty. Changes to
 [workspace_watcher.rs](../../crates/app/src/watchers/workspace_watcher.rs):
 
-1. **Stop deleting.** `rebuild_graphs`
+1. **Stop resetting.** `rebuild_graphs`
    ([workspace_watcher.rs:140](../../crates/app/src/watchers/workspace_watcher.rs#L140)) drops the
-   two `fs::remove_file` calls
-   ([workspace_watcher.rs:150](../../crates/app/src/watchers/workspace_watcher.rs#L150)) and the
-   `STATE_*_FILE_NAME` imports, which no longer exist. It still aborts an in-flight build (safe, see
-   [Abort safety](#abort-safety)), the callers still `reset_components`
+   `save_state` call that resets the state object to its default (it deleted the two cache files
+   before moonrepo/moon#2771), and the `STATE_KEY` and `WorkspaceGraphCacheState` imports, which no
+   longer exist. It still aborts an in-flight build (safe, see [Abort safety](#abort-safety)), the
+   callers still `reset_components`
    ([session_atomic.rs:58](../../crates/app/src/session_atomic.rs#L58)) so the session's `OnceCell`s
    rebuild, and `MoonSession::rebuild_graphs` still awaits `get_workspace_graph()`. That run
    validates, rebuilds only dirty nodes, stores them, rewrites the index, and swaps
@@ -658,7 +718,8 @@ The daemon needs no event-to-node mapping of its own. It runs the same increment
    meantime, materialization rebuilds the node in process (same path as a corrupt object), and
    touching used objects makes that rare. In phase 1 the daemon's graph is fully loaded at build
    time, so eviction can't affect it.
-6. **`CleanCache` RPC.** Goes through `Storage::clean`, which now sweeps `graph/`. Nothing to add.
+6. **`CleanCache` RPC.** Goes through `CacheEngine::clean_stale_cache`, which would then sweep
+   `graph/`. Nothing to add.
 7. **Abort on event bursts.** The watcher already debounces (500 ms) and aborts the previous build.
    With per-node writes, a burst of edits to 50 projects that interrupts the build 3 times still
    converges: each attempt stores the nodes it finished, and the last one stores the rest and the
@@ -669,7 +730,7 @@ The daemon needs no event-to-node mapping of its own. It runs the same increment
 ### Phase 1: partial rebuild and rewrite, CAS-backed
 
 Deliverable: editing one project rebuilds one project and writes one object; adding a project no
-longer rebuilds the world; the daemon warms the same store without deleting anything. Reads still
+longer rebuilds the world; the daemon warms the same store without resetting anything. Reads still
 load every clean payload (parallel small reads).
 
 1. `graph/` store in `LocalStorage`; `KeyedStore` and the three optional `StorageBackend` methods;
@@ -677,7 +738,8 @@ load every clean payload (parallel small reads).
 2. `Project.root` skipped in serde and derived on load; a test that payload bytes contain no
    workspace root path.
 3. Index and payload types, the three fingerprints, node and index keys, in `workspace_cache.rs`.
-   `WorkspaceGraphCacheState`, `STATE_GRAPH_FILE_NAME`, and `STATE_CACHE_FILE_NAME` removed.
+   `WorkspaceGraphCacheState` and `STATE_KEY` removed (`STATE_GRAPH_FILE_NAME` and
+   `STATE_CACHE_FILE_NAME` already were, in moonrepo/moon#2771).
 4. `projects_builder.rs`: `load` split into `locate_sources` and `load_build_data_for(dirty)`;
    `build_graph` stops resolving alias ids before storing; payload production after `build_project`
    and before `extract_tasks`; `extract_tasks` unchanged in phase 1.
@@ -795,10 +857,11 @@ Phase 2 changes the warm row for targeted commands to "index read + reachable ob
 
 ## Risks and open questions
 
-- **Node index determinism.** Assembly inserts in sorted id order, so `NodeIndex` values change
-  versus today's completion-order graphs. Anything that tie-breaks by index (`walk_indices`) may
-  reorder output and churn snapshots once. Nothing should persist a `NodeIndex`; audit
-  `ProjectNode.index` / `TaskNode.index` consumers.
+- **Node index determinism.** Today's graphs are already deterministic (sorted id order since
+  moonrepo/moon#2751), but a dependency is inserted when it's first referenced. Assembly inserts
+  strictly in sorted id order, so some `NodeIndex` values still change. Anything that tie-breaks by
+  index (`walk_indices`) may reorder output and churn snapshots once. Nothing should persist a
+  `NodeIndex`; audit `ProjectNode.index` / `TaskNode.index` consumers.
 - **Windows small-file reads.** 2000 object reads on NTFS can cost hundreds of ms (estimate).
   Mitigations: pooled parallel reads (phase 1), lazy loading (phase 2). The CAS layout rules out a
   packed single file, which the pre-CAS version of this design had as a fallback; this is the one
@@ -822,41 +885,43 @@ Phase 2 changes the warm row for targeted commands to "index read + reachable ob
 - **The `KeyedStore` trait change.** Touches `StorageBackend`, which remotes implement. The defaults
   keep them compiling, but it's a public-ish surface; the inherent-method alternative is noted
   above.
-- **Index key and `moon clean` without `--all`.** `clean_stale_cache(lifetime, all=false)` only
-  sweeps `locks/`; graph objects are only swept with `--all`, like blobs. That matches "objects are
-  cache", but means a plain `moon clean` no longer resets the graph cache the way deleting `states/`
-  did. If a reset is wanted, add it to `--all` only, or add a `--graph` flag.
+- **Index key and `moon clean` without `--all`.** `moon clean` always calls
+  `clean_stale_cache(lifetime, true)`, which sweeps the actions and objects storages by age, and
+  `--all` only shortens the lifetime to 1 second. So graph objects are swept like blobs: a plain
+  `moon clean` only removes the stale ones, and doesn't reset the graph cache the way deleting
+  `states/` did. That matches "objects are cache". If a reset without `--all` is wanted, add a
+  `--graph` flag.
 - **Partial loads** (`load_graphs_for`, test-only) stay on the uncached path, as today.
 
 ## Files touched (phase 1)
 
-| File                                                                                                                                                                                                                                    | Change                                                                                                                  |
-| :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| [local_storage.rs](../../crates/cache-local/src/local_storage.rs)                                                                                                                                                                       | `graph` store, keyed-object methods, TTL sweep in `gc`                                                                  |
-| [storage_backend.rs](../../crates/cache-storage/src/storage_backend.rs)                                                                                                                                                                 | `KeyedStore`, three optional methods with defaults                                                                      |
-| [storage.rs](../../crates/cache-storage/src/storage.rs)                                                                                                                                                                                 | `load_graph_object`, `store_graph_object`, `touch_graph_object` (local only)                                            |
-| [workspace_cache.rs](../../crates/workspace/src/workspace_cache.rs)                                                                                                                                                                     | index and payload types, three fingerprints, node and index keys, read/write through `Storage`; state type removed      |
-| [workspace_builder.rs](../../crates/workspace/src/workspace_builder.rs)                                                                                                                                                                 | `new_with_cache` becomes the load algorithm; cache mode; `STATE_*_FILE_NAME` removed                                    |
-| [projects_builder.rs](../../crates/workspace/src/projects_builder.rs)                                                                                                                                                                   | locate / validate / load-dirty split; no alias mutation in `build_graph`; payload production; `root` derivation on load |
-| [project.rs](../../crates/project/src/project.rs)                                                                                                                                                                                       | `root` skipped in serde                                                                                                 |
-| [workspace_watcher.rs](../../crates/app/src/watchers/workspace_watcher.rs)                                                                                                                                                              | no deletes; manifest, lockfile, inherited-file, and plugin-input events                                                 |
-| [session_atomic.rs](../../crates/app/src/session_atomic.rs)                                                                                                                                                                             | unchanged shape                                                                                                         |
-| [project_graph_test.rs](../../crates/project-graph/tests/project_graph_test.rs), [tasks_builder_test.rs](../../crates/workspace/tests/tasks_builder_test.rs), [workspace_graphs.rs](../../crates/workspace/benches/workspace_graphs.rs) | tests and bench shapes                                                                                                  |
-| `CHANGELOG.md`                                                                                                                                                                                                                          | "Workspace graph" internal bullet; note that the graph cache moved out of `states/` into `.moon/cache/graph`            |
+| File                                                                                                                                                                                                                                    | Change                                                                                                                               |
+| :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
+| [local_storage.rs](../../crates/cache-local/src/local_storage.rs)                                                                                                                                                                       | `graph` store, keyed-object methods, TTL sweep in `gc`                                                                               |
+| [storage_backend.rs](../../crates/cache-storage/src/storage_backend.rs)                                                                                                                                                                 | `KeyedStore`, three optional methods with defaults                                                                                   |
+| [objects_storage.rs](../../crates/cache-storage/src/objects_storage.rs)                                                                                                                                                                 | `load_graph_object`, `store_graph_object`, `touch_graph_object` (local only), or the existing `*_by_key` methods                     |
+| [workspace_cache.rs](../../crates/workspace/src/workspace_cache.rs)                                                                                                                                                                     | index and payload types, three fingerprints, node and index keys, read/write through `Storage`; state type removed                   |
+| [workspace_builder.rs](../../crates/workspace/src/workspace_builder.rs)                                                                                                                                                                 | `new_with_cache` becomes the load algorithm; cache mode; `STATE_*_FILE_NAME` removed                                                 |
+| [projects_builder.rs](../../crates/workspace/src/projects_builder.rs)                                                                                                                                                                   | locate / validate / load-dirty split; no alias mutation in `build_graph`; payload production; `root` derivation on load              |
+| [project.rs](../../crates/project/src/project.rs)                                                                                                                                                                                       | `root` skipped in serde                                                                                                              |
+| [workspace_watcher.rs](../../crates/app/src/watchers/workspace_watcher.rs)                                                                                                                                                              | no state resets; manifest, lockfile, inherited-file, and plugin-input events                                                         |
+| [session_atomic.rs](../../crates/app/src/session_atomic.rs)                                                                                                                                                                             | unchanged shape                                                                                                                      |
+| [project_graph_test.rs](../../crates/project-graph/tests/project_graph_test.rs), [tasks_builder_test.rs](../../crates/workspace/tests/tasks_builder_test.rs), [workspace_graphs.rs](../../crates/workspace/benches/workspace_graphs.rs) | tests and bench shapes                                                                                                               |
+| `CHANGELOG.md`                                                                                                                                                                                                                          | "Workspace graph" internal bullet; note where the graph cache moved (it left `states/` in moonrepo/moon#2771 and moonrepo/moon#2807) |
 
 ## Relationship to WORKSPACE.md
 
-| Finding                                     | Status under this design                                                                                                             |
-| :------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------- |
-| F1 parse configs only on a miss             | Subsumed: step 4 parses only dirty and new projects, and final ids for unchanged sources come from the index.                        |
-| F2 plugin metadata without instantiation    | Independent and still valuable: the global and plugin layers need every plugin's version.                                            |
-| F6 cache file payload and I/O               | Subsumed by per-node objects, path-free payloads, and phase 3 trimming.                                                              |
-| F9 write order and bad cache as a miss      | Subsumed: objects before index, and every object is independently verifiable.                                                        |
-| F15 tag-scoped task deps without edges      | Unchanged; the decision stays open and is an assembly-only change.                                                                   |
-| F16 double digest on plugin input discovery | Subsumed: the index is written once, at the end, and `plugin_input_paths` only widen the next run's layer 1.                         |
-| F17 determinism test                        | Required now, since assembly orders by id.                                                                                           |
-| "Not recommended: persisting file hashes"   | Revisited in phase 3 with the racy guard; still optional.                                                                            |
-| "Not recommended: binary cache format"      | The objection (`NodeState` + `deserialize_any`) doesn't apply to payloads, which hold a `Project` directly. Still optional, phase 3. |
+| Finding                                     | Status under this design                                                                                                                                                                    |
+| :------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| F1 parse configs only on a miss             | Subsumed: step 4 parses only dirty and new projects, and final ids for unchanged sources come from the index.                                                                               |
+| F2 plugin metadata without instantiation    | Independent and still valuable: the global and plugin layers need every plugin's version.                                                                                                   |
+| F6 cache file payload and I/O               | Already landed in moonrepo/moon#2751 (builder-only fields skipped, bytes I/O, `inheritedFrom`, default task options omitted). Payloads build on it, and phase 3 trims `Project.config`.     |
+| F9 write order and bad cache as a miss      | Already landed in moonrepo/moon#2751 (graph before state, an unreadable graph is a miss). This design keeps the rule as objects before index, and every object is independently verifiable. |
+| F15 tag-scoped task deps without edges      | Unchanged; the decision stays open and is an assembly-only change.                                                                                                                          |
+| F16 double digest on plugin input discovery | Already landed in moonrepo/moon#2751 (one fingerprint, stored once). The index is likewise written once, at the end, and `plugin_input_paths` only widen the next run's layer 1.            |
+| F17 determinism test                        | Required now, since assembly orders by id.                                                                                                                                                  |
+| "Not recommended: persisting file hashes"   | Revisited in phase 3 with the racy guard; still optional.                                                                                                                                   |
+| "Not recommended: binary cache format"      | The objection (`NodeState` + `deserialize_any`) doesn't apply to payloads, which hold a `Project` directly. Still optional, phase 3.                                                        |
 
 ## Rejected alternatives
 

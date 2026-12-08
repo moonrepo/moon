@@ -15,6 +15,35 @@ reading the code, and need a test before they're relied on.
 Toolchain requirements build on it: a toolchain that doesn't locate a root inherits one from the
 toolchain that it names. Caching composes with [WS_GRAPH_NODE_CACHE.md](./WS_GRAPH_NODE_CACHE.md).
 
+## Status
+
+As of 2026-12-07, on `3.0-tc-improvements2`.
+
+| Item                                                          | Status      | Reasoning                                                                                                                                                                                            |
+| ------------------------------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Phase 0: prep](#phases)                                      | Done        | moonrepo/moon#2770: `get_toolchain_spec` in `crates/toolchain/src/spec.rs`, shared by the builder, the hasher and the command env. `moon docker file` uses the enabled toolchains.                   |
+| [Phase 1: model and builder](#phases)                         | Done        | moonrepo/moon#2770: `moon_layout_graph` with `place`, `place_project`, `place_all` and `place_workspace`, and `Session::build_layout_graph()`.                                                       |
+| [Phase 2: action graph](#phases)                              | Done        | moonrepo/moon#2770: `builder/place.rs` places pairs between select and assemble, and install and environment nodes are keyed by `{ toolchain, root }`.                                               |
+| [Phase 3: pipeline consumers](#phases)                        | Done        | moonrepo/moon#2770: the `ActionGraph` carries the layout into `JobContext.layout_graph`, and the hasher never locates. `21aafd1581` also passes it to `install_dependencies`.                        |
+| [Phase 4: docker prune](#phases)                              | Done        | moonrepo/moon#2770: places only the focused projects, and passes the roots' configs. `b2ce15b5da` focuses installs by `packages`.                                                                    |
+| [Phase 5: diagnostics](#phases)                               | Done        | moonrepo/moon#2770: `Outside`, `Shadowed` and `Divergent` in `LayoutGraph::diagnostics()`, shown by `moon layout-graph --info` and `--json`. Not yet in `moon toolchain info`, `moon check` or runs. |
+| [Phase 6: TOOLCHAIN_REQS phases 3–4](#phases)                 | Skipped     | Superseded by root inheritance (`inherits_root_from`, `edf9381bbd`) and the `ToolchainRequirement` phases of moonrepo/moon#2800.                                                                     |
+| [Phase 7a: measure](#phases)                                  | Done        | moonrepo/moon#2770: the `layout_graph_builder` bench, uncached with `WARPGATE_NO_FUNC_CACHE` (123 ms at 1000 projects).                                                                              |
+| [Phase 7b: batch locate](#phases)                             | Done        | moonrepo/moon#2770: an optional `locate_dependencies_roots`, with a per-dir fallback and `MismatchedOutputs` (−37% at 1000 projects).                                                                |
+| [Phase 7c: persisted locate results](#phases)                 | Skipped     | Caching is revisited in another PR (decided in moonrepo/moon#2770).                                                                                                                                  |
+| [Phase 7d: daemon watching](#phases)                          | Skipped     | Same as 7c.                                                                                                                                                                                          |
+| [Consumer: action graph](#consumers-after-the-change)         | Done        | Phase 2: the install slot reads placements, and the assembler never calls `locate_dependencies_root`.                                                                                                |
+| [Consumer: docker prune](#consumers-after-the-change)         | Done        | Phase 4, and `packages` since `b2ce15b5da`.                                                                                                                                                          |
+| [Consumer: docker scaffold](#consumers-after-the-change)      | Done        | moonrepo/moon#2800: `place_all`, and `get_detached_roots` copies the roots without an owner project by `scaffold_globs`.                                                                             |
+| [Consumer: task hasher](#consumers-after-the-change)          | Done        | Phase 3: `get_dependencies_root` reads the binding's root, or the root that an `Outside` project located.                                                                                            |
+| [Consumer: command env](#consumers-after-the-change)          | Partly done | `42edcaba19`: the command hooks get `dependencies_root` from the bindings or the action. `moon bin` and the `moon task` preview build no layout, so pass none.                                       |
+| [Consumer: install action](#consumers-after-the-change)       | Done        | `21aafd1581`: reads its root's `files` from the layout (and probes only without one), and still walks member globs.                                                                                  |
+| [Consumer: introspection](#consumers-after-the-change)        | Done        | moonrepo/moon#2770: `moon layout-graph` (`lg`) with the visualizer, `--info`, `--dot` and `--json`, and `inherited_from` since `edf9381bbd`.                                                         |
+| [Follow-up: owner config for a workspace root](#follow-ups)   | Done        | moonrepo/moon#2770: `owner_project_id` on install and environment nodes, covered by the `uses_the_root_project_*` tests.                                                                             |
+| [Later: batch locate](#later-fewer-calls-and-persistence)     | Done        | Phase 7b.                                                                                                                                                                                            |
+| [Later: persisted layout](#later-fewer-calls-and-persistence) | Skipped     | Phase 7c, as caching is revisited in another PR.                                                                                                                                                     |
+| [Later: daemon](#later-fewer-calls-and-persistence)           | Skipped     | Phase 7d, for the same reason.                                                                                                                                                                       |
+
 ## Summary
 
 Many consumers need to answer the same question: _for project P and toolchain T, which dependencies
@@ -40,9 +69,10 @@ owns that answer. The consumers read from it instead of locating roots themselve
     actions still wait only on the root's version, and the member's tasks get an extra edge to their
     own. Neither depends on which projects are in the run.
 - **Building:** `moon run` builds the layout lazily, only for the (project, toolchain) pairs its
-  plan needs, between the select and assemble stages of the action graph builder. Docker, queries
-  and validation build it in full. **Fields of a root depend only on the root, never on which
-  members were seen**, so lazy and full builds agree.
+  plan needs, between the select and assemble stages of the action graph builder. Docker scaffold
+  and `moon layout-graph` build it in full, while docker prune and the other queries place only the
+  projects they need. **Fields of a root depend only on the root, never on which members were
+  seen**, so lazy and full builds agree.
 - **Where:** a separate `moon_layout_graph` crate, exposed through the session like the action graph
   builder.
 
@@ -202,7 +232,7 @@ pub struct LayoutGraph {
     /// Located from the workspace root without a project (`moon setup`).
     workspace_bindings: Vec<Binding>,
 
-    /// Diagnostics of the projects' placements, sorted by project (full builds only).
+    /// Diagnostics of the projects' placements, sorted by project (only complete for a full build).
     diagnostics: Vec<LayoutDiagnostic>,
 
     /// Whether every project was placed, so that `members` is complete.
@@ -278,6 +308,7 @@ Queries:
 - `workspace_binding(toolchain)` and `workspace_bindings()`;
 - `root(index)`, `root_for(project, toolchain)`, and `find_root(toolchain, root)`;
 - `roots()` and `roots_of(toolchain)`;
+- `binding_root(binding)`, `dependencies_roots(project)`, and `toolchains_at(root)`;
 - `diagnostics()` and `is_complete()`.
 
 ### Root fields depend only on the root
@@ -483,11 +514,13 @@ fall through. Docker reads each root's placed bindings instead of `members`.
   graph depends on it.
 - It's hooked up through the session, like the action graph builder
   ([session.rs:109](../../crates/app/src/session.rs#L109)). `Session::build_layout_graph()` returns
-  a `LayoutGraphBuilder` from the app context and the workspace graph. Queries and validation can
-  call it for a full build, and docker prune places its focused projects with it.
+  a `LayoutGraphBuilder` from the app context and the workspace graph. Docker scaffold and
+  `moon layout-graph` call it for a full build, `moon project` and `moon layout-graph <id>` place
+  one project with it, and docker prune places its focused projects with it.
 - The action graph builder creates its own `LayoutGraphBuilder` from its app context and workspace
-  graph, in its placement stage, and returns the frozen `Arc<LayoutGraph>` in `BuildOutput`, so the
-  pipeline can read the same placements. `ActionGraphBuilder::new` is unchanged.
+  graph, in its placement stage, and attaches the frozen `Arc<LayoutGraph>` to the action graph
+  (`ActionGraph::with_layout_graph`, read with `get_layout_graph`), so the pipeline can read the
+  same placements. `ActionGraphBuilder::new` is unchanged.
 - It's not part of `WorkspaceGraph` or its cache, so commands that never touch toolchains never pay
   for locating.
 
@@ -497,10 +530,11 @@ fall through. Docker reads each root's placed bindings instead of `members`.
 - The toolchain registry, and `.moon/toolchains.yml`.
 
 The pairs to place are each project's enabled toolchains, **plus its tasks' enabled toolchains**, in
-both lazy and full builds. Lazy builds get them from the task plan. Full builds load every project's
-tasks to get them, so that a full layout agrees with `moon run` about `members`. Tasks can't
-override a toolchain's version or config, so a binding is still per (project, toolchain): tasks only
-add pairs.
+both lazy and full builds. Lazy builds get them from the task plan (the selected tasks' toolchains,
+plus the toolchains that its install requests install for). `place_project` and `place_all` load the
+project's tasks to get them, so that a full layout agrees with `moon run` about `members`. Docker
+prune is the exception, and places only its focused projects' own toolchains. Tasks can't override a
+toolchain's version or config, so a binding is still per (project, toolchain): tasks only add pairs.
 
 ### Steps
 
@@ -514,7 +548,7 @@ add pairs.
    - resolve the spec and config, under the rules above;
    - probe its files, and read its capabilities.
 5. Locate from the workspace root without a project, for `moon setup`.
-6. In a full build only, run diagnostics:
+6. Run diagnostics, which are only complete for a full build:
    - **outside:** a project that located a root but isn't a member (info);
    - **shadowed:** a project placed in an inner root, while an enclosing root of the same toolchain
      matches it by glob. The outer install probably also installs it, so this is a warning.
@@ -525,7 +559,7 @@ add pairs.
 
 Runs build lazily.
 
-- **Lazy (`moon run`, `moon ci`, `moon exec`):**
+- **Lazy (`moon run`, `moon ci`, `moon exec`, `moon setup`):**
   - The action graph builder's select stage already knows every task instance and project before
     assembly. A new stage between select and assemble collects the (project, toolchain) pairs from
     the `TaskPlan` and places them.
@@ -534,7 +568,11 @@ Runs build lazily.
   - The result is frozen before assembly, and the install slot reads roots from it.
   - The assembler still calls `define_requirements` for the toolchains it links, which plugin call
     memoization keeps to one call for each input.
-- **Full (docker, `moon setup`, queries, validation):** every project.
+  - Requests at the workspace root, like `moon setup`'s, are placed with `place_workspace`.
+- **Partial:** docker prune places its focused projects with their own toolchains, and
+  `moon project` and `moon layout-graph <id>` place one project with `place_project`.
+- **Full (docker scaffold, `moon layout-graph` without an id):** every project, with `place_all`.
+  Nothing validates the layout yet.
 
 Cost estimate (unverified): one WASM call is tens to a few hundred µs, plus WASI file walks. At 1000
 projects × 2 tier-2 toolchains, a full build is ~100–400 ms with no persisted cache. That's fine for
@@ -576,14 +614,16 @@ docker and queries, but not for every `moon run`.
   that an `Outside` project located, whose lockfiles are still hashed, as before. The lockfile and
   manifest probing after that is unchanged, so hashes are the same. It never locates a root itself:
   a toolchain without a binding (not placed) has no root, so no dependencies are hashed.
-- **Command env (done, 2026-12-07):** versions come from the binding's spec. The command hooks
+- **Command env (partly done, 2026-12-07):** versions come from `get_toolchain_spec` with the
+  project's config, the same helper that the builder uses, not from the binding. The command hooks
   (`ExtendCommandInput`, `ExtendTaskCommandInput`, and `ExtendTaskScriptInput`) get each toolchain's
   `dependencies_root`: a task's from its project's binding (`LayoutGraph::dependencies_roots`, the
   root's path, or the root that an `Outside` project located), and a toolchain command's (like an
-  install's) from its action, which is its root for the action's toolchain, and the roots at the
-  same path for the others (`toolchains_at`). The Python toolchain activates the venv of that root,
-  instead of the closest one to `current_dir`. `moon bin` and `moon task`'s command preview don't
-  build a layout, so they pass none.
+  install's) from its action (`get_action_dependencies_roots`). That's its root for the action's
+  toolchain, and for the others, the roots of the action's project (like a package root) when it has
+  one, otherwise the roots at the same path (`toolchains_at`). The Python toolchain activates the
+  venv of that root, instead of the closest one to `current_dir`. `moon bin` and `moon task`'s
+  command preview don't build a layout, so they pass none.
 - **Install action:** keeps walking member globs for manifest hashing, as non-project packages
   matter. It reads its root's `files` (lockfiles and the vendor dir) from the layout, as of before
   the run, and probes the root itself only for a graph without a layout. Only docker prune passes
@@ -638,8 +678,9 @@ superseded both, and that doc was removed.
      `tc.root.cfg`. Without it, `tc-tier2` still decides the root from `context.working_dir`.
    - Diagnostics came in phase 5, and `delegates` (phase 6) were superseded by root inheritance.
    - `owner_project` is found through the workspace graph's sources, so a partial graph that doesn't
-     include the owner leaves it `None`. Only a package root's spec and config depend on the owner.
-     Its owner is the project placed at it, except from `place_workspace`.
+     include the owner leaves it `None`. A package root's spec and config depend on the owner, and
+     since the owner config follow-up, a workspace root's do too (the root project's). Its owner is
+     the project placed at it, except from `place_workspace`.
    - From `place_workspace`, a single-package root at the workspace root uses the root project's
      spec and config when one exists. Phase 2 kept that for `moon setup` (below).
 
@@ -778,7 +819,8 @@ Decided on 2026-10-17. No questions are open.
 1. **Storage:** arenas with typed indices.
 2. **Owner config for a workspace root:** the root project's settings and version, without passing
    it as the plugins' `project` (decided on 2026-10-18, see [Rules](#rules)).
-3. **Build timing:** lazy per run, full for docker, queries and validation.
+3. **Build timing:** lazy per run, full for docker, queries and validation. As built, only docker
+   scaffold and `moon layout-graph` build in full (see [Lazy and full](#lazy-and-full)).
 4. **Where it lives:** a separate crate, hooked up through the session like the action graph
    builder.
 5. **Root files:** probed from the registered names, with no PDK change.

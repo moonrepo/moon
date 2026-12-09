@@ -150,7 +150,50 @@ mod query_affected {
         assert!(
             affected_local
                 .tasks
-                .contains_key(&Target::parse("tasks:ci-disabled").unwrap())
+                                .contains_key(&Target::parse("tasks:ci-disabled").unwrap())
+        );
+    }
+
+    #[test]
+    fn includes_task_when_head_is_behind_base() {
+        let sandbox = create_query_sandbox();
+
+        // Cut a branch with no commits of its own, then move master ahead
+        // with a change inside a project. The affected query with
+        // --base master --head feature must report the project: the head
+        // is behind the base, so the merge base is the head itself and
+        // the old diff was empty.
+        change_branch(&sandbox, "feature");
+
+        sandbox.run_git(|cmd| {
+            cmd.args(["checkout", "master"]);
+        });
+
+        sandbox.create_file("basic/file.txt", "changed");
+
+        sandbox.run_git(|cmd| {
+            cmd.args(["add", "basic/file.txt"]);
+        });
+
+        sandbox.run_git(|cmd| {
+            cmd.args(["commit", "-m", "Change"]);
+        });
+
+        let assert = sandbox.run_bin(|cmd| {
+            cmd.arg("query")
+                .arg("affected")
+                .arg("remote,master:feature");
+        });
+
+        assert!(assert.inner.get_output().status.success());
+
+        let affected: Affected = serde_json::from_str(assert.stdout().trim()).unwrap();
+
+        assert!(affected.projects.contains_key("basic"));
+        assert!(
+            affected
+                .tasks
+                .contains_key(&Target::parse("basic:dev").unwrap())
         );
     }
 }

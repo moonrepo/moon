@@ -30,6 +30,53 @@ mod query_changed_files {
     }
 
     #[test]
+    fn returns_base_changes_when_head_is_behind_base() {
+        let sandbox = create_query_sandbox();
+
+        // Cut a branch with no commits of its own, then move master ahead
+        // with a new file. Querying --base master --head feature reports
+        // the base's change: the head has no commits of its own, so the
+        // files that differ between the two revisions are master's.
+        change_branch(&sandbox, "feature");
+
+        sandbox.run_git(|cmd| {
+            cmd.args(["checkout", "master"]);
+        });
+
+        sandbox.create_file("basic/lockfile.txt", "lockfile");
+
+        sandbox.run_git(|cmd| {
+            cmd.args(["add", "basic/lockfile.txt"]);
+        });
+
+        sandbox.run_git(|cmd| {
+            cmd.args(["commit", "-m", "Bump lockfile"]);
+        });
+
+        let assert = sandbox.run_bin(|cmd| {
+            cmd.arg("query")
+                .arg("changed-files")
+                .args(["--base", "master", "--head", "feature"]);
+        });
+
+        assert!(
+            assert.inner.get_output().status.success(),
+            "moon query changed-files failed: {}",
+            assert.stderr()
+        );
+
+        let json: QueryChangedFilesResult = serde_json::from_str(assert.stdout().trim()).unwrap();
+
+        assert_eq!(
+            json.files
+                .into_iter()
+                .filter(|file| !file.as_str().starts_with(".moon"))
+                .collect::<Vec<_>>(),
+            ["basic/lockfile.txt"]
+        )
+    }
+
+    #[test]
     fn can_change_options() {
         let sandbox = create_query_sandbox();
 

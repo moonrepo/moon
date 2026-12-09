@@ -150,7 +150,7 @@ mod query_affected {
         assert!(
             affected_local
                 .tasks
-                                .contains_key(&Target::parse("tasks:ci-disabled").unwrap())
+                .contains_key(&Target::parse("tasks:ci-disabled").unwrap())
         );
     }
 

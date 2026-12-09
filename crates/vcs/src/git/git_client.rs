@@ -324,6 +324,48 @@ impl Git {
 
         Ok(output_to_trimmed_string(&output.stdout))
     }
+
+    // Resolve a revision to its commit SHA, trying the revision itself
+    // first and then each `<remote>/<revision>` candidate, the same order
+    // `exec_merge_base` uses. A short branch name may not resolve in a
+    // detached checkout where only the remote-tracking ref exists, so the
+    // plain name alone is not enough.
+    async fn resolve_revision_to_commit(&self, revision: &str) -> miette::Result<String> {
+        let mut candidates = vec![revision.to_owned()];
+
+        for remote in &self.remote_candidates {
+            candidates.push(format!("{remote}/{revision}"));
+        }
+
+        for candidate in candidates {
+            if let Ok(output) = self
+                .create_command([
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{candidate}^{{commit}}"),
+                ])
+                .exec_capture_output()
+                .await
+            {
+                return Ok(output_to_trimmed_string(&output.stdout));
+            }
+        }
+
+        // Nothing resolved; run once more without --quiet so git's error
+        // is reported, and name the revision in the error: git only says
+        // "Needed a single revision", so the raw error does not say
+        // which revision failed to resolve.
+        let output = self
+            .create_command(["rev-parse", "--verify", &format!("{revision}^{{commit}}")])
+            .exec_capture_output()
+            .await
+            .map_err(|error| {
+                miette::miette!("Failed to resolve revision '{revision}' to a commit: {error}")
+            })?;
+
+        Ok(output_to_trimmed_string(&output.stdout))
+    }
 }
 
 #[async_trait]
@@ -576,9 +618,10 @@ impl Vcs for Git {
         let base_revision = normalize_branch_ref(base_revision);
         let mut changed_files = ChangedFiles::default();
 
-        // An empty head implies the current working tree, but the merge base
-        // and tree commands below require a real revision, so use HEAD
-        let resolved_head_revision = if head_revision.is_empty() {
+        // An empty head, HEAD, or the `@` alias for HEAD implies the
+        // current working tree, but the merge base and tree commands below
+        // require a real revision, so use HEAD
+        let resolved_head_revision = if head_revision.is_empty() || head_revision == "@" {
             "HEAD"
         } else {
             normalize_branch_ref(head_revision)
@@ -588,14 +631,42 @@ impl Vcs for Git {
             return Ok(ChangedFiles::default());
         }
 
+        // An explicit head is a revision the caller named: a branch, tag,
+        // or SHA. An empty head, HEAD, or `@` means the working tree and
+        // keeps the merge base behavior.
+        let is_explicit_head = !head_revision.is_empty() && resolved_head_revision != "HEAD";
+
+        // Resolve an explicit head to its commit before the merge base
+        // step: the merge base probes pass the head as-is, so a short name
+        // that only exists as a remote-tracking ref in a detached checkout
+        // would make every probe fail. `^{commit}` resolves annotated tags
+        // to their commit; without it rev-parse returns the tag object,
+        // which never equals a merge base. A failure here is an error, not
+        // a silent fallback: falling back would return the empty merge
+        // base diff, the exact symptom this fix addresses. On failure the
+        // error names the revision instead of failing silently.
+        let head_commit = if is_explicit_head {
+            Some(
+                self.resolve_revision_to_commit(resolved_head_revision)
+                    .await?,
+            )
+        } else {
+            None
+        };
+
+        // The head for the merge base and submodule tree steps: the
+        // resolved commit for an explicit head, HEAD for the working tree.
+        let merge_head_revision = head_commit.as_deref().unwrap_or(resolved_head_revision);
+
+        // The head for the root diff: the resolved commit for an explicit
+        // head, the raw head otherwise, so an empty head still means the
+        // working tree.
+        let diff_head_revision = head_commit.as_deref().unwrap_or(head_revision);
+
         // Determine the merge base revision based on the base/head
         let merge_base = self
             .worktree
-            .exec_merge_base(
-                base_revision,
-                resolved_head_revision,
-                &self.remote_candidates,
-            )
+            .exec_merge_base(base_revision, merge_head_revision, &self.remote_candidates)
             .await?;
         let merge_base_revision = match &merge_base {
             Some(rev) => rev.as_str(),
@@ -610,11 +681,29 @@ impl Vcs for Git {
             }
         };
 
+        // When the head is behind the base, the merge base is the head
+        // itself, so diffing the merge base against the head is always
+        // empty. For an explicit head, diff the base against the head
+        // directly instead, the same as `git diff base head`. That reports
+        // the files that differ between the two revisions. The default
+        // affected flow passes HEAD for the head, so it never takes
+        // this path.
+        let mut diff_base_revision = merge_base_revision.to_owned();
+
+        if let Some(head_commit) = &head_commit
+            && head_commit.eq_ignore_ascii_case(merge_base_revision.trim())
+        {
+            // Resolve the base to a commit before diffing it: the
+            // short name may not resolve in a detached checkout
+            // where only the remote-tracking ref exists.
+            diff_base_revision = self.resolve_revision_to_commit(base_revision).await?;
+        }
+
         // Load from root repo. Pass the head as-is, as an empty value
         // implies a comparison against the current working tree
         changed_files.merge(
             self.worktree
-                .exec_diff(merge_base_revision, head_revision)
+                .exec_diff(&diff_base_revision, diff_head_revision)
                 .await?,
         );
 
@@ -633,11 +722,11 @@ impl Vcs for Git {
 
             let mut base_tree = self
                 .worktree
-                .exec_ls_tree(merge_base_revision, &submodule_paths)
+                .exec_ls_tree(&diff_base_revision, &submodule_paths)
                 .await?;
             let mut head_tree = self
                 .worktree
-                .exec_ls_tree(resolved_head_revision, &submodule_paths)
+                .exec_ls_tree(merge_head_revision, &submodule_paths)
                 .await?;
 
             for submodule in &self.submodules {

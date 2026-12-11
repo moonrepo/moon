@@ -230,5 +230,53 @@ mod cache_engine {
                 assert!(result.contains_key(path));
             }
         }
+
+        #[cfg(unix)]
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn hashes_many_files_under_low_fd_limit() {
+            if std::env::var_os("MOON_TEST_LOW_FD_INNER").is_none() {
+                let exe = std::env::current_exe().unwrap();
+                let output = std::process::Command::new("sh")
+                    .arg("-c")
+                    .arg(
+                        "ulimit -n 48 && exec \"$1\" --exact cache_engine::hash_files::hashes_many_files_under_low_fd_limit --nocapture",
+                    )
+                    .arg("--")
+                    .arg(&exe)
+                    .env("MOON_TEST_LOW_FD_INNER", "1")
+                    .output()
+                    .unwrap();
+
+                assert!(
+                    output.status.success(),
+                    "child test failed under low fd limit:\nstdout: {}\nstderr: {}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr),
+                );
+                return;
+            }
+
+            let sandbox = create_empty_sandbox();
+            let payload = "x".repeat(64 * 1024);
+            let files: Vec<WorkspaceRelativePathBuf> = (0..400)
+                .map(|i| {
+                    let name = format!("f{i}.txt");
+                    sandbox.create_file(&name, format!("{payload}-{i}"));
+                    rel(&name)
+                })
+                .collect();
+
+            let engine = create_engine(&sandbox);
+            let (r1, r2, r3, r4) = tokio::join!(
+                engine.hash_files(sandbox.path(), &files),
+                engine.hash_files(sandbox.path(), &files),
+                engine.hash_files(sandbox.path(), &files),
+                engine.hash_files(sandbox.path(), &files),
+            );
+
+            for result in [r1, r2, r3, r4] {
+                assert_eq!(result.unwrap().len(), files.len());
+            }
+        }
     }
 }

@@ -221,3 +221,9 @@ cacheable!(
         pub toolchains: Vec<Id>,
     }
 );
+
+impl AsRef<str> for ProjectFragment {
+    fn as_ref(&self) -> &str {
+        self.id.as_str()
+    }
+}

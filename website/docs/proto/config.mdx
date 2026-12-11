@@ -223,16 +223,15 @@ While the following are _always_ applied, regardless of trust:
 > Before v0.65, version pins for tools using the `npm` and `cargo` backends were always applied.
 
 ```toml title=".prototools"
-# Always applied
-node = "24"
+node = "24" # Always applied
+shfmt = "3.14.0" # Requires trust
+"npm:typescript" = "5" # Requires trust
 
+# Always applied
 [tools.node.aliases]
 work = "22"
 
 # Requires trust
-shfmt = "3.14.0"
-"npm:typescript" = "5"
-
 [env]
 NODE_OPTIONS = "--require ./setup.js"
 

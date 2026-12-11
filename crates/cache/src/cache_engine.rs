@@ -15,10 +15,19 @@ use starbase_utils::{fs, json};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tracing::{debug, instrument};
+
+const MAX_HASH_CONCURRENCY: usize = 16;
+
+fn default_hash_concurrency() -> usize {
+    std::thread::available_parallelism()
+        .map_or(4, |count| count.get())
+        .clamp(1, MAX_HASH_CONCURRENCY)
+}
 
 #[derive(Debug)]
 pub struct CacheEngine {
@@ -42,6 +51,8 @@ pub struct CacheEngine {
     context: CacheContext,
     mode: CacheMode,
     forced_mode: RwLock<Option<CacheMode>>,
+    hash_concurrency: usize,
+    hash_semaphore: Arc<Semaphore>,
 }
 
 impl CacheEngine {
@@ -67,6 +78,7 @@ impl CacheEngine {
         }
 
         let hash = HashEngine::new(dir)?;
+        let hash_concurrency = default_hash_concurrency();
 
         Ok(CacheEngine {
             hash,
@@ -76,6 +88,8 @@ impl CacheEngine {
             cache_dir: dir.to_owned(),
             mode: get_cache_mode(),
             forced_mode: RwLock::new(None),
+            hash_concurrency,
+            hash_semaphore: Arc::new(Semaphore::new(hash_concurrency)),
             context,
         })
     }
@@ -159,34 +173,51 @@ impl CacheEngine {
         debug!("Hashing {} files", files.len());
 
         let mut map = BTreeMap::new();
-        let mut set = JoinSet::<miette::Result<(WorkspaceRelativePathBuf, Option<String>)>>::new();
-        // let mmap_threshold = self.config.cas.mmap_threshold;
 
-        for file in files {
-            let abs_file = file.to_logical_path(root);
-            let rel_file = file.clone();
+        if files.is_empty() {
+            return Ok(map);
+        }
 
-            if !abs_file.is_file() {
-                continue;
-            }
+        // Batch files and bound blocking concurrency via a shared semaphore so
+        // hashing many inputs does not exhaust OS file descriptor limits (EMFILE).
+        let chunk_size = files.len().div_ceil(self.hash_concurrency * 4).max(1);
+        let mut set = JoinSet::<miette::Result<Vec<(WorkspaceRelativePathBuf, String)>>>::new();
+
+        for chunk in files.chunks(chunk_size) {
+            let permit = self
+                .hash_semaphore
+                .clone()
+                .acquire_owned()
+                .await
+                .into_diagnostic()?;
+
+            let batch: Vec<(PathBuf, WorkspaceRelativePathBuf)> = chunk
+                .iter()
+                .map(|file| (file.to_logical_path(root), file.clone()))
+                .collect();
 
             set.spawn_blocking(move || {
-                // File may have been deleted since we were given the path,
-                // so check existence before hashing
-                if !abs_file.exists() {
-                    return Ok((rel_file, None));
+                let _permit = permit;
+                let mut hashed = Vec::with_capacity(batch.len());
+
+                for (abs_file, rel_file) in batch {
+                    // File may have been deleted since we were given the path,
+                    // or may be a directory, so check before hashing
+                    if !abs_file.is_file() {
+                        continue;
+                    }
+
+                    let hash = ContentHash::hash_file(&abs_file)?;
+
+                    hashed.push((rel_file, hash.to_string()));
                 }
 
-                let hash = ContentHash::hash_file(&abs_file)?;
-
-                Ok((rel_file, Some(hash.to_string())))
+                Ok(hashed)
             });
         }
 
         while let Some(result) = set.join_next().await {
-            let (file, hash) = result.into_diagnostic()??;
-
-            if let Some(hash) = hash {
+            for (file, hash) in result.into_diagnostic()?? {
                 map.insert(file, hash);
             }
         }

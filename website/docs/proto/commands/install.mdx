@@ -94,6 +94,22 @@ After a successful install, proto will remove
 is still configured, but whose requirement no longer matches the configuration. Records for ad-hoc
 installs are never pruned.
 
+### Downloads<VersionLabel version="0.65.0" />
+
+Tools are only downloaded from secure `https://` URLs (after
+[`url-rewrites`](../config#url-rewrites) are applied), including their checksum files, the sources
+of builds from source, and redirects. Loopback hosts (like `localhost`) are allowed, and the
+[`allow-insecure-urls`](../config#allow-insecure-urls) setting can be used to allow others, like a
+mirror without TLS.
+
+Downloads are streamed to disk, and never pass through the HTTP request cache, so installing a
+version again (like after [`proto uninstall`](./uninstall)) downloads it again. Once downloaded, and
+[verified](../lockfile#checksum-verification), a pre-built is unpacked into a temporary directory,
+and only moved into place once complete. Unpacked files never keep group or other write access, and
+links that point outside of the unpacked directory are skipped. An install also fails when the
+tool's primary executable doesn't exist afterwards, instead of succeeding with an install that can't
+run.
+
 ### Handling plugin hooks
 
 Some tools run [post-install hooks](../tools) that support arbitrary arguments that can be passed
@@ -106,8 +122,10 @@ $ proto install go -- --no-gobin
 ### Re-installing
 
 If a tool has already been installed, pass `--force` to install it again. The pre-built archive and
-its checksum file are downloaded as they currently exist upstream, instead of using copies from the
-HTTP request cache, which are kept for up to 7 days. <VersionLabel version="0.64.0" />
+its checksum file are downloaded as they currently exist upstream. <VersionLabel version="0.64.0" />
+
+The existing install is kept until the new one is complete, and is restored if the reinstall fails,
+so files that the new version no longer has are never left behind. <VersionLabel version="0.65.0" />
 
 ```shell
 $ proto install node 24 --force
@@ -129,8 +147,7 @@ otherwise the install will fail. Requirements that form a cycle are also an erro
 
 ### Options
 
-- `--force` - Force install, even if already installed. Also bypasses the HTTP request cache.
-  <VersionLabel version="0.64.0" inline />
+- `--force` - Force install, even if already installed.
 - `--immutable-lockfile` - Error if the [lockfile](../lockfile) is missing a record or would be
   modified. Also supports the `PROTO_IMMUTABLE_LOCKFILE` environment variable.
   <VersionLabel version="0.61.0" />

@@ -16,10 +16,33 @@ $ proto upgrade 0.39.0
 
 :::info
 
-The previous binary will be moved to `~/.proto/tools/proto/<version>`, while the new binary will be
-installed to `~/.proto/bin`.
+The new version will be installed to `~/.proto/tools/proto/<version>`, and its binaries will then
+replace the `proto` and `proto-shim` binaries in `~/.proto/bin`.
 
 :::
+
+### Verifying the new version<VersionLabel version="0.65.0" />
+
+Before replacing anything, proto runs `proto --version` of the new version, and keeps the current
+binaries if it fails, or prints another version. For example, a Linux build that requires a newer
+glibc than the machine has will never replace a working proto.
+
+Both `proto` and `proto-shim` are then copied next to the current binaries, and only moved into
+place once both copies succeeded, so a failure (like a full disk) never leaves a truncated `proto`,
+or a new `proto` without its `proto-shim`. On Unix, they're replaced atomically.
+
+### Installed by a package manager<VersionLabel version="0.65.0" />
+
+proto only upgrades itself in `~/.proto/bin` (or `$PROTO_HOME/bin`). If the running `proto` is
+outside of that directory, like when it was installed with Homebrew, Cargo, or Nix, the command will
+fail, and you should upgrade it with the package manager that installed it instead.
+
+```
+Unable to upgrade proto, as the running executable /opt/homebrew/bin/proto is outside of /Users/name/.proto/bin, where proto upgrades itself.
+```
+
+> A version of proto that a repository [pins](../config#lock-proto-version) is still upgraded in
+> `~/.proto/bin`.
 
 ### Arguments
 

@@ -35,15 +35,43 @@ The server exposes the following tools to MCP clients:
   <VersionLabel version="0.63.0" inline />
 - `uninstall_tool` - Uninstall a tool with a specified version.
 - `list_tool_versions` - List available and installed versions for a tool.
-- `get_config` - Get the current proto configuration.
+- `get_config` - Get the current proto configuration, with credentials redacted.
+
+Each tool declares whether it's read-only or destructive, which clients can use to decide which
+calls require approval. Invalid arguments, like an unknown tool or an invalid version, are returned
+as tool errors, so that the model can correct them. <VersionLabel version="0.65.0" />
+
+#### Restricted installs<VersionLabel version="0.65.0" />
+
+An MCP client may act on untrusted input, like a prompt injection within a file it has read, so the
+`install_tool` tool is restricted to tools that you've already chosen. It refuses to install:
+
+- proto itself. Use [`proto upgrade`](./upgrade) instead.
+- A package for a [backend](../tool-spec#backends) (like `npm:typescript`), or a tool that isn't
+  built-in (like a community tool), unless a [trusted](../config#trust) configuration pins a
+  version for it, or (for a tool) configures its plugin.
+
+Additionally, the configuration that a version is pinned to is never
+[trusted automatically](../config#trusted-configurations), and the `PROTO_IMMUTABLE_LOCKFILE`
+environment variable is honored.
 
 ### Resources
 
 The server also exposes the following resources:
 
-- `proto://config` - Configuration loaded for the current working directory.
-- `proto://env` - The current proto environment, store paths, variables, and more.
-- `proto://tools` - List of installed tools and their versions.
+- `proto://config` - Configuration loaded for the current working directory, with credentials
+  redacted.
+- `proto://env` - The current proto environment, store paths, the names of the environment
+  variables that proto sets, and more.
+- `proto://tools` - List of installed tools and their versions, read from the store.
+
+Each resource has a title, description, and MIME type. The configuration is loaded for every
+request, instead of once when the server starts, so changes to configuration files (and
+[`proto trust`](./trust)) apply to the next request. <VersionLabel version="0.65.0" />
+
+> Before v0.65, the `proto://env` resource included the _values_ of environment variables (in its
+> `envVars` field), which could include the contents of `.env` files, and tokens interpolated from
+> the environment.
 
 ### Options
 

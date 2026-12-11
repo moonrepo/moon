@@ -20,7 +20,9 @@ current directory and traversing upwards. Pass `--to` to customize the location.
 ### Arguments
 
 - `<tool>` - Type of tool.
-- `<alias>` - Name of the alias. Supports alphanumeric chars.
+- `<alias>` - Name of the alias. Supports alphanumeric chars. Names that are read as a version
+  instead of an alias, like `v1`, `x`, or `canary`, are rejected, as the alias would never be used.
+  Use words instead, like `work` or `lts-20`. <VersionLabel version="0.65.0" inline />
 - `<version>` - Version to map to the alias.
 
 ## Options

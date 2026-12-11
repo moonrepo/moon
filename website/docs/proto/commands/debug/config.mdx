@@ -19,6 +19,13 @@ security-sensitive settings, as those are not applied, and are labeled with "(un
 
 <VersionLabel version="0.63.0" />
 
+Since this output is often shared in issues, credentials are replaced with `<redacted>`: the user and
+password of proxy URLs in [`[settings.http]`](../../config#settingshttp), and the values of
+environment variables (in [`[env]`](../../config#env), and a tool's or backend's `env`) whose names
+suggest a secret, like `API_TOKEN` or `DB_PASSWORD`. Pass `--reveal` to show them.
+
+<VersionLabel version="0.65.0" />
+
 ```
 $ proto debug config
 
@@ -57,3 +64,6 @@ Final configuration ────────────────────
 ### Options
 
 - `--json` - Print the list in JSON format.
+- `--raw` - Dump the raw configuration objects, without redacting credentials.
+- `--reveal` - Show credentials, like proxy passwords and secret environment variables.
+  <VersionLabel version="0.65.0" />

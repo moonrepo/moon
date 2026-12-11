@@ -397,6 +397,10 @@ be used instead, the latter accepting a `DownloadFileInput` for full control (li
 Requests are made with proto's own HTTP client, so they respect
 [`[settings.http]`](/docs/proto/config#settingshttp) and `.netrc` configuration.
 
+The destination must be within the directories that plugins can access (like proto's store, the
+home directory, and the current directory), as with any other file that a plugin writes. Paths are
+resolved before they're checked, so a path containing `..` can't leave them. (proto v0.65+)
+
 > This host function is only available in proto v0.61 and above.
 
 #### Sending requests
@@ -527,7 +531,9 @@ The location must be an organization + repository slug (owner/repo), and the rel
 
 If you are targeting releases in a monorepo, you can append the project name after the repository.
 The project name will be used as a prefix for tags, and will match `<name>@v?<version>` or
-`<name>-v?<version>` based tags.
+`<name>-v?<version>` based tags. When a release has multiple `.wasm` files or archives, the asset
+named after the project (like `<name>.wasm` or `<name>.tar.gz`) is preferred. Up to 1,000 tags are
+searched. (proto v0.65+)
 
 ```toml
 "github://moonrepo/example-repo/project-name"

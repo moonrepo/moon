@@ -47,6 +47,18 @@ The following are also reported as warnings: <VersionLabel version="0.64.0" />
 - On Windows, when symlinks can't be created in `~/.proto/bin`, as executables will be
   [copied instead](../workflows#binary-linking), which uses more disk space.
 
+The following are also reported as warnings: <VersionLabel version="0.65.0" />
+
+- When the [`settings.trust.dangerously-allow-all`](../config#dangerously-allow-all) setting is
+  enabled, as every configuration on the machine is trusted, including those in cloned
+  repositories.
+- When the [`settings.trust.paths`](../config#paths) setting includes your home directory, or a
+  directory that contains it (like `~` or `/`).
+- Configuration files that set [`[settings.trust]`](../config#settingstrust), which is ignored
+  outside of the user and global configurations.
+- [Version aliases](../config#toolsaliases) that are never used, as their name is read as a version
+  instead of an alias, like `v1`, `x`, or `canary`.
+
 ### Options
 
 - `--shell` - The shell to diagnose (will detect automatically).

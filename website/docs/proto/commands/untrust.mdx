@@ -21,8 +21,11 @@ $ proto untrust ./path/to/.prototools
 
 Trust can come from multiple sources, so after untrusting, proto will let you know if the
 configuration files are _still_ trusted through another source: a parent directory that was also
-trusted, a directory listed in the `PROTO_TRUSTED_PATHS` environment variable, or because a CI
-environment was detected. [Learn more about trust](../config#trusted-configurations).
+trusted, a directory listed in the `PROTO_TRUSTED_PATHS` environment variable, a directory listed
+in the [`settings.trust.paths`](../config#paths) setting or the
+[`settings.trust.dangerously-allow-all`](../config#dangerously-allow-all) setting (in the user or
+global configuration) <VersionLabel version="0.65.0" inline />, or because a CI environment was
+detected. [Learn more about trust](../config#trusted-configurations).
 
 ```
 $ proto untrust .prototools

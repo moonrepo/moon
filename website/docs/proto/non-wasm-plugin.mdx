@@ -203,6 +203,10 @@ value is an object of the following options:
 This field supports both the required primary executable, and optional secondary executables. The
 primary executable must be marked with `primary = true`.
 
+An executable's name (the key) must be a single file name, and can't be `proto` or `proto-shim`, as
+those are reserved for proto's own binaries. An `exe-path` must be relative to, and within, the tool
+directory. <VersionLabel version="0.65.0" inline />
+
 <NonWasmTabs
   title="protostar"
   data={{

@@ -22,6 +22,10 @@ throughout the command line and proto's own settings.
 > Local is a bit of a misnomer as a `.prototools` file can theoretically exist in any directory, but
 > when reading/writing to a file, `local` refers to the current working directory.
 
+On Unix, a `.prototools` (or `.protolock`) file that was created by another user, in a directory
+that anyone can write to (like `/tmp`), is ignored, instead of applying to every directory below
+it. <VersionLabel version="0.65.0" inline />
+
 ### Closest<VersionLabel version="0.63.0" />
 
 When _writing_ to a `.prototools` file, the `closest` location is also supported, and is the default
@@ -137,6 +141,12 @@ the lookup order would be the following when `PROTO_ENV=production`:
 
 > The global `~/.proto/.prototools` file does not support environment modes.
 
+During [version detection](./detection), a version pinned in a directory's `.prototools.<env>` or
+`.prototools` file takes precedence over an ecosystem file (like `.nvmrc`) in the same directory, as
+it does without an environment. Before v0.65, the ecosystem file took precedence when the
+directory's `.prototools.<env>` file didn't exist, or didn't pin the
+tool. <VersionLabel version="0.65.0" inline />
+
 Each configuration file also owns its own [lockfile](./lockfile#environment-scopes), so
 `.prototools.production` is locked to `.protolock.production`, while `.prototools` remains locked
 to `.protolock`. <VersionLabel version="0.61.0" />
@@ -196,29 +206,32 @@ The following settings are only applied once a configuration file has been trust
 - The [`proto` version pin](#lock-proto-version).
 - Version pins for tools that are _not_ built-in, as loading them downloads and executes a
   third-party plugin. This includes tools from the
-  [community registry](./plugins#community-plugins), and tools using the
-  [`asdf` backend](./tool-spec#asdf).
+  [community registry](./plugins#community-plugins).
+- Version pins for tools using a [backend](./tool-spec#backends), including the built-in `npm`,
+  `cargo`, and `asdf` backends, as the configuration chooses the package, and installing it runs the
+  package's install scripts (or build script). <VersionLabel version="0.65.0" inline />
 - All [`[settings]`](#settings), except for `detect-strategy`, `pin-latest`, `telemetry`, and
   `unstable-lockfile`.
 
 While the following are _always_ applied, regardless of trust:
 
-- Version pins for [built-in tools](./tools#official-built-in), and tools using the `npm` and `cargo`
-  backends.
+- Version pins for [built-in tools](./tools#official-built-in).
 - Version aliases in [`[tools.*.aliases]`](#toolsaliases).
 - The [`detect-strategy`](#detect-strategy), [`pin-latest`](#pin-latest),
   [`telemetry`](#telemetry), and [`unstable-lockfile`](#unstable-lockfile) settings.
 
+> Before v0.65, version pins for tools using the `npm` and `cargo` backends were always applied.
+
 ```toml title=".prototools"
 # Always applied
 node = "24"
-"npm:typescript" = "5"
 
 [tools.node.aliases]
 work = "22"
 
 # Requires trust
 shfmt = "3.14.0"
+"npm:typescript" = "5"
 
 [env]
 NODE_OPTIONS = "--require ./setup.js"
@@ -235,12 +248,21 @@ A configuration file is trusted when any of the following is true:
   configurations are always trusted.
 - The file itself, or a directory it's within, was trusted with [`proto trust`](./commands/trust).
   Trusting a directory also trusts all of its sub-directories.
+- It's within a directory listed in the [`settings.trust.paths`](#paths) setting of the `user` or
+  `global` configuration, or the [`settings.trust.dangerously-allow-all`](#dangerously-allow-all)
+  setting is enabled there. <VersionLabel version="0.65.0" inline />
 - It's within a directory listed in the `PROTO_TRUSTED_PATHS` environment variable. Multiple
   directories are separated like `PATH` (`:` on Unix, `;` on Windows), which is handy for trusting
-  everything in a workspace directory that only contains your own code.
+  everything in a workspace directory that only contains your own code. Relative paths (like `.`)
+  are ignored with a warning, as they would trust a different directory depending on the current
+  directory. <VersionLabel version="0.65.0" inline />
 - proto is running in CI, where the checked out repository _is_ the code being built, and there's
-  no one around to trust it. CI is detected from the `CI` environment variable, or a CI provider's
-  specific variables, so avoid setting `CI` in your shell profile!
+  no one around to trust it. CI is detected from the `CI` environment variable (when it's not empty
+  or `false`), so avoid setting `CI` in your shell profile! On a CI provider that doesn't set `CI`
+  (like Jenkins), set `CI=true` or `PROTO_TRUSTED_PATHS`.
+
+> Before v0.65, CI was also detected from a CI provider's specific variables, like `VERCEL`,
+> `BUILD_ID`, or `JENKINS_URL`.
 
 ```shell
 # Trust the current directory, and everything within it
@@ -262,13 +284,35 @@ Some other things worth knowing:
 - When proto adds security-sensitive settings to a configuration that had none (for example, with
   [`proto plugin add`](./commands/plugin/add)), the file is trusted automatically, as you asked for
   them. A configuration that was already untrusted stays untrusted.
+  - This only happens when you chose to write to the configuration, like with `proto pin` or
+    `proto install --pin`, and proto warns whenever it trusts a configuration this way. A
+    configuration chosen by the [`pin-latest`](#pin-latest) setting (which an untrusted
+    configuration can set), or by the [MCP server](./commands/mcp), is never trusted
+    automatically. <VersionLabel version="0.65.0" inline />
 - Symlinked directories are resolved before checking trust, but symlinked configuration files are
   not. A `.prototools` that is a symlink to a trusted file is _not_ trusted itself.
 - The `CI` and `PROTO_TRUSTED_PATHS` variables are ignored when they were exported by a previous
   activation (through `[env]`), so a trusted configuration can't trust other configurations.
 - Trust records are stored in `~/.proto/trust`. Records for paths that no longer exist can be
   removed with [`proto clean trust`](./commands/clean), so that a different repository cloned to the
-  same path later on is not trusted.
+  same path later on is not trusted. [`proto trust`](./commands/trust) removes them as well.
+  <VersionLabel version="0.65.0" inline />
+
+### Trusting your own repositories<VersionLabel version="0.65.0" />
+
+Running [`proto trust`](./commands/trust) in every repository you clone gets old fast. Instead, the
+[`[settings.trust]`](#settingstrust) setting can be configured once per machine (for example, from
+your dotfiles, an onboarding script, or a container image), and trusts every configuration within
+the listed directories.
+
+```toml title="~/.prototools"
+[settings.trust]
+paths = ["~/work"]
+```
+
+These settings are only applied from the configurations that you own, the `user`
+(`~/.prototools`) and `global` (`~/.proto/.prototools`) configurations. They're ignored in every
+other configuration, even a trusted one, as a cloned repository could otherwise trust itself.
 
 ### Untrusted configurations
 
@@ -334,6 +378,11 @@ supported!
 Environment variables are a [security-sensitive setting](#security-sensitive-settings), so they're
 only applied once the configuration file has been [trusted](#trust). <VersionLabel version="0.63.0" inline />
 
+When exported by [`proto activate`](./commands/activate), each value is always a single word in the
+shell, so shell syntax within it (like `;` or `&`) is never evaluated, while `$VAR` references still
+expand. Names that aren't valid shell variable names (letters, numbers, and underscores, not starting
+with a number) are skipped with a warning. <VersionLabel version="0.65.0" inline />
+
 #### `file`<VersionLabel version="0.43.0" />
 
 This is a special field that points to a dotenv file, relative from the current configuration file,
@@ -378,6 +427,10 @@ tools and outdated plugins. Defaults to `false` or `PROTO_AUTO_CLEAN`.
 auto-clean = true
 ```
 
+Cleaning runs after [`proto install`](./commands/install), [`proto outdated`](./commands/outdated),
+[`proto regen`](./commands/regen), and [`proto status`](./commands/status). Before v0.65, it also ran
+after every [`proto activate`](./commands/activate), so on every prompt with activation.
+
 #### `builtin-backends`<VersionLabel version="0.60.0" />
 
 Can be used to customize the [built-in backends](./tool-spec#backends) within proto. Can disable all built-ins by passing `false`, or enabling a select few by name.
@@ -419,6 +472,17 @@ cache-duration = 3600
 
 > Before v0.61, this defaulted to 30 days. It was increased because of GitHub's unreliability, as
 > re-downloading a plugin that hasn't changed is a common source of transient install failures.
+
+Once a plugin has expired, it's downloaded again, and the cached plugin is only replaced once the
+download succeeds. If it fails, the cached plugin is used instead, with a warning. Some plugins can't
+change, so they're never downloaded again: <VersionLabel version="0.65.0" inline />
+
+- Plugins with an explicit version or tag, like `registry://ghcr.io/org/plugin:1.2.3` or
+  `github://org/repo@v1.2.3`, which includes the built-in plugins.
+- Plugins from a URL, unless the URL contains `latest`, or a `master` or `main` branch on a Git host
+  (a host name that contains `git`, like `raw.githubusercontent.com`).
+
+When set to `0`, plugins are downloaded and replaced every time they're loaded.
 
 #### `community-tools`<VersionLabel version="0.62.0" />
 
@@ -472,7 +536,10 @@ pin-latest = "local"
 
 When enabled, we collect anonymous usage statistics for tool installs and uninstalls. This helps us
 prioritize which tools to support, what tools or their versions may be broken, the plugins currently
-in use, and more. Defaults to `true`.
+in use, and more. Defaults to `true` or `PROTO_TELEMETRY`.
+
+Telemetry is also disabled when the [`DO_NOT_TRACK`](https://donottrack.sh/) environment variable is
+set to anything other than an empty value, `0`, or `false`. <VersionLabel version="0.65.0" inline />
 
 ```toml title=".prototools"
 [settings]
@@ -576,6 +643,10 @@ to `true`.
 install-system-packages = false
 ```
 
+When not running as root, missing packages are installed with elevated privileges (`sudo` or
+`doas`) by default, including with `--yes` and in CI, and as the current user when running as
+root. <VersionLabel version="0.65.0" inline />
+
 #### `system-package-manager`
 
 Customize the system package manager to use when installing system packages and their dependencies.
@@ -615,6 +686,24 @@ should only be used if other settings have failed. Be sure you know what you're 
 ```toml title=".prototools"
 [settings.http]
 allow-invalid-certs = true
+```
+
+#### `allow-insecure-urls`<VersionLabel version="0.65.0" />
+
+When enabled, will allow downloads from, and redirects to, insecure `http://` URLs. Defaults to
+`false`.
+
+By default, insecure URLs are rejected, as a download and its checksum can both be replaced in
+transit. This applies to the download and checksum URLs of tools (after
+[`url-rewrites`](#url-rewrites) are applied), builds from source (source archives and repositories,
+builder repositories, and request scripts), backend sources, plugins, and redirects from a secure
+URL to an insecure one. Loopback hosts, like `localhost` and `127.0.0.1`, are always allowed.
+
+This is useful for an internal mirror that doesn't support TLS, but should otherwise be avoided.
+
+```toml title=".prototools"
+[settings.http]
+allow-insecure-urls = true
 ```
 
 #### `proxies`
@@ -684,6 +773,56 @@ The timeout in milliseconds to wait for a ping against a host to resolve. Defaul
 timeout = 500
 ```
 
+### `[settings.trust]`<VersionLabel version="0.65.0" />
+
+Can be used to [trust](#trust) configurations without running [`proto trust`](./commands/trust) in
+each repository, or setting `PROTO_TRUSTED_PATHS`. Set it once per machine, for example from an
+onboarding script, dotfiles, or a container image.
+
+These settings are _only_ applied from the `user` (`~/.prototools`) and `global`
+(`~/.proto/.prototools`) configurations, regardless of the [resolution mode](#resolution-mode). They
+are ignored in every other configuration, even a trusted one, as a cloned repository could
+otherwise trust itself, and commands warn when a configuration sets them (except tool commands and
+activation). [`proto diagnose`](./commands/diagnose) reports them as well.
+
+:::info
+
+The `user` configuration is only loaded when the current directory is within the home directory,
+after symlinks are resolved. For directories outside of it, like a dev container's `/workspaces`, or
+a `~/work` directory that is a symlink to another disk, use the `global` configuration instead.
+
+:::
+
+#### `dangerously-allow-all`
+
+When enabled, trusts every configuration on the machine, including those in repositories that are
+cloned in the future, which can then execute code. Only enable this where everything is already
+trusted, like a dev container or a throwaway VM. Defaults to `false`.
+
+```toml title="~/.proto/.prototools"
+[settings.trust]
+dangerously-allow-all = true
+```
+
+When set in both configurations, the `user` configuration takes precedence, so it can disable a
+`global` setting.
+
+#### `paths`
+
+A list of directories, in which every configuration (including those in sub-directories) is trusted,
+like the repositories that are cloned into `~/work`. Paths must be absolute, or start with `~` for
+the home directory. Relative paths are ignored with a warning. When set in both configurations, the
+lists are merged.
+
+```toml title="~/.prototools"
+[settings.trust]
+paths = ["~/work", "/opt/company"]
+```
+
+> Avoid listing the home directory itself (like `~`), or a directory that contains it (like `/`), as
+> that trusts nearly every configuration on the machine. [`proto diagnose`](./commands/diagnose)
+> warns when it does.
+
 ### `[shell]`<VersionLabel version="0.56.0" />
 
 #### `aliases`<VersionLabel version="0.56.0" />
@@ -743,6 +882,9 @@ settings to be defined side-by-side.
 plugin = "github://your-org/example"
 setting = true
 ```
+
+> A `plugin` can't be configured for `proto` itself (`[backends.proto]`), and fails to load the
+> configuration. <VersionLabel version="0.65.0" inline />
 
 ### `[backends.*.env]`<VersionLabel version="0.53.0" />
 
@@ -814,6 +956,10 @@ settings to be defined side-by-side.
 [tools.my-tool]
 plugin = "https://raw.githubusercontent.com/my/tool/master/proto-plugin.toml"
 ```
+
+> A `plugin` can't be configured for `proto` itself (`[tools.proto]`), as it's the plugin that proto
+> installs and upgrades itself with, and fails to load the configuration. Other settings in
+> `[tools.proto]` are still allowed. <VersionLabel version="0.65.0" inline />
 
 #### `requires`<VersionLabel version="0.64.0" />
 

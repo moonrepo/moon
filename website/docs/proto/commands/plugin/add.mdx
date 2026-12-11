@@ -19,11 +19,18 @@ $ proto plugin add node "https://github.com/moonrepo/node-plugin/releases/latest
 By default this will update the [closest](../../config#closest) `.prototools` file, starting from
 the current directory and traversing upwards. <VersionLabel version="0.63.0" />
 
+The plugin is loaded before it's added, and the configuration is only updated once it loads
+successfully. A relative `file://` locator is loaded from the directory of the configuration that
+it's written to (not the current directory), and URLs have [`url-rewrites`](../../config#url-rewrites)
+applied, exactly as they will be once configured. The `proto` identifier is reserved for proto's own
+plugin, and can't be added. <VersionLabel version="0.65.0" />
+
 Plugins are a [security-sensitive setting](../../config#security-sensitive-settings). If the
 configuration file had no security-sensitive settings before the plugin was added, it will be
 [trusted](../../config#trust) automatically, as you asked for the plugin. Otherwise, a configuration
 that is not yet trusted will remain untrusted, and must be trusted with
 [`proto trust`](../trust) before the plugin is loaded. <VersionLabel version="0.63.0" />
+When a configuration is trusted automatically, a warning is displayed. <VersionLabel version="0.65.0" inline />
 
 > Tools in the official [community plugins](../../plugins#community-plugins) registry are resolved
 > by ID, and do not need to be added. <VersionLabel version="0.62.0" inline />

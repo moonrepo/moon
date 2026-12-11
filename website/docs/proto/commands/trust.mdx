@@ -50,6 +50,18 @@ Trusted config /Users/name/Projects/example/.prototools. Its security-sensitive 
 > configuration are applied without needing to trust it again.
 > [Learn more about trust](../config#trust).
 
+Since trust is recorded by path, a record for a path that no longer exists would trust a different
+repository that is cloned to the same path in the future. Those records are removed whenever a path
+is trusted, and the removed paths are listed. <VersionLabel version="0.65.0" />
+
+:::tip
+
+To trust every repository within a directory, like `~/work`, without running this command in each
+one, configure the [`[settings.trust]`](../config#settingstrust) setting in your user or global
+configuration instead. <VersionLabel version="0.65.0" inline />
+
+:::
+
 ### Arguments
 
 - `[path]` - Configuration file, or directory of configuration files, to trust. Either absolute, or

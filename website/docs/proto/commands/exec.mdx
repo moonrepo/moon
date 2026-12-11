@@ -23,20 +23,40 @@ $ proto exec node@24.2 pnpm@10 -- pnpm run dev
 
 ### Shell support
 
-By default, the command will not be executed in a shell, and will be excuted in the context of the
-parent process. If you want to execute the command within a shell (using `-c`), you can use the
-`--shell` option.
+By default, the command will not be executed in a shell, and will be executed in the context of the
+parent process. Every argument is passed to the command as-is, including shell syntax within it, like
+`;`, `|`, `$VAR`, or `$(...)`. <VersionLabel version="0.65.0" />
+
+```shell
+$ proto exec node -- node -e 'console.log("a"); console.log("b")'
+```
+
+A shell is only used when an argument is _exactly_ one of the following operators: `|`, `||`, `&&`,
+`;`, `>`, `>>`, `<`, `2>`, `2>>`, or `2>&1`. Every other argument is quoted, so an operator must be a
+separate argument (`>` `out.txt`, not `>out.txt`). Remember to quote operators in your own shell, so
+that they're passed to proto, instead of being interpreted.
+
+```shell
+$ proto exec node -- node --version '>' version.txt
+```
+
+To execute the command within a specific shell (using `-c`), use the `--shell` option. Arguments are
+still quoted, so variables and globs are _not_ expanded.
 
 ```shell
 $ proto exec node pnpm --shell bash -- <command>
 ```
 
-If your command contains special characters, complex expressions, or shell specific syntax, you may
-need to pass `--raw` to avoid quoting/escaping issues.
+If your command contains shell specific syntax, like variables, globs, or complex expressions, pass
+`--raw` to pass the command line to the shell as-is, without quoting or escaping. A raw command is
+always executed through a shell, which is the default shell when `--shell` is not provided.
 
 ```shell
-$ proto exec node pnpm --shell bash --raw -- <command>
+$ proto exec node pnpm --raw -- "pnpm build && pnpm test"
 ```
+
+> Before v0.65, a command was executed through a shell without quoting whenever an argument contained
+> shell syntax, and `--shell` expanded variables and globs within arguments.
 
 Furthermore, if you want to launch an interactive shell session with the activated environment, you
 can pass the shell command itself as the exec command.
@@ -54,5 +74,5 @@ $ proto exec node pnpm -- bash
 
 - `--tools-from-config` - Inherit tools to initialize from `.prototools` configs, instead of passing
   an explicit list.
-- `--raw` - Execute the command as-is without quoting or escaping when using `--shell`.
+- `--raw` - Execute the command as-is through a shell, without quoting or escaping.
 - `--shell` - Shell to execute the command with (e.g. `bash` or `pwsh`).

@@ -2,6 +2,8 @@
 title: setup
 ---
 
+import VersionLabel from '@site/src/components/Docs/VersionLabel';
+
 The `proto setup` command will setup proto in your current shell by modifying an applicable profile
 file and appending proto's bin directory to `PATH`. If a shell could not be detected, you'll be
 prompted to select one.
@@ -44,11 +46,23 @@ During setup, the following profiles will be searched or prompted for.
   - `~/.zshenv`
   - `~/.zshrc`
 
+The profile is considered set up when it already contains a line that adds proto to `PATH`
+(ignoring comments). If the profile only sets `PROTO_HOME`, the `PATH` line is added, while the
+custom `PROTO_HOME` is kept. <VersionLabel version="0.65.0" />
+
+When `--no-modify-profile` is passed on Unix, the lines to add to a profile are printed
+instead. <VersionLabel version="0.65.0" />
+
 ### Windows support
 
 In addition to updating a shell profile file (most likely PowerShell), we'll also modify the `PATH`
 (or `Path`) system environment variable, by prepending the `~/.proto/shims` and `~/.proto/bin`
 paths.
+
+Entries are compared as a whole (case-insensitively, regardless of quotes, a trailing separator, and
+with variables like `%USERPROFILE%` expanded), the type of the `PATH` registry value is kept, and the
+change is broadcast to other programs, so that terminals started from Explorer (like from the Start
+menu or taskbar) have proto on `PATH` without signing out. <VersionLabel version="0.65.0" />
 
 If you would like to opt-out of this behavior, pass the `--no-modify-path` flag.
 

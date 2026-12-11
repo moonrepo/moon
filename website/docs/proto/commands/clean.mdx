@@ -20,6 +20,10 @@ $ proto clean plugins
 > Cleaning stale tools does _not_ remove records from [lockfiles](../lockfile), as
 > the version may still be required by a configuration, or in use on other machines.
 
+Versions that are currently being installed (or built from source) by another process are skipped.
+Plugins are considered used whenever they're loaded from the cache, even on file systems that don't
+update access times (like `noatime` mounts). <VersionLabel version="0.65.0" />
+
 ### Trust records<VersionLabel version="0.63.0" />
 
 The `trust` target removes [trust](../config#trust) records for configuration files and directories
@@ -31,7 +35,8 @@ $ proto clean trust
 ```
 
 Unlike other targets, this is not based on age, so `--days` has no effect. These records are also
-removed when cleaning everything (the default).
+removed when cleaning everything (the default), and by
+[`proto trust`](./trust). <VersionLabel version="0.65.0" inline />
 
 ### Arguments
 

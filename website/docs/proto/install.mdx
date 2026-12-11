@@ -3,6 +3,7 @@ title: Install proto
 ---
 
 import HeaderLabel from '@site/src/components/Docs/HeaderLabel';
+import VersionLabel from '@site/src/components/Docs/VersionLabel';
 import NextSteps from '@site/src/components/NextSteps';
 
 <HeaderLabel text="1 min" />
@@ -93,6 +94,10 @@ rename the file after downloading, and apply the executable bit (`chmod +x`) on 
 
 To upgrade proto, run the [`proto upgrade`](./commands/upgrade) command, or re-run the install
 scripts above.
+
+If proto was installed by a package manager, like Homebrew, Cargo, or Nix, upgrade it with that
+package manager instead, as `proto upgrade` only upgrades proto within `~/.proto/bin`, and fails
+otherwise. <VersionLabel version="0.65.0" inline />
 
 ## Uninstalling
 

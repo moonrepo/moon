@@ -181,9 +181,12 @@ The following fields are available:
 - `archive_prefix` - If the tool is distributed as an archive (zip, tar, etc), this is the name of
   the direct folder within the archive that contains the tool, and will be removed when unpacking
   the archive. If there is no prefix folder within the archive, this setting can be omitted.
-- `download_url` (required) - A secure URL to download the tool/archive.
+- `download_url` (required) - A secure URL to download the tool/archive. Insecure `http://` URLs are
+  rejected, unless the user enables
+  [`allow-insecure-urls`](./config#allow-insecure-urls). <VersionLabel version="0.65.0" inline />
 - `download_name` - File name of the archive to download. If not provided, will attempt to extract
-  it from the URL.
+  it from the URL. Only the file name is used, so parent directories (`../`) are dropped.
+  <VersionLabel version="0.65.0" inline />
 - `checksum` - The checksum hash itself. Will be used if no other option was provided.
   <VersionLabel version="0.47.0" />
 - `checksum_url` - A secure URL to download the checksum file for verification. If the tool does not
@@ -191,7 +194,8 @@ The following fields are available:
 - `checksum_public_key` - Public key used for verifying checksums. Only used for `.minisig`
   (minisign), and `.sig` / `.asc` (GPG) files. <VersionLabel version="0.61.0" />
 - `post_script` - A script file, relative from the install directory, to execute after the prebuilt
-  has been installed.
+  has been installed. A script that isn't executable is made executable before it's run.
+  <VersionLabel version="0.65.0" inline />
 - `post_script_args` - A list of arguments to pass to the post-install script when executing it.
   <VersionLabel version="0.58.0" />
 - `variant` - The name of the build that was chosen, when the tool distributes more than one build
@@ -403,11 +407,17 @@ pub fn locate_executables(
 > The main executable of the tool must be marked as primary, either with
 > `ExecutableConfig::new_primary`, or setting the `ExecutableConfig.primary` field to true.
 
+Each executable's name (the map key) must be a single file name, and can't be `proto` or
+`proto-shim`, as those are reserved for proto's own binaries. Each executable path must be relative
+to, and within, the installation directory. <VersionLabel version="0.65.0" inline />
+
 Furthermore, the `locate_executables` function can define a list of lookups for the globals
 installation directory. proto will loop through each lookup, and return the first directory that
 exists on the current file system. proto will also expand environment variables in the format of
-`$VAR_NAME`. If a variable is not defined, or has an empty value, the lookup will be skipped. To
-demonstrate this, we'll use [Deno](https://deno.land/manual@v1.35.0/tools/script_installer).
+`$VAR_NAME` (including lowercase names, like `$npm_config_prefix`), and a leading `~`, `~/`, or `~\`
+to the home directory. If a variable is not defined, or has an empty value, or the lookup isn't an
+absolute path after expansion, the lookup will be skipped. <VersionLabel version="0.65.0" inline />
+To demonstrate this, we'll use [Deno](https://deno.land/manual@v1.35.0/tools/script_installer).
 
 ```rust
 #[plugin_fn]

@@ -1466,6 +1466,578 @@ mod git {
         }
 
         #[tokio::test]
+        async fn returns_changes_when_head_is_behind_base() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["add", "existing.txt"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-m", "Modify"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            // The merge base is the head itself, so a merge-base diff is empty.
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", "master")
+                    .await
+                    .unwrap(),
+                ChangedFiles {
+                    files: create_changed_map(
+                        [ChangedStatus::Modified, ChangedStatus::Staged],
+                        ["existing.txt"]
+                    ),
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_changes_when_head_is_behind_base_with_refs_heads_prefix() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            // Simulate `master` and `feature` having been fetched from a
+            // remote, mirroring the detached checkout in
+            // `resolves_base_with_refs_heads_prefix_in_detached_head`.
+            sandbox.run_git(|cmd| {
+                cmd.args(["update-ref", "refs/remotes/origin/master", "master"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["add", "existing.txt"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-m", "Modify"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["update-ref", "refs/remotes/origin/feature", "feature"]);
+            });
+
+            // Detach HEAD and drop the local branches, leaving only the
+            // remote-tracking refs. The base is given as a fully qualified
+            // ref and the head as a short name, while the head sits behind
+            // the base.
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "--detach"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["branch", "-D", "master", "feature"]);
+            });
+
+            // Neither short name resolves here, so the merge base, the
+            // direct diff, and the head must all use commits resolved
+            // through the remote-tracking refs, not the bare names.
+            assert_eq!(
+                git.get_changed_files_between_revisions("refs/heads/feature", "master")
+                    .await
+                    .unwrap(),
+                ChangedFiles {
+                    files: create_changed_map(
+                        [ChangedStatus::Modified, ChangedStatus::Staged],
+                        ["existing.txt"]
+                    ),
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_only_head_changes_when_branches_have_diverged() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["add", "existing.txt"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-m", "Modify"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            // Master diverges, so the merge base is the common ancestor
+            // and the direct diff must not trigger here.
+            sandbox.create_file("master.txt", "master");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["add", "master.txt"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-m", "Add master file"]);
+            });
+
+            // Only master's own change is reported.
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", "master")
+                    .await
+                    .unwrap(),
+                ChangedFiles {
+                    files: create_changed_map(
+                        [ChangedStatus::Added, ChangedStatus::Staged],
+                        ["master.txt"]
+                    ),
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_base_changes_when_head_has_no_commits_of_its_own() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            // The head branch is cut from master and gets no commits.
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            // Master moves ahead with a lockfile change.
+            sandbox.create_file("package-lock.json", "lockfile");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["add", "package-lock.json"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-m", "Bump lockfile"]);
+            });
+
+            // The head has no commits of its own, so the files that differ
+            // are the base's changes since the branch point. The lockfile
+            // exists only on the base, so the diff reads as deleted.
+            assert_eq!(
+                git.get_changed_files_between_revisions("master", "feature")
+                    .await
+                    .unwrap(),
+                ChangedFiles {
+                    files: create_changed_map(
+                        [ChangedStatus::Deleted, ChangedStatus::Staged],
+                        ["package-lock.json"]
+                    ),
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_nothing_when_head_is_head() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-am", "Modify"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            // HEAD means the working tree, so nothing changed.
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", "HEAD")
+                    .await
+                    .unwrap(),
+                ChangedFiles::default()
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_nothing_when_head_is_at_alias() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-am", "Modify"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            // `@` is git's alias for HEAD, so it means the working tree.
+            // Without the alias check the direct diff would report
+            // feature's change.
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", "@")
+                    .await
+                    .unwrap(),
+                ChangedFiles::default()
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_nothing_for_an_empty_head_when_working_tree_is_clean() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-am", "Modify"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            // An empty head means the working tree, which is clean at
+            // master, so nothing changed even though feature is ahead.
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", "")
+                    .await
+                    .unwrap(),
+                ChangedFiles::default()
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_changes_when_head_is_a_direct_sha() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-am", "Modify"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            // The SHA of master is the merge base, so the base must be
+            // diffed against it directly.
+            let output = std::process::Command::new("git")
+                .args(["rev-parse", "master"])
+                .current_dir(sandbox.path())
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let head_sha = String::from_utf8(output.stdout).unwrap();
+            let head_sha = head_sha.trim();
+
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", head_sha)
+                    .await
+                    .unwrap(),
+                ChangedFiles {
+                    files: create_changed_map(
+                        [ChangedStatus::Modified, ChangedStatus::Staged],
+                        ["existing.txt"]
+                    ),
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_error_when_head_does_not_resolve() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-am", "Modify"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            // A head that resolves nowhere must error, not silently return
+            // an empty diff: the merge base probe swallows the failure,
+            // so the rev-parse check is what surfaces it. The error must
+            // name the revision, so a bare exit code is not enough.
+            let error = git
+                .get_changed_files_between_revisions("feature", "does-not-exist")
+                .await
+                .unwrap_err();
+            assert!(
+                error.to_string().contains("does-not-exist"),
+                "error should name the revision that failed to resolve: {error}"
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_error_when_head_is_not_a_commit() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-am", "Modify"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            // The tree of master is a valid revision for `git diff` but
+            // not a commit, so the rev-parse check must reject it instead
+            // of diffing against it. The error must name the revision.
+            let output = std::process::Command::new("git")
+                .args(["rev-parse", "master^{tree}"])
+                .current_dir(sandbox.path())
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let tree_sha = String::from_utf8(output.stdout).unwrap();
+            let tree_sha = tree_sha.trim();
+
+            let error = git
+                .get_changed_files_between_revisions("feature", tree_sha)
+                .await
+                .unwrap_err();
+            assert!(
+                error.to_string().contains(tree_sha),
+                "error should name the revision that is not a commit: {error}"
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_changes_when_head_is_an_annotated_tag() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-am", "Modify"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            // An annotated tag must resolve to its commit, not the tag
+            // object: `rev-parse` on the tag alone returns the tag object
+            // OID, which never equals the merge base.
+            sandbox.run_git(|cmd| {
+                cmd.args(["tag", "-a", "v1", "-m", "Release 1"]);
+            });
+
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", "v1")
+                    .await
+                    .unwrap(),
+                ChangedFiles {
+                    files: create_changed_map(
+                        [ChangedStatus::Modified, ChangedStatus::Staged],
+                        ["existing.txt"]
+                    ),
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_changes_when_head_is_a_lightweight_tag() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-am", "Modify"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["tag", "v1-light"]);
+            });
+
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", "v1-light")
+                    .await
+                    .unwrap(),
+                ChangedFiles {
+                    files: create_changed_map(
+                        [ChangedStatus::Modified, ChangedStatus::Staged],
+                        ["existing.txt"]
+                    ),
+                }
+            );
+        }
+
+        // Runs a git command in `dir`, failing the test with stderr when
+        // the command exits non-zero.
+        fn run_git_in(dir: &std::path::Path, args: &[&str]) {
+            let output = std::process::Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "git {} failed in {}: {}",
+                args.join(" "),
+                dir.display(),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        // Removes a temp dir on drop: the source dir lives outside the
+        // sandbox, so the sandbox itself does not clean it up.
+        struct TempDirGuard<'a>(&'a std::path::Path);
+
+        impl Drop for TempDirGuard<'_> {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(self.0);
+            }
+        }
+
+        // Tests in one binary share a PID, so the counter keeps the
+        // submodule source dir names unique.
+        static SUB_SRC_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+        #[tokio::test]
+        async fn returns_submodule_changes_when_head_is_behind_base() {
+            let sandbox = create_sandbox("changed");
+            sandbox.enable_git();
+
+            // Submodule source repo, kept outside the fixture working tree.
+            let sub_src = std::env::temp_dir().join(format!(
+                "moon-sub-{}-{}",
+                std::process::id(),
+                SUB_SRC_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            ));
+            let _ = fs::remove_dir_all(&sub_src);
+            fs::create_dir_all(&sub_src).unwrap();
+            let _sub_guard = TempDirGuard(&sub_src);
+            run_git_in(&sub_src, &["init", "-b", "master"]);
+            run_git_in(&sub_src, &["config", "user.email", "test@test.test"]);
+            run_git_in(&sub_src, &["config", "user.name", "Test"]);
+            fs::write(sub_src.join("sub.txt"), "one\n").unwrap();
+            run_git_in(&sub_src, &["add", "sub.txt"]);
+            run_git_in(&sub_src, &["commit", "-m", "Add sub.txt"]);
+
+            // Add it as a submodule on master and commit the pointer.
+            run_git_in(
+                sandbox.path(),
+                &[
+                    "-c",
+                    "protocol.file.allow=always",
+                    "submodule",
+                    "add",
+                    sub_src.to_str().unwrap(),
+                    "submodules/sub",
+                ],
+            );
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-m", "Add submodule"]);
+            });
+
+            // Advance the submodule pointer on a feature branch.
+            fs::write(sub_src.join("sub.txt"), "two\n").unwrap();
+            run_git_in(&sub_src, &["commit", "-am", "Update sub.txt"]);
+            let output = std::process::Command::new("git")
+                .args(["rev-parse", "master"])
+                .current_dir(&sub_src)
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let sub_head = String::from_utf8(output.stdout).unwrap();
+            let sub_head = sub_head.trim().to_owned();
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+            // The submodule clone does not have the new commit yet, so
+            // fetch it from the source repo before checking it out.
+            run_git_in(&sandbox.path().join("submodules/sub"), &["fetch", "origin"]);
+            run_git_in(
+                &sandbox.path().join("submodules/sub"),
+                &["checkout", &sub_head],
+            );
+            sandbox.run_git(|cmd| {
+                cmd.args(["add", "submodules/sub"]);
+            });
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-m", "Bump submodule"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+
+            // Git must be loaded after the submodule is added so the
+            // submodule trees are enumerated.
+            let git = Git::load(sandbox.path(), "master", &["origin".into()]).unwrap();
+
+            // Without the direct diff the submodule trees match and the
+            // change is missed.
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", "master")
+                    .await
+                    .unwrap(),
+                ChangedFiles {
+                    files: create_changed_map(
+                        [ChangedStatus::Modified, ChangedStatus::Staged],
+                        ["submodules/sub/sub.txt"]
+                    ),
+                }
+            );
+        }
+
+        #[tokio::test]
         async fn resolves_base_with_refs_heads_prefix_in_detached_head() {
             // Reproduces Azure DevOps pull request builds: the base is provided
             // as a fully qualified `refs/heads/<branch>` ref while the checkout

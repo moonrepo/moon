@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2412fc37.js" defer="defer"></script>
-<script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.8f85a1fe.js" defer="defer"></script>
+<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -41,15 +41,40 @@ is pinned to the <a class="" href="/docs/proto/config#closest">closest</a> <code
 </li>
 <li class=""><code>uninstall_tool</code> - Uninstall a tool with a specified version.</li>
 <li class=""><code>list_tool_versions</code> - List available and installed versions for a tool.</li>
-<li class=""><code>get_config</code> - Get the current proto configuration.</li>
+<li class=""><code>get_config</code> - Get the current proto configuration, with credentials redacted.</li>
 </ul>
+<p>Each tool declares whether it&#x27;s read-only or destructive, which clients can use to decide which
+calls require approval. Invalid arguments, like an unknown tool or an invalid version, are returned
+as tool errors, so that the model can correct them. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.65.0</span></p>
+<h4 class="anchor anchorTargetStickyNavbar_tleR" id="restricted-installs">Restricted installs<span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.65.0</span><a href="#restricted-installs" class="hash-link" aria-label="Direct link to restricted-installs" title="Direct link to restricted-installs" translate="no">​</a></h4>
+<p>An MCP client may act on untrusted input, like a prompt injection within a file it has read, so the
+<code>install_tool</code> tool is restricted to tools that you&#x27;ve already chosen. It refuses to install:</p>
+<ul>
+<li class="">proto itself. Use <a class="" href="/docs/proto/commands/upgrade"><code>proto upgrade</code></a> instead.</li>
+<li class="">A package for a <a class="" href="/docs/proto/tool-spec#backends">backend</a> (like <code>npm:typescript</code>), or a tool that isn&#x27;t
+built-in (like a community tool), unless a <a class="" href="/docs/proto/config#trust">trusted</a> configuration pins a
+version for it, or (for a tool) configures its plugin.</li>
+</ul>
+<p>Additionally, the configuration that a version is pinned to is never
+<a class="" href="/docs/proto/config#trusted-configurations">trusted automatically</a>, and the <code>PROTO_IMMUTABLE_LOCKFILE</code>
+environment variable is honored.</p>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="resources">Resources<a href="#resources" class="hash-link" aria-label="Direct link to Resources" title="Direct link to Resources" translate="no">​</a></h3>
 <p>The server also exposes the following resources:</p>
 <ul>
-<li class=""><code>proto://config</code> - Configuration loaded for the current working directory.</li>
-<li class=""><code>proto://env</code> - The current proto environment, store paths, variables, and more.</li>
-<li class=""><code>proto://tools</code> - List of installed tools and their versions.</li>
+<li class=""><code>proto://config</code> - Configuration loaded for the current working directory, with credentials
+redacted.</li>
+<li class=""><code>proto://env</code> - The current proto environment, store paths, the names of the environment
+variables that proto sets, and more.</li>
+<li class=""><code>proto://tools</code> - List of installed tools and their versions, read from the store.</li>
 </ul>
+<p>Each resource has a title, description, and MIME type. The configuration is loaded for every
+request, instead of once when the server starts, so changes to configuration files (and
+<a class="" href="/docs/proto/commands/trust"><code>proto trust</code></a>) apply to the next request. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.65.0</span></p>
+<blockquote>
+<p>Before v0.65, the <code>proto://env</code> resource included the <em>values</em> of environment variables (in its
+<code>envVars</code> field), which could include the contents of <code>.env</code> files, and tokens interpolated from
+the environment.</p>
+</blockquote>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="options">Options<a href="#options" class="hash-link" aria-label="Direct link to Options" title="Direct link to Options" translate="no">​</a></h3>
 <ul>
 <li class=""><code>--info</code> - Display server information and list available tools and resources, then exit.</li>

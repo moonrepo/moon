@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2412fc37.js" defer="defer"></script>
-<script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.8f85a1fe.js" defer="defer"></script>
+<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -30,13 +30,17 @@ default, it will remove items that haven&#x27;t been used in the last 30 days.</
 <p>Cleaning stale tools does <em>not</em> remove records from <a class="" href="/docs/proto/lockfile">lockfiles</a>, as
 the version may still be required by a configuration, or in use on other machines.</p>
 </blockquote>
+<p>Versions that are currently being installed (or built from source) by another process are skipped.
+Plugins are considered used whenever they&#x27;re loaded from the cache, even on file systems that don&#x27;t
+update access times (like <code>noatime</code> mounts). <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.65.0</span></p>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="trust-records">Trust records<span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.63.0</span><a href="#trust-records" class="hash-link" aria-label="Direct link to trust-records" title="Direct link to trust-records" translate="no">​</a></h3>
 <p>The <code>trust</code> target removes <a class="" href="/docs/proto/config#trust">trust</a> records for configuration files and directories
 that no longer exist. This is important, as a record for a deleted path would otherwise trust a
 <em>different</em> repository that is cloned to the same path in the future.</p>
 <div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ proto clean trust</span><br></div></code></pre></div></div>
 <p>Unlike other targets, this is not based on age, so <code>--days</code> has no effect. These records are also
-removed when cleaning everything (the default).</p>
+removed when cleaning everything (the default), and by
+<a class="" href="/docs/proto/commands/trust"><code>proto trust</code></a>. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 inline-block ml-1">v0.65.0</span></p>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="arguments">Arguments<a href="#arguments" class="hash-link" aria-label="Direct link to Arguments" title="Direct link to Arguments" translate="no">​</a></h3>
 <ul>
 <li class=""><code>[target]</code> - Type of target. Accepts <code>cache</code>, <code>plugins</code>, <code>temp</code>, <code>tools</code>, or <code>trust</code>

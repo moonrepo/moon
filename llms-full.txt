@@ -18167,6 +18167,10 @@ be used instead, the latter accepting a `DownloadFileInput` for full control (li
 Requests are made with proto's own HTTP client, so they respect
 [`[settings.http]`](/docs/proto/config#settingshttp) and `.netrc` configuration.
 
+The destination must be within the directories that plugins can access (like proto's store, the
+home directory, and the current directory), as with any other file that a plugin writes. Paths are
+resolved before they're checked, so a path containing `..` can't leave them. (proto v0.65+)
+
 > This host function is only available in proto v0.61 and above.
 
 #### Sending requests
@@ -18297,7 +18301,9 @@ The location must be an organization + repository slug (owner/repo), and the rel
 
 If you are targeting releases in a monorepo, you can append the project name after the repository.
 The project name will be used as a prefix for tags, and will match `<name>@v?<version>` or
-`<name>-v?<version>` based tags.
+`<name>-v?<version>` based tags. When a release has multiple `.wasm` files or archives, the asset
+named after the project (like `<name>.wasm` or `<name>.tar.gz`) is preferred. Up to 1,000 tags are
+searched. (proto v0.65+)
 
 ```toml
 "github://moonrepo/example-repo/project-name"
@@ -20623,7 +20629,9 @@ current directory and traversing upwards. Pass `--to` to customize the location.
 ### Arguments
 
 - `<tool>` - Type of tool.
-- `<alias>` - Name of the alias. Supports alphanumeric chars.
+- `<alias>` - Name of the alias. Supports alphanumeric chars. Names that are read as a version
+  instead of an alias, like `v1`, `x`, or `canary`, are rejected, as the alias would never be used.
+  Use words instead, like `work` or `lts-20`. <VersionLabel version="0.65.0" inline />
 - `<version>` - Version to map to the alias.
 
 ## Options
@@ -20691,6 +20699,10 @@ $ proto clean plugins
 > Cleaning stale tools does _not_ remove records from [lockfiles](../lockfile), as
 > the version may still be required by a configuration, or in use on other machines.
 
+Versions that are currently being installed (or built from source) by another process are skipped.
+Plugins are considered used whenever they're loaded from the cache, even on file systems that don't
+update access times (like `noatime` mounts). <VersionLabel version="0.65.0" />
+
 ### Trust records<VersionLabel version="0.63.0" />
 
 The `trust` target removes [trust](../config#trust) records for configuration files and directories
@@ -20702,7 +20714,8 @@ $ proto clean trust
 ```
 
 Unlike other targets, this is not based on age, so `--days` has no effect. These records are also
-removed when cleaning everything (the default).
+removed when cleaning everything (the default), and by
+[`proto trust`](./trust). <VersionLabel version="0.65.0" inline />
 
 ### Arguments
 
@@ -20857,6 +20870,13 @@ security-sensitive settings, as those are not applied, and are labeled with "(un
 
 <VersionLabel version="0.63.0" />
 
+Since this output is often shared in issues, credentials are replaced with `<redacted>`: the user and
+password of proxy URLs in [`[settings.http]`](../../config#settingshttp), and the values of
+environment variables (in [`[env]`](../../config#env), and a tool's or backend's `env`) whose names
+suggest a secret, like `API_TOKEN` or `DB_PASSWORD`. Pass `--reveal` to show them.
+
+<VersionLabel version="0.65.0" />
+
 ```
 $ proto debug config
 
@@ -20895,6 +20915,9 @@ Final configuration ────────────────────
 ### Options
 
 - `--json` - Print the list in JSON format.
+- `--raw` - Dump the raw configuration objects, without redacting credentials.
+- `--reveal` - Show credentials, like proxy passwords and secret environment variables.
+  <VersionLabel version="0.65.0" />
 
 ---
 
@@ -20904,6 +20927,10 @@ Final configuration ────────────────────
 
 The `proto debug env` command will print information about your current proto environment. Primarily
 the store location, relevant file paths, and environment variables.
+
+Since this output is often shared in issues, the values of `PROTO_*` environment variables whose
+names suggest a secret are replaced with `<redacted>`, as are credentials within URLs. Pass `--reveal`
+to show them. <VersionLabel version="0.65.0" />
 
 ```
 $ proto debug env
@@ -20938,6 +20965,8 @@ Environment ──────────────────────�
 ### Options
 
 - `--json` - Print the list in JSON format.
+- `--raw` - Dump the raw environment objects.
+- `--reveal` - Show the values of secret environment variables. <VersionLabel version="0.65.0" />
 
 ---
 
@@ -20986,6 +21015,18 @@ The following are also reported as warnings: <VersionLabel version="0.64.0" />
 - On Windows, when symlinks can't be created in `~/.proto/bin`, as executables will be
   [copied instead](../workflows#binary-linking), which uses more disk space.
 
+The following are also reported as warnings: <VersionLabel version="0.65.0" />
+
+- When the [`settings.trust.dangerously-allow-all`](../config#dangerously-allow-all) setting is
+  enabled, as every configuration on the machine is trusted, including those in cloned
+  repositories.
+- When the [`settings.trust.paths`](../config#paths) setting includes your home directory, or a
+  directory that contains it (like `~` or `/`).
+- Configuration files that set [`[settings.trust]`](../config#settingstrust), which is ignored
+  outside of the user and global configurations.
+- [Version aliases](../config#toolsaliases) that are never used, as their name is read as a version
+  instead of an alias, like `v1`, `x`, or `canary`.
+
 ### Options
 
 - `--shell` - The shell to diagnose (will detect automatically).
@@ -21014,20 +21055,40 @@ $ proto exec node@24.2 pnpm@10 -- pnpm run dev
 
 ### Shell support
 
-By default, the command will not be executed in a shell, and will be excuted in the context of the
-parent process. If you want to execute the command within a shell (using `-c`), you can use the
-`--shell` option.
+By default, the command will not be executed in a shell, and will be executed in the context of the
+parent process. Every argument is passed to the command as-is, including shell syntax within it, like
+`;`, `|`, `$VAR`, or `$(...)`. <VersionLabel version="0.65.0" />
+
+```shell
+$ proto exec node -- node -e 'console.log("a"); console.log("b")'
+```
+
+A shell is only used when an argument is _exactly_ one of the following operators: `|`, `||`, `&&`,
+`;`, `>`, `>>`, `<`, `2>`, `2>>`, or `2>&1`. Every other argument is quoted, so an operator must be a
+separate argument (`>` `out.txt`, not `>out.txt`). Remember to quote operators in your own shell, so
+that they're passed to proto, instead of being interpreted.
+
+```shell
+$ proto exec node -- node --version '>' version.txt
+```
+
+To execute the command within a specific shell (using `-c`), use the `--shell` option. Arguments are
+still quoted, so variables and globs are _not_ expanded.
 
 ```shell
 $ proto exec node pnpm --shell bash -- <command>
 ```
 
-If your command contains special characters, complex expressions, or shell specific syntax, you may
-need to pass `--raw` to avoid quoting/escaping issues.
+If your command contains shell specific syntax, like variables, globs, or complex expressions, pass
+`--raw` to pass the command line to the shell as-is, without quoting or escaping. A raw command is
+always executed through a shell, which is the default shell when `--shell` is not provided.
 
 ```shell
-$ proto exec node pnpm --shell bash --raw -- <command>
+$ proto exec node pnpm --raw -- "pnpm build && pnpm test"
 ```
+
+> Before v0.65, a command was executed through a shell without quoting whenever an argument contained
+> shell syntax, and `--shell` expanded variables and globs within arguments.
 
 Furthermore, if you want to launch an interactive shell session with the activated environment, you
 can pass the shell command itself as the exec command.
@@ -21045,7 +21106,7 @@ $ proto exec node pnpm -- bash
 
 - `--tools-from-config` - Inherit tools to initialize from `.prototools` configs, instead of passing
   an explicit list.
-- `--raw` - Execute the command as-is without quoting or escaping when using `--shell`.
+- `--raw` - Execute the command as-is through a shell, without quoting or escaping.
 - `--shell` - Shell to execute the command with (e.g. `bash` or `pwsh`).
 
 ---
@@ -21141,6 +21202,22 @@ After a successful install, proto will remove
 is still configured, but whose requirement no longer matches the configuration. Records for ad-hoc
 installs are never pruned.
 
+### Downloads<VersionLabel version="0.65.0" />
+
+Tools are only downloaded from secure `https://` URLs (after
+[`url-rewrites`](../config#url-rewrites) are applied), including their checksum files, the sources
+of builds from source, and redirects. Loopback hosts (like `localhost`) are allowed, and the
+[`allow-insecure-urls`](../config#allow-insecure-urls) setting can be used to allow others, like a
+mirror without TLS.
+
+Downloads are streamed to disk, and never pass through the HTTP request cache, so installing a
+version again (like after [`proto uninstall`](./uninstall)) downloads it again. Once downloaded, and
+[verified](../lockfile#checksum-verification), a pre-built is unpacked into a temporary directory,
+and only moved into place once complete. Unpacked files never keep group or other write access, and
+links that point outside of the unpacked directory are skipped. An install also fails when the
+tool's primary executable doesn't exist afterwards, instead of succeeding with an install that can't
+run.
+
 ### Handling plugin hooks
 
 Some tools run [post-install hooks](../tools) that support arbitrary arguments that can be passed
@@ -21153,8 +21230,10 @@ $ proto install go -- --no-gobin
 ### Re-installing
 
 If a tool has already been installed, pass `--force` to install it again. The pre-built archive and
-its checksum file are downloaded as they currently exist upstream, instead of using copies from the
-HTTP request cache, which are kept for up to 7 days. <VersionLabel version="0.64.0" />
+its checksum file are downloaded as they currently exist upstream. <VersionLabel version="0.64.0" />
+
+The existing install is kept until the new one is complete, and is restored if the reinstall fails,
+so files that the new version no longer has are never left behind. <VersionLabel version="0.65.0" />
 
 ```shell
 $ proto install node 24 --force
@@ -21176,8 +21255,7 @@ otherwise the install will fail. Requirements that form a cycle are also an erro
 
 ### Options
 
-- `--force` - Force install, even if already installed. Also bypasses the HTTP request cache.
-  <VersionLabel version="0.64.0" inline />
+- `--force` - Force install, even if already installed.
 - `--immutable-lockfile` - Error if the [lockfile](../lockfile) is missing a record or would be
   modified. Also supports the `PROTO_IMMUTABLE_LOCKFILE` environment variable.
   <VersionLabel version="0.61.0" />
@@ -21413,15 +21491,43 @@ The server exposes the following tools to MCP clients:
   <VersionLabel version="0.63.0" inline />
 - `uninstall_tool` - Uninstall a tool with a specified version.
 - `list_tool_versions` - List available and installed versions for a tool.
-- `get_config` - Get the current proto configuration.
+- `get_config` - Get the current proto configuration, with credentials redacted.
+
+Each tool declares whether it's read-only or destructive, which clients can use to decide which
+calls require approval. Invalid arguments, like an unknown tool or an invalid version, are returned
+as tool errors, so that the model can correct them. <VersionLabel version="0.65.0" />
+
+#### Restricted installs<VersionLabel version="0.65.0" />
+
+An MCP client may act on untrusted input, like a prompt injection within a file it has read, so the
+`install_tool` tool is restricted to tools that you've already chosen. It refuses to install:
+
+- proto itself. Use [`proto upgrade`](./upgrade) instead.
+- A package for a [backend](../tool-spec#backends) (like `npm:typescript`), or a tool that isn't
+  built-in (like a community tool), unless a [trusted](../config#trust) configuration pins a
+  version for it, or (for a tool) configures its plugin.
+
+Additionally, the configuration that a version is pinned to is never
+[trusted automatically](../config#trusted-configurations), and the `PROTO_IMMUTABLE_LOCKFILE`
+environment variable is honored.
 
 ### Resources
 
 The server also exposes the following resources:
 
-- `proto://config` - Configuration loaded for the current working directory.
-- `proto://env` - The current proto environment, store paths, variables, and more.
-- `proto://tools` - List of installed tools and their versions.
+- `proto://config` - Configuration loaded for the current working directory, with credentials
+  redacted.
+- `proto://env` - The current proto environment, store paths, the names of the environment
+  variables that proto sets, and more.
+- `proto://tools` - List of installed tools and their versions, read from the store.
+
+Each resource has a title, description, and MIME type. The configuration is loaded for every
+request, instead of once when the server starts, so changes to configuration files (and
+[`proto trust`](./trust)) apply to the next request. <VersionLabel version="0.65.0" />
+
+> Before v0.65, the `proto://env` resource included the _values_ of environment variables (in its
+> `envVars` field), which could include the contents of `.env` files, and tokens interpolated from
+> the environment.
 
 ### Options
 
@@ -21539,11 +21645,18 @@ $ proto plugin add node "https://github.com/moonrepo/node-plugin/releases/latest
 By default this will update the [closest](../../config#closest) `.prototools` file, starting from
 the current directory and traversing upwards. <VersionLabel version="0.63.0" />
 
+The plugin is loaded before it's added, and the configuration is only updated once it loads
+successfully. A relative `file://` locator is loaded from the directory of the configuration that
+it's written to (not the current directory), and URLs have [`url-rewrites`](../../config#url-rewrites)
+applied, exactly as they will be once configured. The `proto` identifier is reserved for proto's own
+plugin, and can't be added. <VersionLabel version="0.65.0" />
+
 Plugins are a [security-sensitive setting](../../config#security-sensitive-settings). If the
 configuration file had no security-sensitive settings before the plugin was added, it will be
 [trusted](../../config#trust) automatically, as you asked for the plugin. Otherwise, a configuration
 that is not yet trusted will remain untrusted, and must be trusted with
 [`proto trust`](../trust) before the plugin is loaded. <VersionLabel version="0.63.0" />
+When a configuration is trusted automatically, a warning is displayed. <VersionLabel version="0.65.0" inline />
 
 > Tools in the official [community plugins](../../plugins#community-plugins) registry are resolved
 > by ID, and do not need to be added. <VersionLabel version="0.62.0" inline />
@@ -21888,11 +22001,23 @@ During setup, the following profiles will be searched or prompted for.
   - `~/.zshenv`
   - `~/.zshrc`
 
+The profile is considered set up when it already contains a line that adds proto to `PATH`
+(ignoring comments). If the profile only sets `PROTO_HOME`, the `PATH` line is added, while the
+custom `PROTO_HOME` is kept. <VersionLabel version="0.65.0" />
+
+When `--no-modify-profile` is passed on Unix, the lines to add to a profile are printed
+instead. <VersionLabel version="0.65.0" />
+
 ### Windows support
 
 In addition to updating a shell profile file (most likely PowerShell), we'll also modify the `PATH`
 (or `Path`) system environment variable, by prepending the `~/.proto/shims` and `~/.proto/bin`
 paths.
+
+Entries are compared as a whole (case-insensitively, regardless of quotes, a trailing separator, and
+with variables like `%USERPROFILE%` expanded), the type of the `PATH` registry value is kept, and the
+change is broadcast to other programs, so that terminals started from Explorer (like from the Start
+menu or taskbar) have proto on `PATH` without signing out. <VersionLabel version="0.65.0" />
 
 If you would like to opt-out of this behavior, pass the `--no-modify-path` flag.
 
@@ -22054,6 +22179,18 @@ Trusted config /Users/name/Projects/example/.prototools. Its security-sensitive 
 > configuration are applied without needing to trust it again.
 > [Learn more about trust](../config#trust).
 
+Since trust is recorded by path, a record for a path that no longer exists would trust a different
+repository that is cloned to the same path in the future. Those records are removed whenever a path
+is trusted, and the removed paths are listed. <VersionLabel version="0.65.0" />
+
+:::tip
+
+To trust every repository within a directory, like `~/work`, without running this command in each
+one, configure the [`[settings.trust]`](../config#settingstrust) setting in your user or global
+configuration instead. <VersionLabel version="0.65.0" inline />
+
+:::
+
 ### Arguments
 
 - `[path]` - Configuration file, or directory of configuration files, to trust. Either absolute, or
@@ -22114,6 +22251,12 @@ _all_ applicable lockfiles, as the version may be pinned in multiple configurati
 which is unpinned). When uninstalling all versions, the tool is removed from all applicable
 lockfiles. Afterwards, [orphaned records](../lockfile#orphaned-records) are pruned from the
 lockfiles that were loaded. <VersionLabel version="0.61.0" />
+
+When uninstalling all versions, only the versions that proto tracks are uninstalled, and the tool's
+directory in `~/.proto/tools` is removed. This is important for tools that install versions outside
+of `~/.proto`, like Rust's `~/.rustup/toolchains`, where everything that proto didn't install is
+left alone. The command will fail if a version of the tool is currently being installed by another
+process. <VersionLabel version="0.65.0" />
 
 ### Arguments
 
@@ -22177,8 +22320,11 @@ $ proto untrust ./path/to/.prototools
 
 Trust can come from multiple sources, so after untrusting, proto will let you know if the
 configuration files are _still_ trusted through another source: a parent directory that was also
-trusted, a directory listed in the `PROTO_TRUSTED_PATHS` environment variable, or because a CI
-environment was detected. [Learn more about trust](../config#trusted-configurations).
+trusted, a directory listed in the `PROTO_TRUSTED_PATHS` environment variable, a directory listed
+in the [`settings.trust.paths`](../config#paths) setting or the
+[`settings.trust.dangerously-allow-all`](../config#dangerously-allow-all) setting (in the user or
+global configuration) <VersionLabel version="0.65.0" inline />, or because a CI environment was
+detected. [Learn more about trust](../config#trusted-configurations).
 
 ```
 $ proto untrust .prototools
@@ -22212,10 +22358,33 @@ $ proto upgrade 0.39.0
 
 :::info
 
-The previous binary will be moved to `~/.proto/tools/proto/<version>`, while the new binary will be
-installed to `~/.proto/bin`.
+The new version will be installed to `~/.proto/tools/proto/<version>`, and its binaries will then
+replace the `proto` and `proto-shim` binaries in `~/.proto/bin`.
 
 :::
+
+### Verifying the new version<VersionLabel version="0.65.0" />
+
+Before replacing anything, proto runs `proto --version` of the new version, and keeps the current
+binaries if it fails, or prints another version. For example, a Linux build that requires a newer
+glibc than the machine has will never replace a working proto.
+
+Both `proto` and `proto-shim` are then copied next to the current binaries, and only moved into
+place once both copies succeeded, so a failure (like a full disk) never leaves a truncated `proto`,
+or a new `proto` without its `proto-shim`. On Unix, they're replaced atomically.
+
+### Installed by a package manager<VersionLabel version="0.65.0" />
+
+proto only upgrades itself in `~/.proto/bin` (or `$PROTO_HOME/bin`). If the running `proto` is
+outside of that directory, like when it was installed with Homebrew, Cargo, or Nix, the command will
+fail, and you should upgrade it with the package manager that installed it instead.
+
+```
+Unable to upgrade proto, as the running executable /opt/homebrew/bin/proto is outside of /Users/name/.proto/bin, where proto upgrades itself.
+```
+
+> A version of proto that a repository [pins](../config#lock-proto-version) is still upgraded in
+> `~/.proto/bin`.
 
 ### Arguments
 
@@ -22328,6 +22497,10 @@ throughout the command line and proto's own settings.
 
 > Local is a bit of a misnomer as a `.prototools` file can theoretically exist in any directory, but
 > when reading/writing to a file, `local` refers to the current working directory.
+
+On Unix, a `.prototools` (or `.protolock`) file that was created by another user, in a directory
+that anyone can write to (like `/tmp`), is ignored, instead of applying to every directory below
+it. <VersionLabel version="0.65.0" inline />
 
 ### Closest<VersionLabel version="0.63.0" />
 
@@ -22444,6 +22617,12 @@ the lookup order would be the following when `PROTO_ENV=production`:
 
 > The global `~/.proto/.prototools` file does not support environment modes.
 
+During [version detection](./detection), a version pinned in a directory's `.prototools.<env>` or
+`.prototools` file takes precedence over an ecosystem file (like `.nvmrc`) in the same directory, as
+it does without an environment. Before v0.65, the ecosystem file took precedence when the
+directory's `.prototools.<env>` file didn't exist, or didn't pin the
+tool. <VersionLabel version="0.65.0" inline />
+
 Each configuration file also owns its own [lockfile](./lockfile#environment-scopes), so
 `.prototools.production` is locked to `.protolock.production`, while `.prototools` remains locked
 to `.protolock`. <VersionLabel version="0.61.0" />
@@ -22503,30 +22682,32 @@ The following settings are only applied once a configuration file has been trust
 - The [`proto` version pin](#lock-proto-version).
 - Version pins for tools that are _not_ built-in, as loading them downloads and executes a
   third-party plugin. This includes tools from the
-  [community registry](./plugins#community-plugins), and tools using the
-  [`asdf` backend](./tool-spec#asdf).
+  [community registry](./plugins#community-plugins).
+- Version pins for tools using a [backend](./tool-spec#backends), including the built-in `npm`,
+  `cargo`, and `asdf` backends, as the configuration chooses the package, and installing it runs the
+  package's install scripts (or build script). <VersionLabel version="0.65.0" inline />
 - All [`[settings]`](#settings), except for `detect-strategy`, `pin-latest`, `telemetry`, and
   `unstable-lockfile`.
 
 While the following are _always_ applied, regardless of trust:
 
-- Version pins for [built-in tools](./tools#official-built-in), and tools using the `npm` and `cargo`
-  backends.
+- Version pins for [built-in tools](./tools#official-built-in).
 - Version aliases in [`[tools.*.aliases]`](#toolsaliases).
 - The [`detect-strategy`](#detect-strategy), [`pin-latest`](#pin-latest),
   [`telemetry`](#telemetry), and [`unstable-lockfile`](#unstable-lockfile) settings.
 
-```toml title=".prototools"
-# Always applied
-node = "24"
-"npm:typescript" = "5"
+> Before v0.65, version pins for tools using the `npm` and `cargo` backends were always applied.
 
+```toml title=".prototools"
+node = "24" # Always applied
+shfmt = "3.14.0" # Requires trust
+"npm:typescript" = "5" # Requires trust
+
+# Always applied
 [tools.node.aliases]
 work = "22"
 
 # Requires trust
-shfmt = "3.14.0"
-
 [env]
 NODE_OPTIONS = "--require ./setup.js"
 
@@ -22542,12 +22723,21 @@ A configuration file is trusted when any of the following is true:
   configurations are always trusted.
 - The file itself, or a directory it's within, was trusted with [`proto trust`](./commands/trust).
   Trusting a directory also trusts all of its sub-directories.
+- It's within a directory listed in the [`settings.trust.paths`](#paths) setting of the `user` or
+  `global` configuration, or the [`settings.trust.dangerously-allow-all`](#dangerously-allow-all)
+  setting is enabled there. <VersionLabel version="0.65.0" inline />
 - It's within a directory listed in the `PROTO_TRUSTED_PATHS` environment variable. Multiple
   directories are separated like `PATH` (`:` on Unix, `;` on Windows), which is handy for trusting
-  everything in a workspace directory that only contains your own code.
+  everything in a workspace directory that only contains your own code. Relative paths (like `.`)
+  are ignored with a warning, as they would trust a different directory depending on the current
+  directory. <VersionLabel version="0.65.0" inline />
 - proto is running in CI, where the checked out repository _is_ the code being built, and there's
-  no one around to trust it. CI is detected from the `CI` environment variable, or a CI provider's
-  specific variables, so avoid setting `CI` in your shell profile!
+  no one around to trust it. CI is detected from the `CI` environment variable (when it's not empty
+  or `false`), so avoid setting `CI` in your shell profile! On a CI provider that doesn't set `CI`
+  (like Jenkins), set `CI=true` or `PROTO_TRUSTED_PATHS`.
+
+> Before v0.65, CI was also detected from a CI provider's specific variables, like `VERCEL`,
+> `BUILD_ID`, or `JENKINS_URL`.
 
 ```shell
 # Trust the current directory, and everything within it
@@ -22569,13 +22759,35 @@ Some other things worth knowing:
 - When proto adds security-sensitive settings to a configuration that had none (for example, with
   [`proto plugin add`](./commands/plugin/add)), the file is trusted automatically, as you asked for
   them. A configuration that was already untrusted stays untrusted.
+  - This only happens when you chose to write to the configuration, like with `proto pin` or
+    `proto install --pin`, and proto warns whenever it trusts a configuration this way. A
+    configuration chosen by the [`pin-latest`](#pin-latest) setting (which an untrusted
+    configuration can set), or by the [MCP server](./commands/mcp), is never trusted
+    automatically. <VersionLabel version="0.65.0" inline />
 - Symlinked directories are resolved before checking trust, but symlinked configuration files are
   not. A `.prototools` that is a symlink to a trusted file is _not_ trusted itself.
 - The `CI` and `PROTO_TRUSTED_PATHS` variables are ignored when they were exported by a previous
   activation (through `[env]`), so a trusted configuration can't trust other configurations.
 - Trust records are stored in `~/.proto/trust`. Records for paths that no longer exist can be
   removed with [`proto clean trust`](./commands/clean), so that a different repository cloned to the
-  same path later on is not trusted.
+  same path later on is not trusted. [`proto trust`](./commands/trust) removes them as well.
+  <VersionLabel version="0.65.0" inline />
+
+### Trusting your own repositories<VersionLabel version="0.65.0" />
+
+Running [`proto trust`](./commands/trust) in every repository you clone gets old fast. Instead, the
+[`[settings.trust]`](#settingstrust) setting can be configured once per machine (for example, from
+your dotfiles, an onboarding script, or a container image), and trusts every configuration within
+the listed directories.
+
+```toml title="~/.prototools"
+[settings.trust]
+paths = ["~/work"]
+```
+
+These settings are only applied from the configurations that you own, the `user`
+(`~/.prototools`) and `global` (`~/.proto/.prototools`) configurations. They're ignored in every
+other configuration, even a trusted one, as a cloned repository could otherwise trust itself.
 
 ### Untrusted configurations
 
@@ -22641,6 +22853,11 @@ supported!
 Environment variables are a [security-sensitive setting](#security-sensitive-settings), so they're
 only applied once the configuration file has been [trusted](#trust). <VersionLabel version="0.63.0" inline />
 
+When exported by [`proto activate`](./commands/activate), each value is always a single word in the
+shell, so shell syntax within it (like `;` or `&`) is never evaluated, while `$VAR` references still
+expand. Names that aren't valid shell variable names (letters, numbers, and underscores, not starting
+with a number) are skipped with a warning. <VersionLabel version="0.65.0" inline />
+
 #### `file`<VersionLabel version="0.43.0" />
 
 This is a special field that points to a dotenv file, relative from the current configuration file,
@@ -22685,6 +22902,10 @@ tools and outdated plugins. Defaults to `false` or `PROTO_AUTO_CLEAN`.
 auto-clean = true
 ```
 
+Cleaning runs after [`proto install`](./commands/install), [`proto outdated`](./commands/outdated),
+[`proto regen`](./commands/regen), and [`proto status`](./commands/status). Before v0.65, it also ran
+after every [`proto activate`](./commands/activate), so on every prompt with activation.
+
 #### `builtin-backends`<VersionLabel version="0.60.0" />
 
 Can be used to customize the [built-in backends](./tool-spec#backends) within proto. Can disable all built-ins by passing `false`, or enabling a select few by name.
@@ -22726,6 +22947,17 @@ cache-duration = 3600
 
 > Before v0.61, this defaulted to 30 days. It was increased because of GitHub's unreliability, as
 > re-downloading a plugin that hasn't changed is a common source of transient install failures.
+
+Once a plugin has expired, it's downloaded again, and the cached plugin is only replaced once the
+download succeeds. If it fails, the cached plugin is used instead, with a warning. Some plugins can't
+change, so they're never downloaded again: <VersionLabel version="0.65.0" inline />
+
+- Plugins with an explicit version or tag, like `registry://ghcr.io/org/plugin:1.2.3` or
+  `github://org/repo@v1.2.3`, which includes the built-in plugins.
+- Plugins from a URL, unless the URL contains `latest`, or a `master` or `main` branch on a Git host
+  (a host name that contains `git`, like `raw.githubusercontent.com`).
+
+When set to `0`, plugins are downloaded and replaced every time they're loaded.
 
 #### `community-tools`<VersionLabel version="0.62.0" />
 
@@ -22779,7 +23011,10 @@ pin-latest = "local"
 
 When enabled, we collect anonymous usage statistics for tool installs and uninstalls. This helps us
 prioritize which tools to support, what tools or their versions may be broken, the plugins currently
-in use, and more. Defaults to `true`.
+in use, and more. Defaults to `true` or `PROTO_TELEMETRY`.
+
+Telemetry is also disabled when the [`DO_NOT_TRACK`](https://donottrack.sh/) environment variable is
+set to anything other than an empty value, `0`, or `false`. <VersionLabel version="0.65.0" inline />
 
 ```toml title=".prototools"
 [settings]
@@ -22883,6 +23118,10 @@ to `true`.
 install-system-packages = false
 ```
 
+When not running as root, missing packages are installed with elevated privileges (`sudo` or
+`doas`) by default, including with `--yes` and in CI, and as the current user when running as
+root. <VersionLabel version="0.65.0" inline />
+
 #### `system-package-manager`
 
 Customize the system package manager to use when installing system packages and their dependencies.
@@ -22922,6 +23161,24 @@ should only be used if other settings have failed. Be sure you know what you're 
 ```toml title=".prototools"
 [settings.http]
 allow-invalid-certs = true
+```
+
+#### `allow-insecure-urls`<VersionLabel version="0.65.0" />
+
+When enabled, will allow downloads from, and redirects to, insecure `http://` URLs. Defaults to
+`false`.
+
+By default, insecure URLs are rejected, as a download and its checksum can both be replaced in
+transit. This applies to the download and checksum URLs of tools (after
+[`url-rewrites`](#url-rewrites) are applied), builds from source (source archives and repositories,
+builder repositories, and request scripts), backend sources, plugins, and redirects from a secure
+URL to an insecure one. Loopback hosts, like `localhost` and `127.0.0.1`, are always allowed.
+
+This is useful for an internal mirror that doesn't support TLS, but should otherwise be avoided.
+
+```toml title=".prototools"
+[settings.http]
+allow-insecure-urls = true
 ```
 
 #### `proxies`
@@ -22991,6 +23248,56 @@ The timeout in milliseconds to wait for a ping against a host to resolve. Defaul
 timeout = 500
 ```
 
+### `[settings.trust]`<VersionLabel version="0.65.0" />
+
+Can be used to [trust](#trust) configurations without running [`proto trust`](./commands/trust) in
+each repository, or setting `PROTO_TRUSTED_PATHS`. Set it once per machine, for example from an
+onboarding script, dotfiles, or a container image.
+
+These settings are _only_ applied from the `user` (`~/.prototools`) and `global`
+(`~/.proto/.prototools`) configurations, regardless of the [resolution mode](#resolution-mode). They
+are ignored in every other configuration, even a trusted one, as a cloned repository could
+otherwise trust itself, and commands warn when a configuration sets them (except tool commands and
+activation). [`proto diagnose`](./commands/diagnose) reports them as well.
+
+:::info
+
+The `user` configuration is only loaded when the current directory is within the home directory,
+after symlinks are resolved. For directories outside of it, like a dev container's `/workspaces`, or
+a `~/work` directory that is a symlink to another disk, use the `global` configuration instead.
+
+:::
+
+#### `dangerously-allow-all`
+
+When enabled, trusts every configuration on the machine, including those in repositories that are
+cloned in the future, which can then execute code. Only enable this where everything is already
+trusted, like a dev container or a throwaway VM. Defaults to `false`.
+
+```toml title="~/.proto/.prototools"
+[settings.trust]
+dangerously-allow-all = true
+```
+
+When set in both configurations, the `user` configuration takes precedence, so it can disable a
+`global` setting.
+
+#### `paths`
+
+A list of directories, in which every configuration (including those in sub-directories) is trusted,
+like the repositories that are cloned into `~/work`. Paths must be absolute, or start with `~` for
+the home directory. Relative paths are ignored with a warning. When set in both configurations, the
+lists are merged.
+
+```toml title="~/.prototools"
+[settings.trust]
+paths = ["~/work", "/opt/company"]
+```
+
+> Avoid listing the home directory itself (like `~`), or a directory that contains it (like `/`), as
+> that trusts nearly every configuration on the machine. [`proto diagnose`](./commands/diagnose)
+> warns when it does.
+
 ### `[shell]`<VersionLabel version="0.56.0" />
 
 #### `aliases`<VersionLabel version="0.56.0" />
@@ -23050,6 +23357,9 @@ settings to be defined side-by-side.
 plugin = "github://your-org/example"
 setting = true
 ```
+
+> A `plugin` can't be configured for `proto` itself (`[backends.proto]`), and fails to load the
+> configuration. <VersionLabel version="0.65.0" inline />
 
 ### `[backends.*.env]`<VersionLabel version="0.53.0" />
 
@@ -23121,6 +23431,10 @@ settings to be defined side-by-side.
 [tools.my-tool]
 plugin = "https://raw.githubusercontent.com/my/tool/master/proto-plugin.toml"
 ```
+
+> A `plugin` can't be configured for `proto` itself (`[tools.proto]`), as it's the plugin that proto
+> installs and upgrades itself with, and fails to load the configuration. Other settings in
+> `[tools.proto]` are still allowed. <VersionLabel version="0.65.0" inline />
 
 #### `requires`<VersionLabel version="0.64.0" />
 
@@ -23645,6 +23959,10 @@ rename the file after downloading, and apply the executable bit (`chmod +x`) on 
 To upgrade proto, run the [`proto upgrade`](./commands/upgrade) command, or re-run the install
 scripts above.
 
+If proto was installed by a package manager, like Homebrew, Cargo, or Nix, upgrade it with that
+package manager instead, as `proto upgrade` only upgrades proto within `~/.proto/bin`, and fails
+otherwise. <VersionLabel version="0.65.0" inline />
+
 ## Uninstalling
 
 To uninstall proto, delete the `~/.proto` directory, and remove any `PROTO_HOME` references from
@@ -23716,7 +24034,10 @@ the next time records are written (typically by [`proto install`](./commands/ins
 should be committed to your version control system, so that other machines can make use of it.
 
 If the setting is later disabled or removed, the sibling `.protolock` file will automatically be
-deleted the next time proto runs.
+deleted the next time [`proto install`](./commands/install) (without `--immutable-lockfile`),
+[`proto lock`](./commands/lock), [`proto pin`](./commands/pin), [`proto unpin`](./commands/unpin), or
+[`proto uninstall`](./commands/uninstall) runs. Before v0.65, it was deleted by any command, or a
+shim. <VersionLabel version="0.65.0" inline />
 
 ## How it works
 
@@ -23809,6 +24130,12 @@ Records are created and updated when a tool is explicitly installed with
 and removed when uninstalled with [`proto uninstall`](./commands/uninstall). Do not edit this file
 manually — proto owns it entirely.
 
+A version that's already installed (for example, before the lockfile was enabled, or by another
+project) is also recorded, using the checksum that was verified when it was installed, without
+downloading it again. Each change is applied to the latest lockfile on disk while holding a lock, so
+installs running at the same time never drop each other's records, and the file is replaced
+atomically. A lockfile that is a symlink is never written through. <VersionLabel version="0.65.0" inline />
+
 ### Version resolution
 
 When a version requirement is being resolved — during an install, or when detecting versions for
@@ -23845,8 +24172,12 @@ system, architecture, and libc <VersionLabel version="0.63.0" inline /> must lin
 the install fails with an error — ensuring that the artifact installed on another machine (or in CI)
 is the same one that was originally locked.
 
+The download is verified _before_ it's unpacked, and before the plugin's post-install script runs,
+so an archive that doesn't match the lockfile is never extracted or
+executed. <VersionLabel version="0.65.0" inline />
+
 When a record is migrated to a new version (through the commands below), its checksum is removed,
-and will be re-populated on the next install.
+and will be re-populated on the next install, or by [`proto lock`](./commands/lock).
 
 For tools that distribute [GPG detached signatures](./wasm-plugin#verifying-with-gpg) instead of a
 hash, the record stores the fingerprint of the signer that was trusted, and a SHA-256 hash of the
@@ -23936,6 +24267,10 @@ $ proto install --immutable-lockfile
 - If the platform has been locked, but not for the [build variant](#build-variants) that this
   machine downloads, the install fails with an error that names the variant.
   <VersionLabel version="0.64.0" inline />
+- If the matching record has no checksum, like after the version was repinned with
+  [`proto pin`](./commands/pin) or [`proto outdated --update`](./commands/outdated), the install fails
+  with an error, as the download can't be verified. Run [`proto lock`](./commands/lock) to record
+  the missing checksums of every locked platform. <VersionLabel version="0.65.0" inline />
 
 This turns "the lockfile is out of date" into a build failure instead of a silent update. To
 populate the missing records, run the install again without the flag (on each platform that is
@@ -24205,6 +24540,10 @@ value is an object of the following options:
 
 This field supports both the required primary executable, and optional secondary executables. The
 primary executable must be marked with `primary = true`.
+
+An executable's name (the key) must be a single file name, and can't be `proto` or `proto-shim`, as
+those are reserved for proto's own binaries. An `exe-path` must be relative to, and within, the tool
+directory. <VersionLabel version="0.65.0" inline />
 
 <NonWasmTabs
   title="protostar"
@@ -25322,9 +25661,12 @@ The following fields are available:
 - `archive_prefix` - If the tool is distributed as an archive (zip, tar, etc), this is the name of
   the direct folder within the archive that contains the tool, and will be removed when unpacking
   the archive. If there is no prefix folder within the archive, this setting can be omitted.
-- `download_url` (required) - A secure URL to download the tool/archive.
+- `download_url` (required) - A secure URL to download the tool/archive. Insecure `http://` URLs are
+  rejected, unless the user enables
+  [`allow-insecure-urls`](./config#allow-insecure-urls). <VersionLabel version="0.65.0" inline />
 - `download_name` - File name of the archive to download. If not provided, will attempt to extract
-  it from the URL.
+  it from the URL. Only the file name is used, so parent directories (`../`) are dropped.
+  <VersionLabel version="0.65.0" inline />
 - `checksum` - The checksum hash itself. Will be used if no other option was provided.
   <VersionLabel version="0.47.0" />
 - `checksum_url` - A secure URL to download the checksum file for verification. If the tool does not
@@ -25332,7 +25674,8 @@ The following fields are available:
 - `checksum_public_key` - Public key used for verifying checksums. Only used for `.minisig`
   (minisign), and `.sig` / `.asc` (GPG) files. <VersionLabel version="0.61.0" />
 - `post_script` - A script file, relative from the install directory, to execute after the prebuilt
-  has been installed.
+  has been installed. A script that isn't executable is made executable before it's run.
+  <VersionLabel version="0.65.0" inline />
 - `post_script_args` - A list of arguments to pass to the post-install script when executing it.
   <VersionLabel version="0.58.0" />
 - `variant` - The name of the build that was chosen, when the tool distributes more than one build
@@ -25544,11 +25887,17 @@ pub fn locate_executables(
 > The main executable of the tool must be marked as primary, either with
 > `ExecutableConfig::new_primary`, or setting the `ExecutableConfig.primary` field to true.
 
+Each executable's name (the map key) must be a single file name, and can't be `proto` or
+`proto-shim`, as those are reserved for proto's own binaries. Each executable path must be relative
+to, and within, the installation directory. <VersionLabel version="0.65.0" inline />
+
 Furthermore, the `locate_executables` function can define a list of lookups for the globals
 installation directory. proto will loop through each lookup, and return the first directory that
 exists on the current file system. proto will also expand environment variables in the format of
-`$VAR_NAME`. If a variable is not defined, or has an empty value, the lookup will be skipped. To
-demonstrate this, we'll use [Deno](https://deno.land/manual@v1.35.0/tools/script_installer).
+`$VAR_NAME` (including lowercase names, like `$npm_config_prefix`), and a leading `~`, `~/`, or `~\`
+to the home directory. If a variable is not defined, or has an empty value, or the lookup isn't an
+absolute path after expansion, the lookup will be skipped. <VersionLabel version="0.65.0" inline />
+To demonstrate this, we'll use [Deno](https://deno.land/manual@v1.35.0/tools/script_installer).
 
 ```rust
 #[plugin_fn]
@@ -42051,3 +42400,328 @@ of changes.
   their configuration isn't trusted, and a warning names the tool and the ignored plugin.
 - Updated wasmtime to v49 (from 43).
 - Updated Rust to v1.100.0.
+
+---
+
+## proto v0.65 - .NET support, trust settings, and hardened security
+
+Some releases are all about shiny new features. This one is mostly about the floorboards. We
+audited proto from top to bottom (every download, every file it writes, every command it runs) and
+came out the other side with nearly 90 fixes and a much sturdier tool. Don't worry, there's new
+stuff too: .NET joins the toolchain, and trusting your own repositories just got a whole lot easier.
+
+<!--truncate-->
+
+## .NET support
+
+[.NET](https://dotnet.microsoft.com/) joins proto's built-in toolchain! The plugin installs .NET
+SDKs from Microsoft's published archives, and verifies each one against the SHA-512 checksum in the
+official release metadata.
+
+```shell
+$ proto install dotnet
+```
+
+Versions come from that release metadata, not from Git tags, so every published SDK back to 1.0 is
+available, previews included. The `lts`, `sts`, and `preview` aliases follow .NET's release
+cadence.
+
+```toml title=".prototools"
+dotnet = "lts"
+```
+
+Already have a [`global.json`](https://learn.microsoft.com/en-us/dotnet/core/tools/global-json)?
+proto reads it, and it doesn't stop at `sdk.version` either. `sdk.rollForward` is honored too, and
+is mapped to a version requirement the same way the .NET host reads it. For example, with
+`"version": "8.0.404"`:
+
+| `rollForward`                    | Requirement             |
+| -------------------------------- | ----------------------- |
+| `disable`                        | `8.0.404`               |
+| `patch`, `latestPatch`, or unset | `>=8.0.404 && <8.0.500` |
+| `feature`, `latestFeature`       | `~8.0.404`              |
+| `minor`, `latestMinor`           | `^8.0.404`              |
+| `major`, `latestMajor`           | `>=8.0.404`             |
+
+If that `<8.0.500` looks odd, it comes from .NET's
+[feature bands](https://github.com/moonrepo/plugins/tree/master/tools/dotnet#feature-bands). The
+hundreds digit of an SDK's patch version is its band, and bands are parallel product lines: 8.0.404
+and 8.0.130 are both current, and neither is newer than the other. A channel pin like `8.0` resolves
+to the highest band, so proto warns you when a pin spans bands. To stay on a single band, pin a
+range.
+
+```toml title=".prototools"
+dotnet = ">=8.0.400 && <8.0.500"
+```
+
+When activated, or run through proto, the plugin exports `DOTNET_ROOT`, so that MSBuild, the SDK
+resolvers, and global tools can find the SDK. Global tools (`~/.dotnet/tools`) are added to `PATH`
+too. And for mirrors and air-gapped networks, the
+[`metadata-url` and `dist-url`](https://github.com/moonrepo/plugins/tree/master/tools/dotnet#configuration)
+settings change where SDKs are found and downloaded from.
+
+> .NET support is still unstable, so please
+> [report any issues](https://github.com/moonrepo/plugins/issues) you run into!
+
+## Trusting your own repositories
+
+In [v0.63](./proto-v0.63), we introduced [trusted configurations](/docs/proto/config#trust): a local
+`.prototools` file must be trusted before its security-sensitive settings, like `[env]` and
+`[plugins]`, are applied. Safe? Absolutely. A little tedious when you clone a dozen repositories a
+week? Also absolutely. You could run [`proto trust`](/docs/proto/commands/trust) in each one, or
+export `PROTO_TRUSTED_PATHS` in your shell profile, but neither is something you can bake into a
+machine once and forget about.
+
+So we've added a [`[settings.trust]`](/docs/proto/config#settingstrust) setting. Set it once per
+machine, from your dotfiles, an onboarding script, or a container image, and you're done.
+
+```toml title="~/.prototools"
+[settings.trust]
+paths = ["~/work", "/opt/company"]
+```
+
+Every configuration within the listed [`paths`](/docs/proto/config#paths) is trusted, including
+repositories that you clone there in the future. Paths must be absolute, or start with `~` for your
+home directory.
+
+And for environments where everything is already trusted, like a dev container or a throwaway VM,
+there's [`dangerously-allow-all`](/docs/proto/config#dangerously-allow-all). Yes, the name is the
+warning.
+
+```toml title="~/.proto/.prototools"
+[settings.trust]
+dangerously-allow-all = true
+```
+
+### Where does it go?
+
+There's an important catch: these settings are only applied from configurations that _you_ own,
+the user (`~/.prototools`) and global (`~/.proto/.prototools`) configurations. They're ignored
+everywhere else, even in a trusted configuration, as a cloned repository could otherwise trust
+itself. That'd be a bit like a bouncer accepting a note that says "let me in", written by the person
+holding it.
+
+proto also only reads the user configuration when the current directory is within your home
+directory (after resolving symlinks). So for directories that live elsewhere, like a dev container's
+`/workspaces`, or a `~/work` that's a symlink to another disk, use the global configuration instead.
+
+Like everything else about trust, these settings are never silent.
+[`proto diagnose`](/docs/proto/commands/diagnose) warns when `dangerously-allow-all` is enabled,
+when `paths` includes your home directory (like `~` or `/`), and when a configuration's trust
+settings are being ignored. And [`proto untrust`](/docs/proto/commands/untrust) tells you when a
+configuration is _still_ trusted through these settings, and which configuration listed it.
+
+### Trust, tightened
+
+While we were in there, we plugged a few holes in trust. Some of these change behavior, so give them
+a read.
+
+- Version pins for every backend now require trust, [`npm`](/docs/proto/tool-spec#npm) and
+  [`cargo`](/docs/proto/tool-spec#cargo) included. The configuration chooses the package, and
+  installing it runs the package's install scripts (or build script).
+- All configurations are now only trusted in CI when the `CI` environment variable is set, and no
+  longer when only a provider's variable is (like `VERCEL` or `JENKINS_URL`), as your shell profile
+  could easily set one of those. On a provider that doesn't set `CI` (like Jenkins), set `CI=true`.
+- Relative paths in `PROTO_TRUSTED_PATHS` (like `.`) are now ignored with a warning. An entry of `.`
+  trusted every directory you ran a command in, which is... not what anyone wanted.
+- proto no longer trusts a configuration that the [`pin-latest`](/docs/proto/config#pin-latest)
+  setting chose to pin to, as an untrusted configuration can set it. A configuration is now only
+  trusted automatically when you chose the location explicitly (like with `proto pin` or `--pin`),
+  and proto warns whenever it does.
+- [`proto trust`](/docs/proto/commands/trust) now also removes trust for paths that no longer exist,
+  like [`proto clean trust`](/docs/proto/commands/clean#trust-records) does, so a different
+  repository cloned to that path later doesn't inherit it.
+- On Unix, configurations and lockfiles that _another_ user created in a world-writable directory
+  (like `/tmp`) are now ignored, instead of applying to every directory below it.
+
+## The audit
+
+Ok, onto the floorboards. We audited every flow in proto: install, download, verify, unpack, build,
+uninstall, clean, resolve, detect, lockfiles, pin, locate, link, shims, run, exec, plugin loading,
+the WASM host boundary, configuration loading, trust, activation, setup, upgrade, MCP, and
+telemetry. Each finding was reproduced, or traced through the code, before it was fixed.
+
+We won't walk through all of them (that's what the
+[changelog](https://github.com/moonrepo/proto/releases/tag/v0.65.0) is for), but here are the
+highlights, along with the handful of behavior changes that came with them.
+
+### HTTPS, and only HTTPS
+
+A download and its checksum, both served over plain `http://`, can both be swapped out in transit,
+which makes the checksum about as useful as a screen door on a submarine. So tools are no longer
+downloaded from insecure URLs. This covers download and checksum URLs (after
+[`url-rewrites`](/docs/proto/config#url-rewrites) are applied), builds from source, backend sources,
+plugins, and redirects from a secure URL to an insecure one. Loopback hosts, like `localhost` and
+`127.0.0.1`, are still allowed.
+
+Got an internal mirror without TLS? Opt in with the new
+[`allow-insecure-urls`](/docs/proto/config#allow-insecure-urls) setting.
+
+```toml title=".prototools"
+[settings.http]
+allow-insecure-urls = true
+```
+
+### Verify first, unpack second
+
+[Lockfile](/docs/proto/lockfile) verification got some important tightening.
+
+- Downloads are now verified against the checksum in `.protolock` _before_ they're unpacked, and
+  before the plugin's post-install script runs. Previously, a mismatching archive was extracted, and
+  its script executed, before the mismatch was reported. Yikes.
+- [`--immutable-lockfile`](/docs/proto/lockfile#immutable-lockfiles) now fails when a record has no
+  checksum, instead of installing an unverified download. Repinning a version removes its
+  checksums, so run [`proto lock`](/docs/proto/commands/lock) afterwards to fill them back in.
+- Pre-builts are unpacked into a staging directory, and moved into place once complete. A failed
+  `--force` reinstall now restores the previous install, instead of leaving you with half of one.
+- Unpacked files no longer keep group and other write access, and links that point outside of the
+  unpacked directory are skipped.
+
+### Safe to run in parallel
+
+Installing two Node.js versions in two terminals at the same time? Previously, they could overwrite
+each other's changes to the tool's manifest, so a version could vanish from proto's inventory, and
+then be removed by [`proto clean`](/docs/proto/commands/clean). Manifests, lockfiles, and
+configurations are now updated against the latest copy on disk, within a lock, and replaced
+atomically. `proto clean` and [`proto uninstall`](/docs/proto/commands/uninstall) also leave
+versions that are mid-install alone.
+
+### Secrets stay secret
+
+Let's talk about `~/.proto/cache/requests-v2`. proto's HTTP request cache stores the headers of a
+request alongside its response, and those headers included credentials, like the npm token from
+`.npmrc` that's sent when loading versions. In clear text. Requests with headers are no longer
+cached, and we recommend deleting the directory to remove anything that was cached before.
+
+```shell
+$ rm -rf ~/.proto/cache/requests-v2
+```
+
+Downloads no longer pass through the cache at all, which came with a nice bonus: installing a 1 GB
+tool used about 1.4 GB of memory, and now uses about 100 MB. The download progress bar actually
+moves now, too.
+
+A few other places were a little too chatty:
+
+- [`proto debug config`](/docs/proto/commands/debug/config) and
+  [`proto debug env`](/docs/proto/commands/debug/env), whose output often ends up pasted into
+  issues, now redact proxy passwords and secret-looking variables, unless you pass `--reveal`.
+- Trace logs (`--log trace`) of the host functions that plugins call now redact environment
+  variables and headers that look like credentials.
+- Usage [telemetry](/docs/proto/config#telemetry) now honors `DO_NOT_TRACK`, times out after 2
+  seconds instead of stalling your install, and only sends the file name of a plugin loaded from a
+  file, instead of its full path.
+
+### Quoting in `proto exec`
+
+[`proto exec`](/docs/proto/commands/exec) used to run a command through a shell, without quoting,
+whenever an argument contained shell syntax like `;`, `|`, or `$(...)`. That's a problem when an
+argument comes from somewhere else, like a branch name passed by a wrapper script. Every argument is
+now quoted, and a shell is only used when an argument is _exactly_ an operator, like `|`, `&&`, or
+`>`.
+
+```shell
+# Passed literally, shell syntax and all
+$ proto exec node -- node -e 'console.log("a"); console.log("b")'
+
+# Need the shell? Pass the command line as-is
+$ proto exec node pnpm --raw -- "pnpm build && pnpm test"
+```
+
+This means `--shell` no longer expands variables or globs in arguments, and a redirect must be its
+own argument (`>` `out.txt`, not `>out.txt`). Use `--raw` for either.
+
+[Shell activation](/docs/proto/workflows#shell-activation) got the same treatment. `[env]` values
+are now always a single word in every shell (while `$VAR` references still expand), and names that
+aren't valid shell variable names are skipped with a warning.
+
+### Upgrades that land on their feet
+
+[`proto upgrade`](/docs/proto/commands/upgrade) now runs `proto --version` of the new version
+before replacing anything, so a build that can't run on your machine (like one that requires a newer
+glibc) never replaces a working one. Both `proto` and `proto-shim` are then copied next to the
+current binaries, and only then moved into place, which is atomic on Unix.
+
+And if proto runs from outside of `~/.proto/bin`, like when it was installed with Homebrew, Cargo, or
+Nix, `proto upgrade` now fails, and asks you to upgrade with whatever installed it. Previously, it
+replaced the package manager's binary, and package managers tend to have feelings about that.
+
+### MCP, with guardrails
+
+The [`proto mcp`](/docs/proto/commands/mcp) server is driven by AI agents, which may be acting on
+untrusted input (say, a prompt injection hiding in a README). So the server got some guardrails.
+
+- The `install_tool` tool refuses to install proto itself, and refuses a backend package or a tool
+  that isn't built-in, unless a trusted configuration has configured it. It also no longer trusts
+  the configuration that it pins to.
+- Tools now declare whether they're read-only or destructive, which clients can use to decide what
+  needs your approval.
+- `get_config` and `proto://config` redact credentials, and `proto://env` lists the _names_ of the
+  environment variables that proto sets, instead of their values.
+- The configuration is loaded for every request, instead of once at startup, so `proto trust`,
+  `proto untrust`, and configuration changes apply immediately.
+- Clients of the 2026-07-28 protocol version, which discover the server instead of initializing a
+  session, are now supported.
+
+## Breaking changes
+
+Most of these were covered above, but here they are in one place.
+
+- **HTTP** - Tools, builds from source, backends, and plugins are no longer downloaded from
+  insecure `http://` URLs, except loopback hosts. Set
+  [`allow-insecure-urls`](/docs/proto/config#allow-insecure-urls) to allow them.
+- **HTTP** - Downloads are no longer cached, so installing a version again (like after
+  `proto uninstall`) downloads it again.
+- **Trust** - Version pins for every [backend](/docs/proto/tool-spec#backends) require trust,
+  including `npm` and `cargo`.
+- **Trust** - All configurations are only trusted in CI when `CI` is set, and relative paths in
+  `PROTO_TRUSTED_PATHS` are ignored.
+- **Detection** - With an environment (`PROTO_ENV`), a version pinned in a directory's `.prototools`
+  now takes precedence over an ecosystem file (like `.nvmrc`) in the same directory, as it already
+  did without an environment. Previously, the ecosystem file won when that directory's
+  `.prototools.<env>` didn't pin the tool, so CI could run a different version than development.
+- **Exec** - `--shell` no longer expands variables or globs in arguments, and redirects must be
+  separate arguments. Use `--raw` for a command line that the shell should interpret.
+- **Upgrade** - `proto upgrade` fails when proto runs from outside of `~/.proto/bin` (or
+  `PROTO_HOME`). A version of proto that a repository pins is still upgraded in `~/.proto/bin`.
+- **Aliases** - [`proto alias`](/docs/proto/commands/alias) rejects names that are read as a version
+  instead of an alias, like `v1`, `x`, or `canary`, as they never worked anyway.
+  [`proto diagnose`](/docs/proto/commands/diagnose) warns about existing aliases with these names.
+- **Config** - A `plugin` for proto itself, in `[tools.proto]` or `[backends.proto]`, now fails to
+  load the configuration, like `proto` in `[plugins]` already did.
+- **Build from source** - Missing system packages are now installed with elevated privileges
+  (`sudo` or `doas`) when not running as root.
+- **MCP** - The `proto://env` resource lists environment variable names in `envVars`, instead of a
+  map of their values.
+- **WASM API** - Removed the `pre_run` plugin hook, and its `HookFunction::PreRun`, `RunHook`, and
+  `RunHookResult` types. No built-in plugin used it, and a plugin that still exports it loads, but
+  it's never called. Use the `activate_environment` function to set environment variables and
+  paths instead.
+
+## Other changes
+
+View the [official release](https://github.com/moonrepo/proto/releases/tag/v0.65.0) for a full list
+of changes.
+
+- [`proto uninstall <tool>`](/docs/proto/commands/uninstall) now only uninstalls the versions that
+  proto tracks, for tools that install outside of `~/.proto` (like Rust's
+  `~/.rustup/toolchains`). Previously, `proto uninstall rust` deleted every rustup toolchain, even
+  when Rust was never installed with proto. Sorry about that!
+- Plugins with an explicit version or tag (like `github://org/repo@v1.2.3`, which includes the
+  built-in plugins) are no longer downloaded again once
+  [`cache-duration`](/docs/proto/config#cache-duration) expires, as they can't change. When a
+  download does fail, the cached plugin is used instead, with a warning.
+- The community plugins registry falls back to its cached copy when it can't be refreshed, like when
+  offline.
+- [`proto plugin add`](/docs/proto/commands/plugin/add) now checks that a plugin loads before adding
+  it to the configuration.
+- Building from source clones each builder (like `python-build`) into its own temporary directory,
+  so `~/.proto/builders` is no longer used, and can be deleted. System package managers are also
+  detected on derived Linux distributions, like Rocky Linux, AlmaLinux, and Amazon Linux.
+- [`proto setup --no-modify-profile`](/docs/proto/commands/setup) now prints the lines to add to your
+  shell profile on Unix, and on Windows, the `PATH` change is broadcast, so terminals started from
+  the Start menu pick it up without signing out.
+- The [`auto-clean`](/docs/proto/config#auto-clean) setting no longer runs a full clean after every
+  activation (so on every prompt). It now runs after `proto install`, `outdated`, `regen`, and
+  `status`.
+- Updated wasmtime to v50 (from 49).

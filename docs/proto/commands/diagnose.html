@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2412fc37.js" defer="defer"></script>
-<script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.8f85a1fe.js" defer="defer"></script>
+<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -46,6 +46,18 @@ been trusted, in which case the built-in or community plugin is used instead.</l
 themselves, and requirements that form a cycle.</li>
 <li class="">On Windows, when symlinks can&#x27;t be created in <code>~/.proto/bin</code>, as executables will be
 <a class="" href="/docs/proto/workflows#binary-linking">copied instead</a>, which uses more disk space.</li>
+</ul>
+<p>The following are also reported as warnings: <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.65.0</span></p>
+<ul>
+<li class="">When the <a class="" href="/docs/proto/config#dangerously-allow-all"><code>settings.trust.dangerously-allow-all</code></a> setting is
+enabled, as every configuration on the machine is trusted, including those in cloned
+repositories.</li>
+<li class="">When the <a class="" href="/docs/proto/config#paths"><code>settings.trust.paths</code></a> setting includes your home directory, or a
+directory that contains it (like <code>~</code> or <code>/</code>).</li>
+<li class="">Configuration files that set <a class="" href="/docs/proto/config#settingstrust"><code>[settings.trust]</code></a>, which is ignored
+outside of the user and global configurations.</li>
+<li class=""><a class="" href="/docs/proto/config#toolsaliases">Version aliases</a> that are never used, as their name is read as a version
+instead of an alias, like <code>v1</code>, <code>x</code>, or <code>canary</code>.</li>
 </ul>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="options">Options<a href="#options" class="hash-link" aria-label="Direct link to Options" title="Direct link to Options" translate="no">​</a></h3>
 <ul>

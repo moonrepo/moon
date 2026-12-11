@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2412fc37.js" defer="defer"></script>
-<script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.8f85a1fe.js" defer="defer"></script>
+<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -241,6 +241,9 @@ and <a href="https://docs.rs/warpgate_pdk/latest/warpgate_pdk/fn.download.html" 
 be used instead, the latter accepting a <code>DownloadFileInput</code> for full control (like custom headers).</p>
 <p>Requests are made with proto&#x27;s own HTTP client, so they respect
 <a class="" href="/docs/proto/config#settingshttp"><code>[settings.http]</code></a> and <code>.netrc</code> configuration.</p>
+<p>The destination must be within the directories that plugins can access (like proto&#x27;s store, the
+home directory, and the current directory), as with any other file that a plugin writes. Paths are
+resolved before they&#x27;re checked, so a path containing <code>..</code> can&#x27;t leave them. (proto v0.65+)</p>
 <blockquote>
 <p>This host function is only available in proto v0.61 and above.</p>
 </blockquote>
@@ -298,7 +301,9 @@ The location must be an organization + repository slug (owner/repo), and the rel
 <div class="language-toml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-toml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token string" style="color:#c9e166">&quot;github://moonrepo/example-repo&quot;</span><br></div></code></pre></div></div>
 <p>If you are targeting releases in a monorepo, you can append the project name after the repository.
 The project name will be used as a prefix for tags, and will match <code>&lt;name&gt;@v?&lt;version&gt;</code> or
-<code>&lt;name&gt;-v?&lt;version&gt;</code> based tags.</p>
+<code>&lt;name&gt;-v?&lt;version&gt;</code> based tags. When a release has multiple <code>.wasm</code> files or archives, the asset
+named after the project (like <code>&lt;name&gt;.wasm</code> or <code>&lt;name&gt;.tar.gz</code>) is preferred. Up to 1,000 tags are
+searched. (proto v0.65+)</p>
 <div class="language-toml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-toml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token string" style="color:#c9e166">&quot;github://moonrepo/example-repo/project-name&quot;</span><br></div></code></pre></div></div>
 <p>By default, the latest release will be used and cached for 7 days. If you&#x27;d prefer to target a
 specific release (preferred), append the release tag to the end of the location.</p>

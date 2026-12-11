@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2412fc37.js" defer="defer"></script>
-<script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.8f85a1fe.js" defer="defer"></script>
+<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -31,7 +31,9 @@ current directory and traversing upwards. Pass <code>--to</code> to customize th
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="arguments">Arguments<a href="#arguments" class="hash-link" aria-label="Direct link to Arguments" title="Direct link to Arguments" translate="no">​</a></h3>
 <ul>
 <li class=""><code>&lt;tool&gt;</code> - Type of tool.</li>
-<li class=""><code>&lt;alias&gt;</code> - Name of the alias. Supports alphanumeric chars.</li>
+<li class=""><code>&lt;alias&gt;</code> - Name of the alias. Supports alphanumeric chars. Names that are read as a version
+instead of an alias, like <code>v1</code>, <code>x</code>, or <code>canary</code>, are rejected, as the alias would never be used.
+Use words instead, like <code>work</code> or <code>lts-20</code>. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 inline-block ml-1">v0.65.0</span></li>
 <li class=""><code>&lt;version&gt;</code> - Version to map to the alias.</li>
 </ul>
 <h2 class="anchor anchorTargetStickyNavbar_tleR" id="options">Options<a href="#options" class="hash-link" aria-label="Direct link to Options" title="Direct link to Options" translate="no">​</a></h2>

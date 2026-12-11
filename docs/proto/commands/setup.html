@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2412fc37.js" defer="defer"></script>
-<script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.8f85a1fe.js" defer="defer"></script>
+<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -92,10 +92,19 @@ prompted to select one.</p>
 </ul>
 </li>
 </ul>
+<p>The profile is considered set up when it already contains a line that adds proto to <code>PATH</code>
+(ignoring comments). If the profile only sets <code>PROTO_HOME</code>, the <code>PATH</code> line is added, while the
+custom <code>PROTO_HOME</code> is kept. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.65.0</span></p>
+<p>When <code>--no-modify-profile</code> is passed on Unix, the lines to add to a profile are printed
+instead. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.65.0</span></p>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="windows-support">Windows support<a href="#windows-support" class="hash-link" aria-label="Direct link to Windows support" title="Direct link to Windows support" translate="no">​</a></h3>
 <p>In addition to updating a shell profile file (most likely PowerShell), we&#x27;ll also modify the <code>PATH</code>
 (or <code>Path</code>) system environment variable, by prepending the <code>~/.proto/shims</code> and <code>~/.proto/bin</code>
 paths.</p>
+<p>Entries are compared as a whole (case-insensitively, regardless of quotes, a trailing separator, and
+with variables like <code>%USERPROFILE%</code> expanded), the type of the <code>PATH</code> registry value is kept, and the
+change is broadcast to other programs, so that terminals started from Explorer (like from the Start
+menu or taskbar) have proto on <code>PATH</code> without signing out. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.65.0</span></p>
 <p>If you would like to opt-out of this behavior, pass the <code>--no-modify-path</code> flag.</p>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="options">Options<a href="#options" class="hash-link" aria-label="Direct link to Options" title="Direct link to Options" translate="no">​</a></h3>
 <ul>

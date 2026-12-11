@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2412fc37.js" defer="defer"></script>
-<script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.8f85a1fe.js" defer="defer"></script>
+<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -30,11 +30,17 @@ the <code>[plugins]</code> section of a chosen <code>.prototools</code>.</p>
 </blockquote>
 <p>By default this will update the <a class="" href="/docs/proto/config#closest">closest</a> <code>.prototools</code> file, starting from
 the current directory and traversing upwards. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.63.0</span></p>
+<p>The plugin is loaded before it&#x27;s added, and the configuration is only updated once it loads
+successfully. A relative <code>file://</code> locator is loaded from the directory of the configuration that
+it&#x27;s written to (not the current directory), and URLs have <a class="" href="/docs/proto/config#url-rewrites"><code>url-rewrites</code></a>
+applied, exactly as they will be once configured. The <code>proto</code> identifier is reserved for proto&#x27;s own
+plugin, and can&#x27;t be added. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.65.0</span></p>
 <p>Plugins are a <a class="" href="/docs/proto/config#security-sensitive-settings">security-sensitive setting</a>. If the
 configuration file had no security-sensitive settings before the plugin was added, it will be
 <a class="" href="/docs/proto/config#trust">trusted</a> automatically, as you asked for the plugin. Otherwise, a configuration
 that is not yet trusted will remain untrusted, and must be trusted with
-<a class="" href="/docs/proto/commands/trust"><code>proto trust</code></a> before the plugin is loaded. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.63.0</span></p>
+<a class="" href="/docs/proto/commands/trust"><code>proto trust</code></a> before the plugin is loaded. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.63.0</span>
+When a configuration is trusted automatically, a warning is displayed. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 inline-block ml-1">v0.65.0</span></p>
 <blockquote>
 <p>Tools in the official <a class="" href="/docs/proto/plugins#community-plugins">community plugins</a> registry are resolved
 by ID, and do not need to be added. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 inline-block ml-1">v0.62.0</span></p>

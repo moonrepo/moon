@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2412fc37.js" defer="defer"></script>
-<script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.8f85a1fe.js" defer="defer"></script>
+<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -60,6 +60,9 @@ rename the file after downloading, and apply the executable bit (<code>chmod +x<
 <h2 class="anchor anchorTargetStickyNavbar_tleR" id="upgrading">Upgrading<a href="#upgrading" class="hash-link" aria-label="Direct link to Upgrading" title="Direct link to Upgrading" translate="no">​</a></h2>
 <p>To upgrade proto, run the <a class="" href="/docs/proto/commands/upgrade"><code>proto upgrade</code></a> command, or re-run the install
 scripts above.</p>
+<p>If proto was installed by a package manager, like Homebrew, Cargo, or Nix, upgrade it with that
+package manager instead, as <code>proto upgrade</code> only upgrades proto within <code>~/.proto/bin</code>, and fails
+otherwise. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 inline-block ml-1">v0.65.0</span></p>
 <h2 class="anchor anchorTargetStickyNavbar_tleR" id="uninstalling">Uninstalling<a href="#uninstalling" class="hash-link" aria-label="Direct link to Uninstalling" title="Direct link to Uninstalling" translate="no">​</a></h2>
 <p>To uninstall proto, delete the <code>~/.proto</code> directory, and remove any <code>PROTO_HOME</code> references from
 your shell profile.</p>

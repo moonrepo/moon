@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2412fc37.js" defer="defer"></script>
-<script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.8f85a1fe.js" defer="defer"></script>
+<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -29,6 +29,11 @@
 which is unpinned). When uninstalling all versions, the tool is removed from all applicable
 lockfiles. Afterwards, <a class="" href="/docs/proto/lockfile#orphaned-records">orphaned records</a> are pruned from the
 lockfiles that were loaded. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.61.0</span></p>
+<p>When uninstalling all versions, only the versions that proto tracks are uninstalled, and the tool&#x27;s
+directory in <code>~/.proto/tools</code> is removed. This is important for tools that install versions outside
+of <code>~/.proto</code>, like Rust&#x27;s <code>~/.rustup/toolchains</code>, where everything that proto didn&#x27;t install is
+left alone. The command will fail if a version of the tool is currently being installed by another
+process. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v0.65.0</span></p>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="arguments">Arguments<a href="#arguments" class="hash-link" aria-label="Direct link to Arguments" title="Direct link to Arguments" translate="no">​</a></h3>
 <ul>
 <li class=""><code>&lt;tool&gt;</code> - Type of tool.</li>

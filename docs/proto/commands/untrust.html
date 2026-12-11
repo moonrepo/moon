@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2412fc37.js" defer="defer"></script>
-<script src="/assets/js/main.0e7fbb2c.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.8f85a1fe.js" defer="defer"></script>
+<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -29,8 +29,11 @@ files will be ignored.</p>
 <div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token comment" style="color:#97a1af;font-style:italic"># Untrust the current directory</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ proto untrust</span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token comment" style="color:#97a1af;font-style:italic"># Untrust a single file</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ proto untrust ./path/to/.prototools</span><br></div></code></pre></div></div>
 <p>Trust can come from multiple sources, so after untrusting, proto will let you know if the
 configuration files are <em>still</em> trusted through another source: a parent directory that was also
-trusted, a directory listed in the <code>PROTO_TRUSTED_PATHS</code> environment variable, or because a CI
-environment was detected. <a class="" href="/docs/proto/config#trusted-configurations">Learn more about trust</a>.</p>
+trusted, a directory listed in the <code>PROTO_TRUSTED_PATHS</code> environment variable, a directory listed
+in the <a class="" href="/docs/proto/config#paths"><code>settings.trust.paths</code></a> setting or the
+<a class="" href="/docs/proto/config#dangerously-allow-all"><code>settings.trust.dangerously-allow-all</code></a> setting (in the user or
+global configuration) <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 inline-block ml-1">v0.65.0</span>, or because a CI environment was
+detected. <a class="" href="/docs/proto/config#trusted-configurations">Learn more about trust</a>.</p>
 <div class="language-text codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-text codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ proto untrust .prototools</span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">Untrusted config /Users/name/Projects/example/.prototools. Its security-sensitive settings will no longer be applied.</span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">The config is still trusted, as /Users/name/Projects is trusted. Untrust it with proto untrust /Users/name/Projects</span><br></div></code></pre></div></div>
 <blockquote>
 <p>Paths that no longer exist can also be untrusted, but it&#x27;s easier to remove those with

@@ -2,11 +2,278 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
     <id>https://moonrepo.dev/blog</id>
     <title>moonrepo Blog</title>
-    <updated>2026-11-13T00:00:00.000Z</updated>
+    <updated>2026-12-10T00:00:00.000Z</updated>
     <generator>https://github.com/jpmonette/feed</generator>
     <link rel="alternate" href="https://moonrepo.dev/blog"/>
     <subtitle>moonrepo Blog</subtitle>
     <icon>https://moonrepo.dev/img/favicon.svg</icon>
+    <entry>
+        <title type="html"><![CDATA[proto v0.65 - .NET support, trust settings, and hardened security]]></title>
+        <id>https://moonrepo.dev/blog/proto-v0.65</id>
+        <link href="https://moonrepo.dev/blog/proto-v0.65"/>
+        <updated>2026-12-10T00:00:00.000Z</updated>
+        <summary type="html"><![CDATA[Some releases are all about shiny new features. This one is mostly about the floorboards. We]]></summary>
+        <content type="html"><![CDATA[<p>Some releases are all about shiny new features. This one is mostly about the floorboards. We
+audited proto from top to bottom (every download, every file it writes, every command it runs) and
+came out the other side with nearly 90 fixes and a much sturdier tool. Don't worry, there's new
+stuff too: .NET joins the toolchain, and trusting your own repositories just got a whole lot easier.</p>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="net-support">.NET support<a href="https://moonrepo.dev/blog/proto-v0.65#net-support" class="hash-link" aria-label="Direct link to .NET support" title="Direct link to .NET support" translate="no">​</a></h2>
+<p><a href="https://dotnet.microsoft.com/" target="_blank" rel="noopener noreferrer" class="">.NET</a> joins proto's built-in toolchain! The plugin installs .NET
+SDKs from Microsoft's published archives, and verifies each one against the SHA-512 checksum in the
+official release metadata.</p>
+<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ proto </span><span class="token function" style="color:#ff94ff;font-weight:bold">install</span><span class="token plain"> dotnet</span><br></div></code></pre></div></div>
+<p>Versions come from that release metadata, not from Git tags, so every published SDK back to 1.0 is
+available, previews included. The <code>lts</code>, <code>sts</code>, and <code>preview</code> aliases follow .NET's release
+cadence.</p>
+<div class="language-toml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">.prototools</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-toml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key property" style="color:#b7a9f9">dotnet</span><span class="token plain"> </span><span class="token punctuation" style="color:#cad4e2">=</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">"lts"</span><br></div></code></pre></div></div>
+<p>Already have a <a href="https://learn.microsoft.com/en-us/dotnet/core/tools/global-json" target="_blank" rel="noopener noreferrer" class=""><code>global.json</code></a>?
+proto reads it, and it doesn't stop at <code>sdk.version</code> either. <code>sdk.rollForward</code> is honored too, and
+is mapped to a version requirement the same way the .NET host reads it. For example, with
+<code>"version": "8.0.404"</code>:</p>
+<table><thead><tr><th><code>rollForward</code></th><th>Requirement</th></tr></thead><tbody><tr><td><code>disable</code></td><td><code>8.0.404</code></td></tr><tr><td><code>patch</code>, <code>latestPatch</code>, or unset</td><td><code>&gt;=8.0.404 &amp;&amp; &lt;8.0.500</code></td></tr><tr><td><code>feature</code>, <code>latestFeature</code></td><td><code>~8.0.404</code></td></tr><tr><td><code>minor</code>, <code>latestMinor</code></td><td><code>^8.0.404</code></td></tr><tr><td><code>major</code>, <code>latestMajor</code></td><td><code>&gt;=8.0.404</code></td></tr></tbody></table>
+<p>If that <code>&lt;8.0.500</code> looks odd, it comes from .NET's
+<a href="https://github.com/moonrepo/plugins/tree/master/tools/dotnet#feature-bands" target="_blank" rel="noopener noreferrer" class="">feature bands</a>. The
+hundreds digit of an SDK's patch version is its band, and bands are parallel product lines: 8.0.404
+and 8.0.130 are both current, and neither is newer than the other. A channel pin like <code>8.0</code> resolves
+to the highest band, so proto warns you when a pin spans bands. To stay on a single band, pin a
+range.</p>
+<div class="language-toml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">.prototools</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-toml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key property" style="color:#b7a9f9">dotnet</span><span class="token plain"> </span><span class="token punctuation" style="color:#cad4e2">=</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">"&gt;=8.0.400 &amp;&amp; &lt;8.0.500"</span><br></div></code></pre></div></div>
+<p>When activated, or run through proto, the plugin exports <code>DOTNET_ROOT</code>, so that MSBuild, the SDK
+resolvers, and global tools can find the SDK. Global tools (<code>~/.dotnet/tools</code>) are added to <code>PATH</code>
+too. And for mirrors and air-gapped networks, the
+<a href="https://github.com/moonrepo/plugins/tree/master/tools/dotnet#configuration" target="_blank" rel="noopener noreferrer" class=""><code>metadata-url</code> and <code>dist-url</code></a>
+settings change where SDKs are found and downloaded from.</p>
+<blockquote>
+<p>.NET support is still unstable, so please
+<a href="https://github.com/moonrepo/plugins/issues" target="_blank" rel="noopener noreferrer" class="">report any issues</a> you run into!</p>
+</blockquote>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="trusting-your-own-repositories">Trusting your own repositories<a href="https://moonrepo.dev/blog/proto-v0.65#trusting-your-own-repositories" class="hash-link" aria-label="Direct link to Trusting your own repositories" title="Direct link to Trusting your own repositories" translate="no">​</a></h2>
+<p>In <a class="" href="https://moonrepo.dev/blog/proto-v0.63">v0.63</a>, we introduced <a class="" href="https://moonrepo.dev/docs/proto/config#trust">trusted configurations</a>: a local
+<code>.prototools</code> file must be trusted before its security-sensitive settings, like <code>[env]</code> and
+<code>[plugins]</code>, are applied. Safe? Absolutely. A little tedious when you clone a dozen repositories a
+week? Also absolutely. You could run <a class="" href="https://moonrepo.dev/docs/proto/commands/trust"><code>proto trust</code></a> in each one, or
+export <code>PROTO_TRUSTED_PATHS</code> in your shell profile, but neither is something you can bake into a
+machine once and forget about.</p>
+<p>So we've added a <a class="" href="https://moonrepo.dev/docs/proto/config#settingstrust"><code>[settings.trust]</code></a> setting. Set it once per
+machine, from your dotfiles, an onboarding script, or a container image, and you're done.</p>
+<div class="language-toml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">~/.prototools</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-toml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token punctuation" style="color:#cad4e2">[</span><span class="token table class-name" style="color:#ff94ff;font-weight:bold">settings.trust</span><span class="token punctuation" style="color:#cad4e2">]</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token key property" style="color:#b7a9f9">paths</span><span class="token plain"> </span><span class="token punctuation" style="color:#cad4e2">=</span><span class="token plain"> </span><span class="token punctuation" style="color:#cad4e2">[</span><span class="token string" style="color:#c9e166">"~/work"</span><span class="token punctuation" style="color:#cad4e2">,</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">"/opt/company"</span><span class="token punctuation" style="color:#cad4e2">]</span><br></div></code></pre></div></div>
+<p>Every configuration within the listed <a class="" href="https://moonrepo.dev/docs/proto/config#paths"><code>paths</code></a> is trusted, including
+repositories that you clone there in the future. Paths must be absolute, or start with <code>~</code> for your
+home directory.</p>
+<p>And for environments where everything is already trusted, like a dev container or a throwaway VM,
+there's <a class="" href="https://moonrepo.dev/docs/proto/config#dangerously-allow-all"><code>dangerously-allow-all</code></a>. Yes, the name is the
+warning.</p>
+<div class="language-toml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">~/.proto/.prototools</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-toml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token punctuation" style="color:#cad4e2">[</span><span class="token table class-name" style="color:#ff94ff;font-weight:bold">settings.trust</span><span class="token punctuation" style="color:#cad4e2">]</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token key property" style="color:#b7a9f9">dangerously-allow-all</span><span class="token plain"> </span><span class="token punctuation" style="color:#cad4e2">=</span><span class="token plain"> </span><span class="token boolean" style="color:#94dded">true</span><br></div></code></pre></div></div>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="where-does-it-go">Where does it go?<a href="https://moonrepo.dev/blog/proto-v0.65#where-does-it-go" class="hash-link" aria-label="Direct link to Where does it go?" title="Direct link to Where does it go?" translate="no">​</a></h3>
+<p>There's an important catch: these settings are only applied from configurations that <em>you</em> own,
+the user (<code>~/.prototools</code>) and global (<code>~/.proto/.prototools</code>) configurations. They're ignored
+everywhere else, even in a trusted configuration, as a cloned repository could otherwise trust
+itself. That'd be a bit like a bouncer accepting a note that says "let me in", written by the person
+holding it.</p>
+<p>proto also only reads the user configuration when the current directory is within your home
+directory (after resolving symlinks). So for directories that live elsewhere, like a dev container's
+<code>/workspaces</code>, or a <code>~/work</code> that's a symlink to another disk, use the global configuration instead.</p>
+<p>Like everything else about trust, these settings are never silent.
+<a class="" href="https://moonrepo.dev/docs/proto/commands/diagnose"><code>proto diagnose</code></a> warns when <code>dangerously-allow-all</code> is enabled,
+when <code>paths</code> includes your home directory (like <code>~</code> or <code>/</code>), and when a configuration's trust
+settings are being ignored. And <a class="" href="https://moonrepo.dev/docs/proto/commands/untrust"><code>proto untrust</code></a> tells you when a
+configuration is <em>still</em> trusted through these settings, and which configuration listed it.</p>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="trust-tightened">Trust, tightened<a href="https://moonrepo.dev/blog/proto-v0.65#trust-tightened" class="hash-link" aria-label="Direct link to Trust, tightened" title="Direct link to Trust, tightened" translate="no">​</a></h3>
+<p>While we were in there, we plugged a few holes in trust. Some of these change behavior, so give them
+a read.</p>
+<ul>
+<li class="">Version pins for every backend now require trust, <a class="" href="https://moonrepo.dev/docs/proto/tool-spec#npm"><code>npm</code></a> and
+<a class="" href="https://moonrepo.dev/docs/proto/tool-spec#cargo"><code>cargo</code></a> included. The configuration chooses the package, and
+installing it runs the package's install scripts (or build script).</li>
+<li class="">All configurations are now only trusted in CI when the <code>CI</code> environment variable is set, and no
+longer when only a provider's variable is (like <code>VERCEL</code> or <code>JENKINS_URL</code>), as your shell profile
+could easily set one of those. On a provider that doesn't set <code>CI</code> (like Jenkins), set <code>CI=true</code>.</li>
+<li class="">Relative paths in <code>PROTO_TRUSTED_PATHS</code> (like <code>.</code>) are now ignored with a warning. An entry of <code>.</code>
+trusted every directory you ran a command in, which is... not what anyone wanted.</li>
+<li class="">proto no longer trusts a configuration that the <a class="" href="https://moonrepo.dev/docs/proto/config#pin-latest"><code>pin-latest</code></a>
+setting chose to pin to, as an untrusted configuration can set it. A configuration is now only
+trusted automatically when you chose the location explicitly (like with <code>proto pin</code> or <code>--pin</code>),
+and proto warns whenever it does.</li>
+<li class=""><a class="" href="https://moonrepo.dev/docs/proto/commands/trust"><code>proto trust</code></a> now also removes trust for paths that no longer exist,
+like <a class="" href="https://moonrepo.dev/docs/proto/commands/clean#trust-records"><code>proto clean trust</code></a> does, so a different
+repository cloned to that path later doesn't inherit it.</li>
+<li class="">On Unix, configurations and lockfiles that <em>another</em> user created in a world-writable directory
+(like <code>/tmp</code>) are now ignored, instead of applying to every directory below it.</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="the-audit">The audit<a href="https://moonrepo.dev/blog/proto-v0.65#the-audit" class="hash-link" aria-label="Direct link to The audit" title="Direct link to The audit" translate="no">​</a></h2>
+<p>Ok, onto the floorboards. We audited every flow in proto: install, download, verify, unpack, build,
+uninstall, clean, resolve, detect, lockfiles, pin, locate, link, shims, run, exec, plugin loading,
+the WASM host boundary, configuration loading, trust, activation, setup, upgrade, MCP, and
+telemetry. Each finding was reproduced, or traced through the code, before it was fixed.</p>
+<p>We won't walk through all of them (that's what the
+<a href="https://github.com/moonrepo/proto/releases/tag/v0.65.0" target="_blank" rel="noopener noreferrer" class="">changelog</a> is for), but here are the
+highlights, along with the handful of behavior changes that came with them.</p>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="https-and-only-https">HTTPS, and only HTTPS<a href="https://moonrepo.dev/blog/proto-v0.65#https-and-only-https" class="hash-link" aria-label="Direct link to HTTPS, and only HTTPS" title="Direct link to HTTPS, and only HTTPS" translate="no">​</a></h3>
+<p>A download and its checksum, both served over plain <code>http://</code>, can both be swapped out in transit,
+which makes the checksum about as useful as a screen door on a submarine. So tools are no longer
+downloaded from insecure URLs. This covers download and checksum URLs (after
+<a class="" href="https://moonrepo.dev/docs/proto/config#url-rewrites"><code>url-rewrites</code></a> are applied), builds from source, backend sources,
+plugins, and redirects from a secure URL to an insecure one. Loopback hosts, like <code>localhost</code> and
+<code>127.0.0.1</code>, are still allowed.</p>
+<p>Got an internal mirror without TLS? Opt in with the new
+<a class="" href="https://moonrepo.dev/docs/proto/config#allow-insecure-urls"><code>allow-insecure-urls</code></a> setting.</p>
+<div class="language-toml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">.prototools</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-toml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token punctuation" style="color:#cad4e2">[</span><span class="token table class-name" style="color:#ff94ff;font-weight:bold">settings.http</span><span class="token punctuation" style="color:#cad4e2">]</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token key property" style="color:#b7a9f9">allow-insecure-urls</span><span class="token plain"> </span><span class="token punctuation" style="color:#cad4e2">=</span><span class="token plain"> </span><span class="token boolean" style="color:#94dded">true</span><br></div></code></pre></div></div>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="verify-first-unpack-second">Verify first, unpack second<a href="https://moonrepo.dev/blog/proto-v0.65#verify-first-unpack-second" class="hash-link" aria-label="Direct link to Verify first, unpack second" title="Direct link to Verify first, unpack second" translate="no">​</a></h3>
+<p><a class="" href="https://moonrepo.dev/docs/proto/lockfile">Lockfile</a> verification got some important tightening.</p>
+<ul>
+<li class="">Downloads are now verified against the checksum in <code>.protolock</code> <em>before</em> they're unpacked, and
+before the plugin's post-install script runs. Previously, a mismatching archive was extracted, and
+its script executed, before the mismatch was reported. Yikes.</li>
+<li class=""><a class="" href="https://moonrepo.dev/docs/proto/lockfile#immutable-lockfiles"><code>--immutable-lockfile</code></a> now fails when a record has no
+checksum, instead of installing an unverified download. Repinning a version removes its
+checksums, so run <a class="" href="https://moonrepo.dev/docs/proto/commands/lock"><code>proto lock</code></a> afterwards to fill them back in.</li>
+<li class="">Pre-builts are unpacked into a staging directory, and moved into place once complete. A failed
+<code>--force</code> reinstall now restores the previous install, instead of leaving you with half of one.</li>
+<li class="">Unpacked files no longer keep group and other write access, and links that point outside of the
+unpacked directory are skipped.</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="safe-to-run-in-parallel">Safe to run in parallel<a href="https://moonrepo.dev/blog/proto-v0.65#safe-to-run-in-parallel" class="hash-link" aria-label="Direct link to Safe to run in parallel" title="Direct link to Safe to run in parallel" translate="no">​</a></h3>
+<p>Installing two Node.js versions in two terminals at the same time? Previously, they could overwrite
+each other's changes to the tool's manifest, so a version could vanish from proto's inventory, and
+then be removed by <a class="" href="https://moonrepo.dev/docs/proto/commands/clean"><code>proto clean</code></a>. Manifests, lockfiles, and
+configurations are now updated against the latest copy on disk, within a lock, and replaced
+atomically. <code>proto clean</code> and <a class="" href="https://moonrepo.dev/docs/proto/commands/uninstall"><code>proto uninstall</code></a> also leave
+versions that are mid-install alone.</p>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="secrets-stay-secret">Secrets stay secret<a href="https://moonrepo.dev/blog/proto-v0.65#secrets-stay-secret" class="hash-link" aria-label="Direct link to Secrets stay secret" title="Direct link to Secrets stay secret" translate="no">​</a></h3>
+<p>Let's talk about <code>~/.proto/cache/requests-v2</code>. proto's HTTP request cache stores the headers of a
+request alongside its response, and those headers included credentials, like the npm token from
+<code>.npmrc</code> that's sent when loading versions. In clear text. Requests with headers are no longer
+cached, and we recommend deleting the directory to remove anything that was cached before.</p>
+<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ </span><span class="token function" style="color:#ff94ff;font-weight:bold">rm</span><span class="token plain"> </span><span class="token parameter variable" style="color:#fef9c3">-rf</span><span class="token plain"> ~/.proto/cache/requests-v2</span><br></div></code></pre></div></div>
+<p>Downloads no longer pass through the cache at all, which came with a nice bonus: installing a 1 GB
+tool used about 1.4 GB of memory, and now uses about 100 MB. The download progress bar actually
+moves now, too.</p>
+<p>A few other places were a little too chatty:</p>
+<ul>
+<li class=""><a class="" href="https://moonrepo.dev/docs/proto/commands/debug/config"><code>proto debug config</code></a> and
+<a class="" href="https://moonrepo.dev/docs/proto/commands/debug/env"><code>proto debug env</code></a>, whose output often ends up pasted into
+issues, now redact proxy passwords and secret-looking variables, unless you pass <code>--reveal</code>.</li>
+<li class="">Trace logs (<code>--log trace</code>) of the host functions that plugins call now redact environment
+variables and headers that look like credentials.</li>
+<li class="">Usage <a class="" href="https://moonrepo.dev/docs/proto/config#telemetry">telemetry</a> now honors <code>DO_NOT_TRACK</code>, times out after 2
+seconds instead of stalling your install, and only sends the file name of a plugin loaded from a
+file, instead of its full path.</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="quoting-in-proto-exec">Quoting in <code>proto exec</code><a href="https://moonrepo.dev/blog/proto-v0.65#quoting-in-proto-exec" class="hash-link" aria-label="Direct link to quoting-in-proto-exec" title="Direct link to quoting-in-proto-exec" translate="no">​</a></h3>
+<p><a class="" href="https://moonrepo.dev/docs/proto/commands/exec"><code>proto exec</code></a> used to run a command through a shell, without quoting,
+whenever an argument contained shell syntax like <code>;</code>, <code>|</code>, or <code>$(...)</code>. That's a problem when an
+argument comes from somewhere else, like a branch name passed by a wrapper script. Every argument is
+now quoted, and a shell is only used when an argument is <em>exactly</em> an operator, like <code>|</code>, <code>&amp;&amp;</code>, or
+<code>&gt;</code>.</p>
+<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token comment" style="color:#97a1af;font-style:italic"># Passed literally, shell syntax and all</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ proto </span><span class="token builtin class-name" style="color:#ff94ff;font-weight:bold">exec</span><span class="token plain"> </span><span class="token function" style="color:#ff94ff;font-weight:bold">node</span><span class="token plain"> -- </span><span class="token function" style="color:#ff94ff;font-weight:bold">node</span><span class="token plain"> </span><span class="token parameter variable" style="color:#fef9c3">-e</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'console.log("a"); console.log("b")'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token comment" style="color:#97a1af;font-style:italic"># Need the shell? Pass the command line as-is</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ proto </span><span class="token builtin class-name" style="color:#ff94ff;font-weight:bold">exec</span><span class="token plain"> </span><span class="token function" style="color:#ff94ff;font-weight:bold">node</span><span class="token plain"> </span><span class="token function" style="color:#ff94ff;font-weight:bold">pnpm</span><span class="token plain"> </span><span class="token parameter variable" style="color:#fef9c3">--raw</span><span class="token plain"> -- </span><span class="token string" style="color:#c9e166">"pnpm build &amp;&amp; pnpm test"</span><br></div></code></pre></div></div>
+<p>This means <code>--shell</code> no longer expands variables or globs in arguments, and a redirect must be its
+own argument (<code>&gt;</code> <code>out.txt</code>, not <code>&gt;out.txt</code>). Use <code>--raw</code> for either.</p>
+<p><a class="" href="https://moonrepo.dev/docs/proto/workflows#shell-activation">Shell activation</a> got the same treatment. <code>[env]</code> values
+are now always a single word in every shell (while <code>$VAR</code> references still expand), and names that
+aren't valid shell variable names are skipped with a warning.</p>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="upgrades-that-land-on-their-feet">Upgrades that land on their feet<a href="https://moonrepo.dev/blog/proto-v0.65#upgrades-that-land-on-their-feet" class="hash-link" aria-label="Direct link to Upgrades that land on their feet" title="Direct link to Upgrades that land on their feet" translate="no">​</a></h3>
+<p><a class="" href="https://moonrepo.dev/docs/proto/commands/upgrade"><code>proto upgrade</code></a> now runs <code>proto --version</code> of the new version
+before replacing anything, so a build that can't run on your machine (like one that requires a newer
+glibc) never replaces a working one. Both <code>proto</code> and <code>proto-shim</code> are then copied next to the
+current binaries, and only then moved into place, which is atomic on Unix.</p>
+<p>And if proto runs from outside of <code>~/.proto/bin</code>, like when it was installed with Homebrew, Cargo, or
+Nix, <code>proto upgrade</code> now fails, and asks you to upgrade with whatever installed it. Previously, it
+replaced the package manager's binary, and package managers tend to have feelings about that.</p>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="mcp-with-guardrails">MCP, with guardrails<a href="https://moonrepo.dev/blog/proto-v0.65#mcp-with-guardrails" class="hash-link" aria-label="Direct link to MCP, with guardrails" title="Direct link to MCP, with guardrails" translate="no">​</a></h3>
+<p>The <a class="" href="https://moonrepo.dev/docs/proto/commands/mcp"><code>proto mcp</code></a> server is driven by AI agents, which may be acting on
+untrusted input (say, a prompt injection hiding in a README). So the server got some guardrails.</p>
+<ul>
+<li class="">The <code>install_tool</code> tool refuses to install proto itself, and refuses a backend package or a tool
+that isn't built-in, unless a trusted configuration has configured it. It also no longer trusts
+the configuration that it pins to.</li>
+<li class="">Tools now declare whether they're read-only or destructive, which clients can use to decide what
+needs your approval.</li>
+<li class=""><code>get_config</code> and <code>proto://config</code> redact credentials, and <code>proto://env</code> lists the <em>names</em> of the
+environment variables that proto sets, instead of their values.</li>
+<li class="">The configuration is loaded for every request, instead of once at startup, so <code>proto trust</code>,
+<code>proto untrust</code>, and configuration changes apply immediately.</li>
+<li class="">Clients of the 2026-07-28 protocol version, which discover the server instead of initializing a
+session, are now supported.</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="breaking-changes">Breaking changes<a href="https://moonrepo.dev/blog/proto-v0.65#breaking-changes" class="hash-link" aria-label="Direct link to Breaking changes" title="Direct link to Breaking changes" translate="no">​</a></h2>
+<p>Most of these were covered above, but here they are in one place.</p>
+<ul>
+<li class=""><strong>HTTP</strong> - Tools, builds from source, backends, and plugins are no longer downloaded from
+insecure <code>http://</code> URLs, except loopback hosts. Set
+<a class="" href="https://moonrepo.dev/docs/proto/config#allow-insecure-urls"><code>allow-insecure-urls</code></a> to allow them.</li>
+<li class=""><strong>HTTP</strong> - Downloads are no longer cached, so installing a version again (like after
+<code>proto uninstall</code>) downloads it again.</li>
+<li class=""><strong>Trust</strong> - Version pins for every <a class="" href="https://moonrepo.dev/docs/proto/tool-spec#backends">backend</a> require trust,
+including <code>npm</code> and <code>cargo</code>.</li>
+<li class=""><strong>Trust</strong> - All configurations are only trusted in CI when <code>CI</code> is set, and relative paths in
+<code>PROTO_TRUSTED_PATHS</code> are ignored.</li>
+<li class=""><strong>Detection</strong> - With an environment (<code>PROTO_ENV</code>), a version pinned in a directory's <code>.prototools</code>
+now takes precedence over an ecosystem file (like <code>.nvmrc</code>) in the same directory, as it already
+did without an environment. Previously, the ecosystem file won when that directory's
+<code>.prototools.&lt;env&gt;</code> didn't pin the tool, so CI could run a different version than development.</li>
+<li class=""><strong>Exec</strong> - <code>--shell</code> no longer expands variables or globs in arguments, and redirects must be
+separate arguments. Use <code>--raw</code> for a command line that the shell should interpret.</li>
+<li class=""><strong>Upgrade</strong> - <code>proto upgrade</code> fails when proto runs from outside of <code>~/.proto/bin</code> (or
+<code>PROTO_HOME</code>). A version of proto that a repository pins is still upgraded in <code>~/.proto/bin</code>.</li>
+<li class=""><strong>Aliases</strong> - <a class="" href="https://moonrepo.dev/docs/proto/commands/alias"><code>proto alias</code></a> rejects names that are read as a version
+instead of an alias, like <code>v1</code>, <code>x</code>, or <code>canary</code>, as they never worked anyway.
+<a class="" href="https://moonrepo.dev/docs/proto/commands/diagnose"><code>proto diagnose</code></a> warns about existing aliases with these names.</li>
+<li class=""><strong>Config</strong> - A <code>plugin</code> for proto itself, in <code>[tools.proto]</code> or <code>[backends.proto]</code>, now fails to
+load the configuration, like <code>proto</code> in <code>[plugins]</code> already did.</li>
+<li class=""><strong>Build from source</strong> - Missing system packages are now installed with elevated privileges
+(<code>sudo</code> or <code>doas</code>) when not running as root.</li>
+<li class=""><strong>MCP</strong> - The <code>proto://env</code> resource lists environment variable names in <code>envVars</code>, instead of a
+map of their values.</li>
+<li class=""><strong>WASM API</strong> - Removed the <code>pre_run</code> plugin hook, and its <code>HookFunction::PreRun</code>, <code>RunHook</code>, and
+<code>RunHookResult</code> types. No built-in plugin used it, and a plugin that still exports it loads, but
+it's never called. Use the <code>activate_environment</code> function to set environment variables and
+paths instead.</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="other-changes">Other changes<a href="https://moonrepo.dev/blog/proto-v0.65#other-changes" class="hash-link" aria-label="Direct link to Other changes" title="Direct link to Other changes" translate="no">​</a></h2>
+<p>View the <a href="https://github.com/moonrepo/proto/releases/tag/v0.65.0" target="_blank" rel="noopener noreferrer" class="">official release</a> for a full list
+of changes.</p>
+<ul>
+<li class=""><a class="" href="https://moonrepo.dev/docs/proto/commands/uninstall"><code>proto uninstall &lt;tool&gt;</code></a> now only uninstalls the versions that
+proto tracks, for tools that install outside of <code>~/.proto</code> (like Rust's
+<code>~/.rustup/toolchains</code>). Previously, <code>proto uninstall rust</code> deleted every rustup toolchain, even
+when Rust was never installed with proto. Sorry about that!</li>
+<li class="">Plugins with an explicit version or tag (like <code>github://org/repo@v1.2.3</code>, which includes the
+built-in plugins) are no longer downloaded again once
+<a class="" href="https://moonrepo.dev/docs/proto/config#cache-duration"><code>cache-duration</code></a> expires, as they can't change. When a
+download does fail, the cached plugin is used instead, with a warning.</li>
+<li class="">The community plugins registry falls back to its cached copy when it can't be refreshed, like when
+offline.</li>
+<li class=""><a class="" href="https://moonrepo.dev/docs/proto/commands/plugin/add"><code>proto plugin add</code></a> now checks that a plugin loads before adding
+it to the configuration.</li>
+<li class="">Building from source clones each builder (like <code>python-build</code>) into its own temporary directory,
+so <code>~/.proto/builders</code> is no longer used, and can be deleted. System package managers are also
+detected on derived Linux distributions, like Rocky Linux, AlmaLinux, and Amazon Linux.</li>
+<li class=""><a class="" href="https://moonrepo.dev/docs/proto/commands/setup"><code>proto setup --no-modify-profile</code></a> now prints the lines to add to your
+shell profile on Unix, and on Windows, the <code>PATH</code> change is broadcast, so terminals started from
+the Start menu pick it up without signing out.</li>
+<li class="">The <a class="" href="https://moonrepo.dev/docs/proto/config#auto-clean"><code>auto-clean</code></a> setting no longer runs a full clean after every
+activation (so on every prompt). It now runs after <code>proto install</code>, <code>outdated</code>, <code>regen</code>, and
+<code>status</code>.</li>
+<li class="">Updated wasmtime to v50 (from 49).</li>
+</ul>]]></content>
+        <author>
+            <name>Miles Johnson</name>
+            <uri>https://github.com/milesj</uri>
+        </author>
+        <category label="dotnet" term="dotnet"/>
+        <category label="trust" term="trust"/>
+        <category label="security" term="security"/>
+        <category label="settings" term="settings"/>
+        <category label="http" term="http"/>
+        <category label="lockfile" term="lockfile"/>
+        <category label="exec" term="exec"/>
+        <category label="activate" term="activate"/>
+        <category label="upgrade" term="upgrade"/>
+        <category label="mcp" term="mcp"/>
+        <category label="telemetry" term="telemetry"/>
+        <category label="wasm" term="wasm"/>
+        <category label="plugins" term="plugins"/>
+    </entry>
     <entry>
         <title type="html"><![CDATA[proto v0.64 - Locking without installing, tool requirements, and custom version sources]]></title>
         <id>https://moonrepo.dev/blog/proto-v0.64</id>
@@ -2890,67 +3157,5 @@ of changes.</p>
         <category label="input" term="input"/>
         <category label="output" term="output"/>
         <category label="v2" term="v2"/>
-    </entry>
-    <entry>
-        <title type="html"><![CDATA[proto v0.53 - New exec command and backend configuration]]></title>
-        <id>https://moonrepo.dev/blog/proto-v0.53</id>
-        <link href="https://moonrepo.dev/blog/proto-v0.53"/>
-        <updated>2025-09-18T00:00:00.000Z</updated>
-        <summary type="html"><![CDATA[In this release, we're introducing another way to execute tools within proto.]]></summary>
-        <content type="html"><![CDATA[<p>In this release, we're introducing another way to execute tools within proto.</p>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="new-proto-exec-command">New <code>proto exec</code> command<a href="https://moonrepo.dev/blog/proto-v0.53#new-proto-exec-command" class="hash-link" aria-label="Direct link to new-proto-exec-command" title="Direct link to new-proto-exec-command" translate="no">​</a></h2>
-<p>Since proto's inception, we've had the <a class="" href="https://moonrepo.dev/docs/proto/commands/run"><code>proto run</code></a> command for executing
-a specific tool with a list of arguments. While this works well for simple use-cases, like our shims
-layer, it has some limitations, such as:</p>
-<ul>
-<li class="">It only works with one tool at a time, not multiple.</li>
-<li class="">It cannot bootstrap the environment (vars and paths).</li>
-<li class="">It cannot execute arbitrary commands.</li>
-<li class="">It requires a tool to have a primary/main executable (not everything does).</li>
-<li class="">Executing a secondary executable is not straightforward.</li>
-</ul>
-<p>To address these limitations, we're introducing a new command,
-<a class="" href="https://moonrepo.dev/docs/proto/commands/exec"><code>proto exec</code></a>! This command is designed to bootstrap the environment
-with any numbers of tools, and execute an arbitrary command within that environment.</p>
-<p>For example, say we want to run a backend application that requires Node.js, pnpm, and Ruby, we can
-do the following:</p>
-<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ proto </span><span class="token builtin class-name" style="color:#ff94ff;font-weight:bold">exec</span><span class="token plain"> node@24 pnpm@10 ruby@3.4 -- </span><span class="token function" style="color:#ff94ff;font-weight:bold">pnpm</span><span class="token plain"> run app:start</span><br></div></code></pre></div></div>
-<p>This will load and activate these three tools, set environment variables, update <code>PATH</code>, and execute
-the command! Pretty nifty, right? It even supports executing the command within a shell! Head to the
-docs for more information.</p>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="backend-configuration-support">Backend configuration support<a href="https://moonrepo.dev/blog/proto-v0.53#backend-configuration-support" class="hash-link" aria-label="Direct link to Backend configuration support" title="Direct link to Backend configuration support" translate="no">​</a></h2>
-<p>In our previous release, we updated backend plugins with user-driven support, instead of being
-hard-coded into proto core. To build upon this, we've improved the interoperability of backends by
-supporting configuration of the backend itself (not the tool that the backend represents), using the
-new <a class="" href="https://moonrepo.dev/docs/proto/config#backends"><code>[backends]</code> setting</a>.</p>
-<p>For example, say you're using <code>asdf:zig</code>, which is the <code>zig</code> tool in the <code>asdf</code> backend. To
-configure the tool, you would use <code>[tools."asdf:zig"]</code>, but to configure the <code>asdf</code> backend itself,
-you can now use <code>[backends.asdf]</code>.</p>
-<div class="language-toml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">.prototools</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-toml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token punctuation" style="color:#cad4e2">[</span><span class="token table class-name" style="color:#ff94ff;font-weight:bold">backends.asdf</span><span class="token punctuation" style="color:#cad4e2">]</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token key property" style="color:#b7a9f9">backend-setting</span><span class="token plain"> </span><span class="token punctuation" style="color:#cad4e2">=</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">"value"</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token punctuation" style="color:#cad4e2">[</span><span class="token table class-name" style="color:#ff94ff;font-weight:bold">tools."asdf:zig"</span><span class="token punctuation" style="color:#cad4e2">]</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token key property" style="color:#b7a9f9">tool-setting</span><span class="token plain"> </span><span class="token punctuation" style="color:#cad4e2">=</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">"value"</span><br></div></code></pre></div></div>
-<p>Backend configuration is useful where you want to control the behavior of the backend itself and
-apply it to <em>all</em> tools, while backend-managed tool configuration is useful when you want to control
-the behavior of a specific tool.</p>
-<div class="theme-admonition theme-admonition-warning admonition_WCGJ alert alert--warning"><div class="admonitionHeading_GCBg"><span class="admonitionIcon_L39b"><svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8.893 1.5c-.183-.31-.52-.5-.887-.5s-.703.19-.886.5L.138 13.499a.98.98 0 0 0 0 1.001c.193.31.53.501.886.501h13.964c.367 0 .704-.19.877-.5a1.03 1.03 0 0 0 .01-1.002L8.893 1.5zm.133 11.497H6.987v-2.003h2.039v2.003zm0-3.004H6.987V5.987h2.039v4.006z"></path></svg></span>warning</div><div class="admonitionContent_pbrs"><p>In previous versions, configuring a backend-managed tool was done without the backend prefix, for
-example <code>[tools.zig]</code>. To avoid collision with non-backend-managed tools, this is no longer
-supported, and you must use the full locator, for example <code>[tools."asdf:zig"]</code>.</p></div></div>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="other-changes">Other changes<a href="https://moonrepo.dev/blog/proto-v0.53#other-changes" class="hash-link" aria-label="Direct link to Other changes" title="Direct link to Other changes" translate="no">​</a></h2>
-<p>View the <a href="https://github.com/moonrepo/proto/releases/tag/v0.53.0" target="_blank" rel="noopener noreferrer" class="">official release</a> for a full list
-of changes.</p>
-<ul>
-<li class="">Added a mechanism for plugins to setup the environment during activation and execution workflows.</li>
-<li class="">Fixed an issue where shims that belong to a backend would fail to run.</li>
-</ul>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="looking-for-contributors">Looking for contributors<a href="https://moonrepo.dev/blog/proto-v0.53#looking-for-contributors" class="hash-link" aria-label="Direct link to Looking for contributors" title="Direct link to Looking for contributors" translate="no">​</a></h2>
-<p>We have a lot of cool stuff planned for proto, like more official backends and tools, improved
-workflows, an official registry, and more! So if you're interested in Rust or WASM, we would love
-and appreciate your help. Feel free to ping us on Discord!</p>]]></content>
-        <author>
-            <name>Miles Johnson</name>
-            <uri>https://github.com/milesj</uri>
-        </author>
-        <category label="exec" term="exec"/>
-        <category label="workflow" term="workflow"/>
-        <category label="backend" term="backend"/>
-        <category label="config" term="config"/>
     </entry>
 </feed>

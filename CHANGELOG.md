@@ -123,6 +123,20 @@
     `moon project-graph --json`, includes the paths of those configs in a new `inheritedFrom` field
     instead.
 - **Toolchains**
+  - Stabilized the Python (`python`, `pip`, `poetry`, and `uv`), Ruby (`ruby`), and Nub (`nub`)
+    toolchains. They must now be configured with their stable identifier, like `python` instead of
+    `unstable_python`, as the `unstable_` identifiers no longer resolve to a built-in plugin, and
+    fail to load without a `plugin` locator. Run `moon migrate v3` to rename them in
+    `.moon/toolchains.*`, and in the `toolchains` settings of projects, tasks, and `inheritedBy`.
+  - Removed the `installed` field from `SetupToolchainOutput`, and the `toolchain_workspace_config`
+    field from `SyncProjectInput`, in the toolchain plugin API. Use the PDK's
+    `load_toolchain_config` function for the workspace-level configuration instead. Plugins built
+    with a previous version of the plugin API must be updated, as they fail to read the input of
+    `sync_project`. A `SetupToolchain` action that sets up an already installed tool now passes,
+    instead of being skipped.
+  - The PDK's `MoonContext::get_absolute_path` method now resolves a relative path from the
+    workspace root, instead of the current working directory, so that the result no longer depends
+    on the directory that moon was run from.
   - Reworked the `define_requirements` function of the toolchain plugin API, so that each required
     toolchain controls how it's ordered. The `requires` field is now a list of
     `ToolchainRequirement`s, each with an `id`, and a `setup_toolchain`, `setup_environment`, and
@@ -356,6 +370,14 @@
     located for the project (even when it isn't a member of it), or the root that a toolchain's
     command (like an install) runs in. Plugins no longer need to locate it again, which could find
     another root, like a virtual environment in a nested directory.
+  - Added a `globals_dir` field to `ExtendCommandInput`, with the toolchain's global executables
+    directory, like `ExtendTaskCommandInput` and `ExtendTaskScriptInput` already had.
+  - Added a `load_project_or_workspace_toolchain_config` function to the PDK, that loads a
+    toolchain's project-level configuration when a project ID is provided, and its workspace-level
+    configuration otherwise. `ProjectFragment` and `TaskFragment` now implement `AsRef<str>`, for
+    their ID and target.
+  - The `contents` field of `HashTaskContentsOutput` can now be omitted, like the fields of the
+    other plugin outputs.
 - **Toolchains**
   - Added an `inherits_root_from` field to `DefineRequirementsOutput` in the toolchain plugin API,
     which names the toolchain whose dependencies root a toolchain inherits, when it doesn't locate

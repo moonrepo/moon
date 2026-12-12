@@ -1,0 +1,20 @@
+---
+source: crates/cli/tests/migrate_v3_test.rs
+expression: "read_file(&sandbox, \".moon/tasks/python.yml\")"
+---
+inheritedBy:
+  toolchains:
+    or:
+    - python
+    - uv
+    not: ruby
+tasks:
+  lint:
+    command: ruff check
+    toolchain: python
+  test:
+    command: pytest
+    toolchains:
+    - python
+    - unstable_custom
+    - node

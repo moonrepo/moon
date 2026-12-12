@@ -13,22 +13,25 @@ impl ToolchainsConfigExt {
         let node_depman_version = "1.1.1";
 
         match id.as_str() {
-            "bun" => Some(locate("bun_toolchain", "1.0.5")),
-            "deno" => Some(locate("deno_toolchain", "1.1.3")),
             "go" => Some(locate("go_toolchain", "1.5.3")),
+            "ruby" => Some(locate("ruby_toolchain", "0.1.2")),
+            "rust" => Some(locate("rust_toolchain", "1.0.12")),
+            // JavaScript
+            "deno" => Some(locate("deno_toolchain", "1.1.3")),
+            "bun" => Some(locate("bun_toolchain", "1.0.5")),
             "javascript" => Some(locate("javascript_toolchain", "1.3.2")),
             "node" => Some(locate("node_toolchain", "1.0.5")),
             "npm" => Some(locate("node_depman_toolchain", node_depman_version)),
+            "nub" => Some(locate("node_depman_toolchain", node_depman_version)),
             "pnpm" => Some(locate("node_depman_toolchain", node_depman_version)),
-            "rust" => Some(locate("rust_toolchain", "1.0.12")),
             "typescript" => Some(locate("typescript_toolchain", "1.1.6")),
-            "unstable_nub" => Some(locate("node_depman_toolchain", node_depman_version)),
-            "unstable_python" => Some(locate("python_toolchain", "0.3.2")),
-            "unstable_pip" => Some(locate("python_pip_toolchain", "0.1.5")),
-            "unstable_poetry" => Some(locate("python_poetry_toolchain", "0.1.3")),
-            "unstable_uv" => Some(locate("python_uv_toolchain", "0.1.6")),
-            "unstable_ruby" => Some(locate("ruby_toolchain", "0.1.2")),
             "yarn" => Some(locate("node_depman_toolchain", node_depman_version)),
+            // Python
+            "python" => Some(locate("python_toolchain", "0.3.2")),
+            "pip" => Some(locate("python_pip_toolchain", "0.1.5")),
+            "poetry" => Some(locate("python_poetry_toolchain", "0.1.3")),
+            "uv" => Some(locate("python_uv_toolchain", "0.1.6")),
+            // System
             "system" => Some(PluginLocator::Data(Box::new(DataLocator {
                 data: "data://system_toolchain".into(),
                 bytes: Some(include_bytes!("../res/system_toolchain.wasm").to_vec()),
@@ -114,8 +117,8 @@ impl ToolchainsConfigExt {
             "rust",
             "system",
             "typescript",
-            "unstable_python",
-            "unstable_pip",
+            "python",
+            "pip",
         ] {
             config.plugins.entry(Id::raw(id)).or_default();
         }

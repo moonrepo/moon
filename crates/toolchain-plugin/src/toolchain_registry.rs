@@ -71,7 +71,7 @@ pub struct ToolchainRegistry(PluginRegistry<ToolchainRegistryConfig, ToolchainPl
 
 impl Default for ToolchainRegistry {
     fn default() -> Self {
-        Self(
+        Self::from_registry(
             PluginRegistry::new(
                 PluginType::Toolchain,
                 MoonHostData::default(),
@@ -84,11 +84,21 @@ impl Default for ToolchainRegistry {
 
 impl ToolchainRegistry {
     pub fn new(host_data: MoonHostData, config: Arc<ToolchainsConfig>) -> miette::Result<Self> {
-        Ok(Self(PluginRegistry::new(
+        Ok(Self::from_registry(PluginRegistry::new(
             PluginType::Toolchain,
             host_data,
             ToolchainRegistryConfig(config),
         )?))
+    }
+
+    fn from_registry(registry: PluginRegistry<ToolchainRegistryConfig, ToolchainPlugin>) -> Self {
+        // The system toolchain is built-in, and not backed by a WASM plugin
+        registry.register_builtin(
+            Id::raw("system"),
+            ToolchainPlugin::new_system(registry.get_virtual_paths().to_owned()),
+        );
+
+        Self(registry)
     }
 
     pub fn create_config(&self, id: &Id) -> JsonValue {

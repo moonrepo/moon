@@ -1,7 +1,8 @@
 use moon_common::Id;
 use moon_pdk_api::{
-    DefineRequirementsInput, ExtendTaskCommandInput, LocateDependenciesRootInput,
-    LocateDependenciesRootsInput, RequirementPhase, ToolchainRequirement, UnresolvedVersionSpec,
+    DefineRequirementsInput, ExtendTaskCommandInput, HashTaskContentsInput,
+    InitializeToolchainInput, LocateDependenciesRootInput, LocateDependenciesRootsInput,
+    RequirementPhase, ToolchainRequirement, UnresolvedVersionSpec,
 };
 use moon_test_utils::WorkspaceMocker;
 use moon_toolchain::{DependenciesWorkspace, DependenciesWorkspaceRole};
@@ -909,6 +910,146 @@ mod toolchain_plugin {
                     .in_dependencies_workspace(&workspace, &ws.workspace_root.join("apps/foo"))
                     .unwrap(),
                 None
+            );
+        }
+    }
+
+    mod system {
+        use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn is_built_in_without_a_wasm_plugin() {
+            let (_sandbox, ws) = create_workspace();
+            let registry = ws.mock_toolchain_registry();
+
+            assert!(
+                ws.toolchains_config
+                    .plugins
+                    .get(&Id::raw("system"))
+                    .unwrap()
+                    .plugin
+                    .is_none()
+            );
+            assert!(registry.is_registered(&Id::raw("system")).await);
+
+            let toolchain = registry.load("system").await.unwrap();
+
+            assert_eq!(toolchain.id, "system");
+            assert_eq!(toolchain.metadata.name, "System");
+            assert!(toolchain.locator.is_none());
+            assert!(!toolchain.has_func("register_toolchain").await);
+            assert!(!toolchain.supports_tier_2().await);
+            assert!(!toolchain.supports_tier_3().await);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn loads_in_order_alongside_wasm_plugins() {
+            let (_sandbox, ws) = create_workspace();
+            let registry = ws.mock_toolchain_registry();
+
+            // The WASM plugins aren't loaded yet, so they're loaded
+            // in parallel, while system is already registered
+            let ids = registry
+                .load_many(["tc-tier1", "system", "tc-tier2"])
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|toolchain| toolchain.id.to_string())
+                .collect::<Vec<_>>();
+
+            assert_eq!(ids, ["tc-tier1", "system", "tc-tier2"]);
+
+            // And again once they're all registered
+            let ids = registry
+                .load_many(["system", "tc-tier2"])
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|toolchain| toolchain.id.to_string())
+                .collect::<Vec<_>>();
+
+            assert_eq!(ids, ["system", "tc-tier2"]);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn loads_with_all() {
+            let (_sandbox, ws) = create_workspace();
+            let registry = ws.mock_toolchain_registry();
+
+            assert!(
+                registry
+                    .load_all()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .any(|toolchain| toolchain.id == "system")
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn skips_func_calls() {
+            let (_sandbox, ws) = create_workspace();
+            let registry = ws.mock_toolchain_registry();
+            let id = Id::raw("system");
+
+            let output = registry
+                .extend_task_command_many(vec![&id], |_| ExtendTaskCommandInput {
+                    context: registry.create_context(),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+
+            assert!(output.is_empty());
+
+            let toolchain = registry.load("system").await.unwrap();
+
+            let output = toolchain
+                .hash_task_contents(HashTaskContentsInput {
+                    context: registry.create_context(),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+
+            assert!(output.contents.is_empty());
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn errors_for_unguarded_func_calls() {
+            let (_sandbox, ws) = create_workspace();
+            let registry = ws.mock_toolchain_registry();
+            let toolchain = registry.load("system").await.unwrap();
+
+            let error = toolchain
+                .initialize_toolchain(InitializeToolchainInput {
+                    context: registry.create_context(),
+                    ..Default::default()
+                })
+                .await
+                .unwrap_err();
+
+            assert!(error.to_string().contains("does not implement"));
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn converts_paths_like_wasm_plugins() {
+            let (_sandbox, ws) = create_workspace();
+            let registry = ws.mock_toolchain_registry();
+            let system = registry.load("system").await.unwrap();
+            let wasm = registry.load("tc-tier1").await.unwrap();
+            let path = ws.workspace_root.join("apps/foo");
+
+            assert_eq!(system.to_virtual_path(&path), wasm.to_virtual_path(&path));
+            assert_ne!(
+                system.to_virtual_path(&path).to_string(),
+                path.to_string_lossy()
+            );
+            assert_eq!(
+                system
+                    .to_real_path(system.to_virtual_path(&path))
+                    .to_path_buf(),
+                path
             );
         }
     }

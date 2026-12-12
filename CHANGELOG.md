@@ -420,6 +420,9 @@
     `.prototools` configs within the workspace are always trusted, while other local configs, like
     one in a parent directory, must be trusted with `proto trust` before their security-sensitive
     settings (like `[env]`, `[plugins]`, and `[tools.*]`) are applied.
+  - The `system` toolchain is now built into moon, instead of a WASM plugin that was embedded in the
+    binary, which makes the binary 1.4 MB smaller, and no longer compiles the plugin when tasks run.
+    As it isn't a plugin, a `plugin` setting for the `system` toolchain is ignored.
 - **Workspace graph**
   - Improved the performance of building the workspace graph.
     - Git information (branch, revision, and repository) is now loaded concurrently in the

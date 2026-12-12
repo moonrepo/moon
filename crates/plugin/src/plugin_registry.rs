@@ -181,6 +181,18 @@ impl<Cfg: PluginsConfig, Inst: Plugin> PluginRegistry<Cfg, Inst> {
         self.plugins.contains_async(id).await
     }
 
+    /// Register a built-in plugin, which isn't backed by a WASM file, and so
+    /// has no locator to load from. Must be called when creating the registry.
+    pub fn register_builtin(&self, id: Id, plugin: Inst) {
+        debug!(
+            plugin_type = self.type_of.get_label(),
+            id = id.as_str(),
+            "Registered built-in plugin",
+        );
+
+        let _ = self.plugins.insert_sync(id, Arc::new(plugin));
+    }
+
     pub async fn register(&self, id: Id, plugin: Inst) -> miette::Result<()> {
         if self.is_registered(&id).await {
             return Err(PluginError::ExistingId {

@@ -17,7 +17,7 @@ api_struct!(
 impl MoonContext {
     /// Return the provided file path as an absolute path (using virtual paths).
     /// If the path is already absolute (either real or virtual), return it.
-    /// Otherwise prefix the path with the current working directory.
+    /// Otherwise prefix the path with the workspace root.
     pub fn get_absolute_path<T: AsRef<std::path::Path>>(&self, path: T) -> VirtualPath {
         let path = path.as_ref();
 
@@ -25,7 +25,7 @@ impl MoonContext {
             return VirtualPath::new(path);
         }
 
-        self.working_dir.join(path)
+        self.workspace_root.join(path)
     }
 
     /// Return an absolute path for the provided project.

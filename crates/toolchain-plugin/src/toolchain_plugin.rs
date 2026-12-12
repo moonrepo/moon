@@ -493,8 +493,13 @@ impl ToolchainPlugin {
     #[instrument(skip(self))]
     pub async fn extend_command(
         &self,
-        input: ExtendCommandInput,
+        mut input: ExtendCommandInput,
     ) -> miette::Result<ExtendCommandOutput> {
+        input.globals_dir = self
+            .cache_globals_dir()
+            .await?
+            .map(|dir| self.to_virtual_path(dir));
+
         let mut output = ExtendCommandOutput::default();
 
         if self.has_func("extend_command").await {
@@ -823,7 +828,7 @@ impl ToolchainPlugin {
                     let building = matches!(strategy, InstallStrategy::BuildFromSource);
                     let mut manager = Manager::new(&mut tool);
 
-                    output.installed = manager
+                    manager
                         .install(
                             &mut spec,
                             InstallOptions {
@@ -835,8 +840,7 @@ impl ToolchainPlugin {
                                 ..Default::default()
                             },
                         )
-                        .await?
-                        .is_some();
+                        .await?;
 
                     // We must sync the manifest for tool's not managed by
                     // proto, like Rust (via rustup)

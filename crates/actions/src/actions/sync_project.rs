@@ -90,7 +90,6 @@ pub async fn sync_project(
                 project_dependencies: dependency_fragments.clone(),
                 project: project.to_fragment(),
                 toolchain_config: registry.create_merged_config(&toolchain.id, &project.config),
-                toolchain_workspace_config: registry.create_config(&toolchain.id),
                 ..Default::default()
             }
         })

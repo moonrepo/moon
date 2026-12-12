@@ -159,6 +159,10 @@ api_struct!(
         /// in. Is null when within extensions, or when the toolchain has no root.
         pub dependencies_root: Option<VirtualPath>,
 
+        /// Virtual path to a global executables directory
+        /// for the current toolchain. Is null when within extensions.
+        pub globals_dir: Option<VirtualPath>,
+
         /// Workspace extension configuration.
         /// Is null when within toolchains.
         pub extension_config: serde_json::Value,
@@ -338,9 +342,6 @@ api_struct!(
         /// Workspace and project merged toolchain configuration,
         /// with the latter taking precedence. Is null when within extensions.
         pub toolchain_config: serde_json::Value,
-
-        /// Workspace only toolchain configuration.
-        pub toolchain_workspace_config: serde_json::Value,
     }
 );
 

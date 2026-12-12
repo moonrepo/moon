@@ -453,7 +453,7 @@ api_struct!(
         #[serde(skip_serializing_if = "Option::is_none")]
         pub hash: Option<String>,
 
-        /// General metadata.
+        /// General metadata. Used when neither version or hash is available.
         #[serde(skip_serializing_if = "Option::is_none")]
         pub meta: Option<String>,
 
@@ -487,6 +487,7 @@ api_struct!(
 
 api_struct!(
     /// Output returned from the `hash_task_contents` function.
+    #[serde(default)]
     pub struct HashTaskContentsOutput {
         /// Contents that should be included during hash generation.
         pub contents: Vec<serde_json::Value>,

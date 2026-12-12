@@ -267,6 +267,18 @@ impl<'app> ProjectBuilder<'app> {
             .as_mut()
             .expect("Local config must be loaded before extending dependencies!");
 
+        // Implicit edges are appended after explicit config. `build_dependencies`
+        // keeps one entry per id, so a later implicit edge would replace an
+        // explicit one. Skip ids that are already configured.
+        let already_configured = local_config.depends_on.iter().any(|dep| match dep {
+            ProjectDependsOn::String(id) => id == &config.id,
+            ProjectDependsOn::Object(existing) => existing.id == config.id,
+        });
+
+        if already_configured {
+            return self;
+        }
+
         config.source = DependencySource::Implicit;
 
         local_config

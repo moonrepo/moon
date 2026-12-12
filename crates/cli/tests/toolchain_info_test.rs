@@ -18,6 +18,22 @@ mod toolchain_info {
     }
 
     #[test]
+    fn renders_built_in_system() {
+        let sandbox = create_empty_moon_sandbox();
+
+        let assert = sandbox.run_bin(|cmd| {
+            cmd.arg("toolchain").arg("info").arg("system");
+        });
+
+        assert
+            .success()
+            .stdout(predicate::str::contains("System"))
+            .stdout(predicate::str::contains(
+                "A bare-bones toolchain for native system commands.",
+            ));
+    }
+
+    #[test]
     fn errors_for_missing_locator() {
         let sandbox = create_empty_moon_sandbox();
 

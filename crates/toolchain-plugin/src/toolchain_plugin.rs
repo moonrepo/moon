@@ -3,10 +3,9 @@ use moon_common::Id;
 use moon_config::is_glob_like;
 use moon_config::schematic::Schema;
 use moon_config::schematic::schema::indexmap::IndexSet;
+use moon_env_var::GlobalEnvBag;
 use moon_pdk_api::*;
-use moon_plugin::{
-    Plugin, PluginContainer, PluginError, PluginRegistration, PluginType, inherit_path_methods,
-};
+use moon_plugin::{Plugin, PluginContainer, PluginError, PluginRegistration, PluginType};
 use moon_toolchain::{DependenciesWorkspace, DependenciesWorkspaceRole};
 use proto_core::flow::detect::Detector;
 use proto_core::flow::install::InstallOptions;
@@ -16,14 +15,16 @@ use proto_core::flow::manage::Manager;
 use proto_core::flow::resolve::Resolver;
 use proto_core::reporter::ProtoConsole;
 use proto_core::utils::log::LogWriter;
+use proto_core::warpgate::api::{RealPath, convert_to_real_path, convert_to_virtual_path};
 use proto_core::{
     PluginLocator, PluginType as ProtoPluginType, Tool, ToolContext, ToolSpec,
     UnresolvedVersionSpec, VersionSpec, locate_plugin,
 };
 use proto_pdk_api::{ActivateEnvironmentInput, ActivateEnvironmentOutput, InstallStrategy};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use starbase_utils::glob::{self, GlobSet};
 use std::fmt;
-use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,12 +72,15 @@ pub fn normalize_member_globs(
 
 pub struct ToolchainPlugin {
     pub id: Id,
-    pub locator: PluginLocator,
+    /// Locator of the WASM plugin, or none for built-in toolchains, like system.
+    pub locator: Option<PluginLocator>,
     pub metadata: ToolchainMetadata,
 
-    plugin: Arc<PluginContainer>,
+    /// The WASM plugin, or none for built-in toolchains, which implement no APIs.
+    plugin: Option<Arc<PluginContainer>>,
     tool: Option<RwLock<Tool>>,
     setup: AtomicBool,
+    virtual_paths: Vec<(PathBuf, PathBuf)>,
 
     globals_cache: scc::HashMap<UnresolvedVersionSpec, Option<PathBuf>>,
     locations_cache: scc::HashMap<UnresolvedVersionSpec, (ToolSpec, LocatorResponse)>,
@@ -87,6 +91,7 @@ pub struct ToolchainPlugin {
 impl Plugin for ToolchainPlugin {
     async fn new(registration: PluginRegistration) -> miette::Result<Self> {
         let plugin = Arc::new(registration.container);
+        let virtual_paths = plugin.virtual_paths.clone();
 
         let metadata: RegisterToolchainOutput = plugin
             .cache_func_with(
@@ -114,13 +119,14 @@ impl Plugin for ToolchainPlugin {
                 None
             },
             id: registration.id,
-            locator: registration.locator,
+            locator: Some(registration.locator),
             globals_cache: scc::HashMap::new(),
             locations_cache: scc::HashMap::new(),
             resolved_versions_cache: scc::HashMap::new(),
             setup: AtomicBool::new(false),
             metadata,
-            plugin,
+            plugin: Some(plugin),
+            virtual_paths,
         })
     }
 
@@ -133,12 +139,119 @@ impl Plugin for ToolchainPlugin {
     }
 
     async fn has_func(&self, name: &str) -> bool {
-        self.plugin.has_func(name).await
+        ToolchainPlugin::has_func(self, name).await
     }
 }
 
 impl ToolchainPlugin {
-    inherit_path_methods!(plugin);
+    /// Create the built-in system toolchain, the fallback for tasks that
+    /// run system binaries. It implements no APIs, so it isn't backed by
+    /// a WASM plugin, and is registered when the registry is created.
+    pub fn new_system(virtual_paths: Vec<(PathBuf, PathBuf)>) -> Self {
+        Self {
+            id: Id::raw("system"),
+            locator: None,
+            metadata: ToolchainMetadata {
+                name: "System".into(),
+                description: Some("A bare-bones toolchain for native system commands.".into()),
+                plugin_version: GlobalEnvBag::instance()
+                    .get("MOON_VERSION")
+                    .unwrap_or_default(),
+                ..Default::default()
+            },
+            plugin: None,
+            tool: None,
+            setup: AtomicBool::new(false),
+            virtual_paths,
+            globals_cache: scc::HashMap::new(),
+            locations_cache: scc::HashMap::new(),
+            resolved_versions_cache: scc::HashMap::new(),
+        }
+    }
+
+    /// Return true if the WASM plugin implements the function. Built-in
+    /// toolchains have no WASM plugin, so implement no functions.
+    pub async fn has_func(&self, name: &str) -> bool {
+        match &self.plugin {
+            Some(plugin) => plugin.has_func(name).await,
+            None => false,
+        }
+    }
+
+    /// Convert the provided virtual guest path to an absolute host path.
+    pub fn to_real_path(&self, path: impl AsRef<Path>) -> RealPath {
+        convert_to_real_path(&path, &self.virtual_paths)
+            .unwrap_or_else(|| RealPath::new(path.as_ref().as_os_str()))
+    }
+
+    /// Convert the provided absolute host path to a virtual guest path.
+    pub fn to_virtual_path(&self, path: impl AsRef<Path>) -> VirtualPath {
+        convert_to_virtual_path(&path, &self.virtual_paths)
+            .unwrap_or_else(|| VirtualPath::new(path.as_ref().as_os_str()))
+    }
+
+    fn convert_to_absolute_real_path(&self, file: &mut PathBuf) {
+        *file = self.to_real_path(&file).to_path_buf();
+    }
+
+    fn convert_output_files(&self, files: &mut [PathBuf]) {
+        for file in files {
+            self.convert_to_absolute_real_path(file);
+        }
+    }
+
+    fn convert_virtual_files(&self, files: &mut [VirtualPath]) {
+        for file in files {
+            self.convert_to_absolute_real_path(file);
+        }
+    }
+
+    // Built-in toolchains have no WASM plugin, and implement no APIs, so callers
+    // must check that a function exists (with `has_func`) before calling it.
+
+    fn get_plugin(&self, func: &str) -> miette::Result<&PluginContainer> {
+        self.plugin.as_deref().ok_or_else(|| {
+            PluginError::MissingFunc {
+                id: self.id.to_string(),
+                ty: PluginType::Toolchain,
+                func: func.into(),
+            }
+            .into()
+        })
+    }
+
+    async fn cache_func<O>(&self, func: &str) -> miette::Result<O>
+    where
+        O: fmt::Debug + DeserializeOwned,
+    {
+        Ok(self.get_plugin(func)?.cache_func(func).await?)
+    }
+
+    async fn cache_func_with<I, O>(&self, func: &str, input: I) -> miette::Result<O>
+    where
+        I: fmt::Debug + Serialize,
+        O: fmt::Debug + DeserializeOwned,
+    {
+        Ok(self.get_plugin(func)?.cache_func_with(func, input).await?)
+    }
+
+    async fn call_func_with<I, O>(&self, func: &str, input: I) -> miette::Result<O>
+    where
+        I: fmt::Debug + Serialize,
+        O: fmt::Debug + DeserializeOwned,
+    {
+        Ok(self.get_plugin(func)?.call_func_with(func, input).await?)
+    }
+
+    async fn call_func_without_output<I>(&self, func: &str, input: I) -> miette::Result<()>
+    where
+        I: fmt::Debug + Serialize,
+    {
+        Ok(self
+            .get_plugin(func)?
+            .call_func_without_output(func, input)
+            .await?)
+    }
 
     fn handle_exec_command(&self, command: &mut ExecCommand) {
         if let Some(cwd) = &mut command.command.cwd {
@@ -149,7 +262,7 @@ impl ToolchainPlugin {
 
         for input in &mut command.inputs {
             if let Some(path) = input.get_virtual_path() {
-                input.set_virtual_path(VirtualPath::new(self.plugin.to_real_path(path)));
+                input.set_virtual_path(VirtualPath::new(self.to_real_path(path)));
             }
         }
     }
@@ -941,14 +1054,6 @@ impl ToolchainPlugin {
         }
 
         Ok(())
-    }
-}
-
-impl Deref for ToolchainPlugin {
-    type Target = PluginContainer;
-
-    fn deref(&self) -> &Self::Target {
-        &self.plugin
     }
 }
 

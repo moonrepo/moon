@@ -2,7 +2,7 @@ use super::find_debug_locator_with_fallback as locate;
 use moon_common::Id;
 use moon_common::color;
 use moon_config::{ToolchainPluginVersionFrom, ToolchainsConfig};
-use proto_core::{DataLocator, PluginLocator, ProtoConfig, ToolContext, UnresolvedVersionSpec};
+use proto_core::{PluginLocator, ProtoConfig, ToolContext, UnresolvedVersionSpec};
 use schematic::{ConfigError, Path, PathSegment, ValidateError, ValidatorError};
 use tracing::debug;
 
@@ -31,11 +31,6 @@ impl ToolchainsConfigExt {
             "pip" => Some(locate("python_pip_toolchain", "0.1.5")),
             "poetry" => Some(locate("python_poetry_toolchain", "0.1.3")),
             "uv" => Some(locate("python_uv_toolchain", "0.1.6")),
-            // System
-            "system" => Some(PluginLocator::Data(Box::new(DataLocator {
-                data: "data://system_toolchain".into(),
-                bytes: Some(include_bytes!("../res/system_toolchain.wasm").to_vec()),
-            }))),
             _ => None,
         }
     }
@@ -87,7 +82,9 @@ impl ToolchainsConfigExt {
     }
 
     pub fn inherit_default_plugins(config: &mut ToolchainsConfig) {
-        config.plugins.entry(Id::raw("system")).or_default();
+        // The system toolchain is built-in, and isn't backed by a WASM plugin,
+        // so it never has a locator (it's registered with the registry instead)
+        config.plugins.entry(Id::raw("system")).or_default().plugin = None;
     }
 
     pub fn inherit_test_plugins(config: &mut ToolchainsConfig) -> miette::Result<()> {
@@ -128,7 +125,7 @@ impl ToolchainsConfigExt {
 
     pub fn inherit_plugin_locators(config: &mut ToolchainsConfig) -> miette::Result<()> {
         for (id, config) in config.plugins.iter_mut() {
-            if config.plugin.is_some() {
+            if config.plugin.is_some() || id == "system" {
                 continue;
             }
 

@@ -21,18 +21,17 @@ pub struct ToolchainInfoArgs {
 
 #[instrument(skip(session))]
 pub async fn info(session: MoonSession, args: ToolchainInfoArgs) -> SessionResult {
-    let Some(locator) = args
+    let registry = session.get_toolchain_registry().await?;
+
+    let toolchain = match args
         .plugin
         .or_else(|| ToolchainsConfigExt::get_plugin_locator(&args.id))
-    else {
-        return Err(AppError::PluginLocatorRequired.into());
+    {
+        Some(locator) => registry.do_load(&args.id, &locator).await?,
+        // Built-in toolchains, like system, are already registered
+        None if registry.is_registered(&args.id).await => registry.load(&args.id).await?,
+        None => return Err(AppError::PluginLocatorRequired.into()),
     };
-
-    let toolchain = session
-        .get_toolchain_registry()
-        .await?
-        .do_load(&args.id, &locator)
-        .await?;
     let metadata = &toolchain.metadata;
 
     let tier1_apis = collect_tier_apis(

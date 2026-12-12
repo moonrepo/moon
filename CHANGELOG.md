@@ -287,9 +287,10 @@
     `node @ . (workspace member)`), derived from the layout graph. With `--json`, they're included
     in a new `dependenciesRoots` field, each with a `toolchain`, `root`, and `role`.
   - Added a `moon migrate v3` command, that migrates the settings that have been renamed or removed
-    in v3, within `.moon/workspace.*`, `.moon/tasks/**/*`, and `moon.*` configuration files. Only
-    files that change are re-written, which strips their comments. Pkl files, execution plans, and
-    template files must be migrated manually.
+    in v3, within `.moon/workspace.*`, `.moon/toolchains.*`, `.moon/tasks/**/*`, and `moon.*`
+    configuration files. Only files that change are re-written, which strips their comments. Pkl
+    files, execution plans, and template files must be migrated manually.
+    [Learn more](https://moonrepo.dev/docs/commands/migrate/v3).
   - `moon toolchain add` now also adds the toolchains that the toolchain needs, which aren't
     configured, before it: the toolchain whose dependencies root it inherits, and each toolchain it
     requires, recursively. Like JavaScript for Bun, Deno, or Node.js, as it installs their

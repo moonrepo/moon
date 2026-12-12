@@ -17,7 +17,7 @@ moon_process = { path = "../process" }
 moon_vcs = { path = "../vcs" }
 moon_workspace_graph = { path = "../workspace-graph" }
 miette = { workspace = true }
-notify-debouncer-full = { version = "0.7.0", features = ["flume"] }
+notify-debouncer-full = { version = "0.8.0", features = ["flume"] }
 rustc-hash = { workspace = true }
 starbase_utils = { workspace = true, features = ["fs-lock"] }
 thiserror = { workspace = true }

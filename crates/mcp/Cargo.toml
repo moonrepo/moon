@@ -34,7 +34,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-jsonschema = "0.58.5"
+jsonschema = "0.66.0"
 rustc-hash = { workspace = true }
 serde_json = { workspace = true }
 

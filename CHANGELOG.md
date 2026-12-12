@@ -80,6 +80,8 @@
     disabled with `pipeline.installDependencies`, instead of being left out of it. As a result, when
     disabled, toolchains still locate their dependencies root, so that tasks are hashed with it, and
     still setup their environment in it (`SetupEnvironment`), like when installing is enabled.
+  - HCL configuration files now fail to parse when a string contains a `\b`, `\f`, or `\/` escape,
+    as they aren't valid HCL escape sequences.
 - **Execution plans**
   - Replaced the `affected.includeRelations` field with `affected.depth`, the `graph.downstream`
     field with `graph.dependents`, and the `graph.upstream` field with the new

@@ -3,6 +3,7 @@ use crate::plugin::{Plugin, PluginRegistration};
 use crate::plugin_error::PluginError;
 use crate::plugin_registry::*;
 use futures::StreamExt;
+use futures::future;
 use futures::stream::FuturesOrdered;
 use miette::IntoDiagnostic;
 use moon_common::{Id, IdExt};
@@ -59,34 +60,38 @@ impl<Cfg: PluginsConfig, Inst: Plugin> PluginRegistry<Cfg, Inst> {
             .into_iter()
             .map(|id| Id::raw(id.as_ref()))
             .collect::<Vec<_>>();
-        let mut list = vec![];
+        let mut registered = Vec::with_capacity(ids.len());
 
         // First check if all of the requested plugins are already registered,
         // and if so, return them immediately. This is the hot path for every
         // plugin call, so read with a shared lock, and only once per plugin
         for id in &ids {
-            if let Some(plugin) = self
-                .plugins
-                .read_async(id, |_, plugin| Arc::clone(plugin))
-                .await
-            {
-                list.push(plugin);
-            }
+            registered.push(
+                self.plugins
+                    .read_async(id, |_, plugin| Arc::clone(plugin))
+                    .await,
+            );
         }
 
-        if list.len() == ids.len() {
-            return Ok(list);
-        } else {
-            list.clear();
+        if registered.iter().all(Option::is_some) {
+            return Ok(registered.into_iter().flatten().collect());
         }
 
-        // Otherwise load all the plugins in parallel. Use ordered futures
+        // Otherwise load the rest of the plugins in parallel. Use ordered futures
         // (over spawned tasks) so that results are returned in the order
         // they were requested, which downstream operations rely on for
         // determinism, like hashing
         let mut futures = FuturesOrdered::new();
 
-        for id in ids {
+        for (id, plugin) in ids.into_iter().zip(registered) {
+            // Already registered, which built-in plugins always are,
+            // as they have no locator to load from
+            if let Some(plugin) = plugin {
+                futures.push_back(future::Either::Left(future::ready(Ok(Ok(plugin)))));
+
+                continue;
+            }
+
             let Some(locator) = self.config_data.get_locator(&id) else {
                 continue;
             };
@@ -94,10 +99,12 @@ impl<Cfg: PluginsConfig, Inst: Plugin> PluginRegistry<Cfg, Inst> {
             let registry = self.to_owned();
             let locator = locator.to_owned();
 
-            futures.push_back(tokio::spawn(Box::pin(async move {
+            futures.push_back(future::Either::Right(tokio::spawn(Box::pin(async move {
                 registry.do_load(&id, locator).await
-            })));
+            }))));
         }
+
+        let mut list = vec![];
 
         while let Some(result) = futures.next().await {
             list.push(result.into_diagnostic()??);

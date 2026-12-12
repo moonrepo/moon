@@ -584,3 +584,9 @@ cacheable!(
         pub toolchains: Vec<Id>,
     }
 );
+
+impl AsRef<str> for TaskFragment {
+    fn as_ref(&self) -> &str {
+        self.target.as_str()
+    }
+}

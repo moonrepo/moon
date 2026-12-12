@@ -2,7 +2,6 @@
 source: crates/cli/tests/action_graph_test.rs
 expression: assert.output()
 ---
-
 digraph {
     0 [ label="SyncWorkspace"]
     1 [ label="SyncProject(node)"]
@@ -12,6 +11,7 @@ digraph {
     5 [ label="RunTask(node:c)"]
     6 [ label="RunTask(node:d)"]
     1 -> 0 [ label="required"]
+    2 -> 0 [ label="required"]
     3 -> 0 [ label="required"]
     3 -> 2 [ label="required"]
     6 -> 1 [ label="required"]

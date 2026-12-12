@@ -12,6 +12,7 @@ digraph {
     6 [ label="RunTask(node:c)"]
     7 [ label="RunTask(node:d)"]
     1 -> 0 [ label="required"]
+    2 -> 0 [ label="required"]
     3 -> 0 [ label="required"]
     3 -> 2 [ label="required"]
     7 -> 1 [ label="required"]

@@ -50,9 +50,11 @@ impl ActionGraphContainer {
         self.create_builder_with_options(
             workspace_graph,
             ActionGraphBuilderOptions {
-                install_dependencies: config.install_dependencies.clone(),
-                sync_projects: config.sync_projects.clone(),
-                sync_workspace: config.sync_workspace,
+                // Like the session, as the actions skip themselves
+                install_dependencies: true.into(),
+                sync_projects: true.into(),
+                sync_project_dependencies: config.sync_project_dependencies,
+                sync_workspace: true,
                 ..Default::default()
             },
         )

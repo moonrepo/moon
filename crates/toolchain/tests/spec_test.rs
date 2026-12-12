@@ -72,14 +72,11 @@ mod get_toolchain_spec {
 
         #[test]
         fn matches_unstable_ids() {
-            let config = create_toolchains_config("unstable_python", Some("3.12.0"));
+            let config = create_toolchains_config("unstable_zig", Some("0.15.0"));
 
             assert_eq!(
-                get_toolchain_spec(&config, &Id::raw("python"), None),
-                Some(ToolchainSpec::new(
-                    Id::raw("python"),
-                    create_version("3.12.0")
-                ))
+                get_toolchain_spec(&config, &Id::raw("zig"), None),
+                Some(ToolchainSpec::new(Id::raw("zig"), create_version("0.15.0")))
             );
         }
     }
@@ -177,17 +174,17 @@ mod get_toolchain_spec {
 
         #[test]
         fn matches_unstable_ids() {
-            let config = create_toolchains_config("unstable_python", Some("3.12.0"));
+            let config = create_toolchains_config("unstable_zig", Some("0.15.0"));
             let project_config = create_project_config(
-                "python",
-                ProjectToolchainEntry::Object(create_plugin_config(Some("3.13.0"))),
+                "zig",
+                ProjectToolchainEntry::Object(create_plugin_config(Some("0.16.0"))),
             );
 
             assert_eq!(
-                get_toolchain_spec(&config, &Id::raw("unstable_python"), Some(&project_config)),
+                get_toolchain_spec(&config, &Id::raw("unstable_zig"), Some(&project_config)),
                 Some(ToolchainSpec::new(
-                    Id::raw("unstable_python"),
-                    create_version("3.13.0")
+                    Id::raw("unstable_zig"),
+                    create_version("0.16.0")
                 ))
             );
         }

@@ -1,10 +1,12 @@
 use moon_common::Id;
 use moon_common::path::WorkspaceRelativePathBuf;
 use moon_toolchain::{DependenciesWorkspaceRole, ToolchainSpec};
+use moon_toolchain_plugin::ToolchainPlugin;
 use rustc_hash::FxHashMap;
 use serde::{Serialize, Serializer};
 use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 // `Arc` is only serializable with serde's `rc` feature
@@ -51,14 +53,49 @@ pub enum RootKind {
     Package,
 }
 
-/// Files that exist in a root, probed from the toolchain's registered names.
+/// Files that exist in a root, probed from the toolchain's registered names
+/// when the root is located, so before any action has ran in it.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RootFiles {
     /// Every registered lockfile name that exists, as more than one can.
     pub lockfiles: Vec<WorkspaceRelativePathBuf>,
     pub manifests: Vec<WorkspaceRelativePathBuf>,
+    /// The vendor directory, when dependencies are installed in it (it's not
+    /// empty).
     pub vendor_dir: Option<WorkspaceRelativePathBuf>,
+}
+
+impl RootFiles {
+    /// Probe the toolchain's registered file names in a root, at its absolute
+    /// path, and its path relative to the workspace root.
+    pub fn probe(
+        toolchain: &ToolchainPlugin,
+        abs_root: &Path,
+        root: &WorkspaceRelativePathBuf,
+    ) -> Self {
+        let probe = |names: &[String]| {
+            names
+                .iter()
+                .filter(|name| abs_root.join(name).is_file())
+                .map(|name| root.join(name))
+                .collect::<Vec<_>>()
+        };
+
+        RootFiles {
+            lockfiles: probe(&toolchain.metadata.lock_file_names),
+            manifests: probe(&toolchain.metadata.manifest_file_names),
+            vendor_dir: toolchain
+                .metadata
+                .vendor_dir_name
+                .as_ref()
+                .filter(|name| {
+                    std::fs::read_dir(abs_root.join(name))
+                        .is_ok_and(|mut entries| entries.next().is_some())
+                })
+                .map(|name| root.join(name)),
+        }
+    }
 }
 
 /// Functions that the toolchain's plugin supports for its roots.
@@ -94,6 +131,12 @@ pub struct ToolchainDependenciesRoot {
 
     pub files: RootFiles,
     pub capabilities: RootCapabilities,
+
+    /// The toolchain whose root this is, when this root's toolchain doesn't
+    /// locate one itself, and inherited it from a toolchain that requires it,
+    /// like a package manager in the root that JavaScript located.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inherited_from: Option<Id>,
 
     /// Projects placed in this root, sorted. Only complete for a full build.
     pub members: Vec<Id>,
@@ -285,6 +328,43 @@ impl LayoutGraph {
         self.binding(project_id, toolchain_id)
             .and_then(|binding| binding.root_index())
             .map(|index| self.root(index))
+    }
+
+    /// The path of a binding's dependencies root: the root that it's placed in,
+    /// or the root that it located without being a member of it.
+    pub fn binding_root<'graph>(
+        &'graph self,
+        binding: &'graph Binding,
+    ) -> Option<&'graph WorkspaceRelativePathBuf> {
+        match &binding.placement {
+            Placement::Root { index, .. } => Some(&self.root(*index).root),
+            Placement::Outside { root } => Some(root),
+            Placement::None => None,
+        }
+    }
+
+    /// The paths of the dependencies roots of a project's toolchains (see
+    /// [`LayoutGraph::binding_root`]), keyed by toolchain.
+    pub fn dependencies_roots(&self, project_id: &Id) -> FxHashMap<Id, WorkspaceRelativePathBuf> {
+        self.bindings(project_id)
+            .iter()
+            .filter_map(|binding| {
+                self.binding_root(binding)
+                    .map(|root| (binding.toolchain.clone(), root.to_owned()))
+            })
+            .collect()
+    }
+
+    /// The toolchains with a root at the path, like the toolchains that
+    /// inherited a root from another.
+    pub fn toolchains_at<'graph>(
+        &'graph self,
+        root: &'graph WorkspaceRelativePathBuf,
+    ) -> impl Iterator<Item = &'graph Id> {
+        self.roots
+            .iter()
+            .filter(move |candidate| &candidate.root == root)
+            .map(|candidate| &candidate.toolchain)
     }
 
     /// The index of a toolchain's root at the path.

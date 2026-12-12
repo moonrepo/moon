@@ -8,6 +8,7 @@ digraph {
     2 [ label="SetupToolchain(tc-tier3:1.2.3)"]
     3 [ label="InstallDependencies(tc-tier3, bar)"]
     4 [ label="SetupToolchain(tc-tier3:4.5.6)"]
+    1 -> 0 [ label="required"]
     2 -> 0 [ label="required"]
     2 -> 1 [ label="required"]
     3 -> 2 [ label="required"]

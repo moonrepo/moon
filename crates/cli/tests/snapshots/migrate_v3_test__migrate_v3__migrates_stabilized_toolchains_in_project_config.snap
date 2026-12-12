@@ -1,0 +1,16 @@
+---
+source: crates/cli/tests/migrate_v3_test.rs
+expression: "read_file(&sandbox, \"packages/app/moon.yml\")"
+---
+language: python
+toolchains:
+  default:
+  - python
+  - uv
+  python:
+    version: 3.13.0
+  poetry: false
+tasks:
+  build:
+    command: uv build
+    toolchains: uv

@@ -30,11 +30,26 @@ pub async fn sync_project(
         .save_project_snapshot(project_id, &project)?;
 
     // Skip action if requested too
+    if !app_context
+        .workspace_config
+        .pipeline
+        .sync_projects
+        .is_enabled(project_id)
+    {
+        debug!(
+            project_id = project_id.as_str(),
+            "Skipping project sync because {} is disabled",
+            color::property("pipeline.syncProjects")
+        );
+
+        return Ok(ActionStatus::Skipped);
+    }
+
     if let Some(value) = should_skip_action_matching("MOON_SKIP_SYNC_PROJECT", project_id) {
         debug!(
+            project_id = project_id.as_str(),
             env = value,
-            "Skipping project {} sync because {} is set",
-            color::id(project_id),
+            "Skipping project sync because {} is set",
             color::symbol("MOON_SKIP_SYNC_PROJECT")
         );
 
@@ -75,12 +90,15 @@ pub async fn sync_project(
                 project_dependencies: dependency_fragments.clone(),
                 project: project.to_fragment(),
                 toolchain_config: registry.create_merged_config(&toolchain.id, &project.config),
-                toolchain_workspace_config: registry.create_config(&toolchain.id),
                 ..Default::default()
             }
         })
         .await?
     {
+        if sync_result.output.skipped {
+            continue;
+        }
+
         action
             .operations
             .push(finalize_sync_operation(sync_result)?);
@@ -98,6 +116,10 @@ pub async fn sync_project(
         })
         .await?
     {
+        if sync_result.output.skipped {
+            continue;
+        }
+
         action
             .operations
             .push(finalize_sync_operation(sync_result)?);

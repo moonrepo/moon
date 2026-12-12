@@ -25,6 +25,9 @@ pub fn sync_project(Json(input): Json<SyncProjectInput>) -> FnResult<Json<SyncOu
     op.finish(OperationStatus::Passed);
 
     output.operations.push(op);
+    output
+        .operations
+        .extend(create_failed_operations(&input.extension_config)?);
 
     Ok(Json(output))
 }
@@ -41,6 +44,31 @@ pub fn sync_workspace(Json(input): Json<SyncWorkspaceInput>) -> FnResult<Json<Sy
     op.finish(OperationStatus::Passed);
 
     output.operations.push(op);
+    output
+        .operations
+        .extend(create_failed_operations(&input.extension_config)?);
 
     Ok(Json(output))
+}
+
+// When configured with `failOperations`, fail an operation that has a fallback
+// (without an error), and then an operation with an error
+fn create_failed_operations(config: &json::Value) -> AnyResult<Vec<Operation>> {
+    if !config
+        .get("failOperations")
+        .and_then(|value| value.as_bool())
+        .unwrap_or_default()
+    {
+        return Ok(vec![]);
+    }
+
+    let (fallback, _) = Operation::track_with_fallback("fallback-test", || -> AnyResult<()> {
+        Err(Error::msg("Fell back to something else"))
+    })?;
+
+    let (failure, _) = Operation::track_with_error("failure-test", || -> AnyResult<()> {
+        Err(Error::msg("Something went wrong"))
+    })?;
+
+    Ok(vec![fallback, failure])
 }

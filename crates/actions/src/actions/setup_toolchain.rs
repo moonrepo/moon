@@ -148,9 +148,5 @@ pub async fn setup_toolchain(
     lock.persist_hash_fingerprint(&cache_engine.objects_storage)
         .await?;
 
-    Ok(if output.installed {
-        ActionStatus::Passed
-    } else {
-        ActionStatus::Skipped
-    })
+    Ok(ActionStatus::Passed)
 }

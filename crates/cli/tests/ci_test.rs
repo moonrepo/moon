@@ -200,10 +200,14 @@ mod ci {
 
             commit_files(&sandbox, ["app/server.txt"]);
 
+            // Don't affect `app:e2e` through its dependency on `app:server`,
+            // so that no tasks are affected
             let assert = sandbox.run_bin(|cmd| {
                 cmd.arg("ci")
                     .arg("--base")
                     .arg("master")
+                    .arg("--affected-depth")
+                    .arg("none")
                     .arg("--quiet")
                     .arg("--log")
                     .arg("off");

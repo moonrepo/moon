@@ -725,6 +725,52 @@ mod project_builder {
         }
 
         #[tokio::test(flavor = "multi_thread")]
+        async fn doesnt_override_explicit_dependency_of_same_id() {
+            let sandbox = create_sandbox("builder");
+            sandbox.create_file(
+                "bar/moon.yml",
+                "dependsOn:\n  - id: 'foo'\n    scope: 'development'\n",
+            );
+
+            let container = ProjectBuilderContainer::new(sandbox.path());
+            let project = container
+                .build_project_with("bar", |builder| {
+                    builder.extend_with_dependency(ProjectDependencyConfig {
+                        id: "foo".try_into().unwrap(),
+                        scope: DependencyScope::Production,
+                        ..ProjectDependencyConfig::default()
+                    });
+                    builder.extend_with_dependency(ProjectDependencyConfig {
+                        id: "baz".try_into().unwrap(),
+                        scope: DependencyScope::Production,
+                        ..ProjectDependencyConfig::default()
+                    });
+                })
+                .await;
+
+            let mut deps = project.dependencies;
+            deps.sort_by(|left, right| left.id.as_str().cmp(right.id.as_str()));
+
+            assert_eq!(
+                deps,
+                vec![
+                    ProjectDependencyConfig {
+                        id: "baz".try_into().unwrap(),
+                        scope: DependencyScope::Production,
+                        source: DependencySource::Implicit,
+                        ..ProjectDependencyConfig::default()
+                    },
+                    ProjectDependencyConfig {
+                        id: "foo".try_into().unwrap(),
+                        scope: DependencyScope::Development,
+                        source: DependencySource::Explicit,
+                        ..ProjectDependencyConfig::default()
+                    },
+                ]
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
         async fn skips_a_dependency_on_its_own_alias() {
             let sandbox = create_sandbox("builder");
             let container = ProjectBuilderContainer::new(sandbox.path());

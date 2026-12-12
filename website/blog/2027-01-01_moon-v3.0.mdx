@@ -1,12 +1,27 @@
 ---
 slug: moon-v3.0
-title: moon v3.0 - ???
+title: moon v3.0 - Official "Ganymede" release! Performance, optimizations, and stabilization
 authors: [milesj]
 tags: [async, experiments, affected, hashing, cache, cas, graph, tasks, toolchain, proto]
 # image: ./img/moon/v2.6.png
 ---
 
-TODO
+We're excited to announce the release of moon v3.0, codenamed "Ganymede", after Jupiter's largest
+moon, which is also the largest moon in our solar system! Where v2 rebuilt moon around WASM plugins,
+v3 is about making everything we've built since then faster, more correct, and stable.
+
+Over the v2 releases, we shipped an async engine, a content-addressable cache, and a daemon, all
+behind experiments or unstable settings. In v3, they're no longer optional: the experiments have
+been resolved, the daemon is enabled by default, and the Python, Ruby, and Nub toolchains are now
+stable. We've also reworked how far moon traverses the graph, added a layout graph of your
+toolchains' dependencies roots, made tasks affected by their manifests and lockfiles, and replaced
+the `mutex` task option with file, mutex, and semaphore locks. On top of all that, affected tracking
+is up to 100x faster, and building the project and task graphs is ~3x faster.
+
+As a major release, v3 includes breaking changes. Most configuration changes can be migrated
+automatically with the new [`moon migrate v3`](/docs/commands/migrate/v3) command, and the rest are
+covered in this post and the
+[official release](https://github.com/moonrepo/moon/releases/tag/v3.0.0).
 
 <!--truncate-->
 
@@ -25,8 +40,9 @@ no longer exists.
   asynchronously, and the synchronous builder has been removed.
 - `casOutputsCache` (added in v2.3) - Task outputs are now always stored in the local
   content-addressable cache, and the tarball-based cache has been removed.
-- `explicitTaskOutputStyle` (added in v2.6) - A task's `outputStyle` option is now always applied,
-  including to primary targets, which previously ignored it and always displayed their output.
+- `explicitTaskOutputStyle` (added in v2.6) - A task's
+  [`outputStyle`](/docs/config/project#outputstyle) option is now always applied, including to
+  primary targets, which previously ignored it and always displayed their output.
 - `nativeFileHashing` (added in v2.3) - Files are now always hashed natively within moon's task
   pool, and hashing files through the VCS has been removed.
 
@@ -256,10 +272,11 @@ own lockfile) still installs its dependencies with its overridden version.
 ### Viewing the layout
 
 The new [`moon layout-graph`](/docs/commands/layout-graph) command (or `moon lg`) serves an
-interactive graph of every root and the projects that belong to it. Pass `--info` to print each
-root's kind, version, lockfiles, manifests, and projects, along with diagnostics for placements that
-may be unexpected, like a project that isn't a member of the workspace that it located, or a nested
-workspace that an enclosing workspace's members also match.
+interactive graph of every root and the projects that belong to it. Pass
+[`--info`](/docs/commands/layout-graph#options) to print each root's kind, version, lockfiles,
+manifests, and projects, along with diagnostics for placements that may be unexpected, like a
+project that isn't a member of the workspace that it located, or a nested workspace that an
+enclosing workspace's members also match.
 
 ```shell
 $ moon layout-graph --info
@@ -275,10 +292,11 @@ Adding, upgrading, or removing a dependency changes a toolchain's manifest and l
 `package.json` and `yarn.lock`, or `Cargo.toml` and `Cargo.lock`. In a dependencies workspace, the
 lockfile lives at the workspace root, outside of every project. Toolchains already hash the
 dependencies that a task uses, so its cache was invalidated, but the task wasn't _affected_, as its
-inputs only cover its project's files (or a subset of them, like `src/**/*`). So `--affected` and
-`moon ci` skipped these tasks when the only change was to a root lockfile. Adding the lockfile as an
-input worked around it, but hashed the entire lockfile, so any dependency change in the workspace
-invalidated the cache of every task.
+inputs only cover its project's files (or a subset of them, like `src/**/*`). So
+[`--affected`](/docs/run-task#running-based-on-affected-files-only) and
+[`moon ci`](/docs/commands/ci) skipped these tasks when the only change was to a root lockfile.
+Adding the lockfile as an input worked around it, but hashed the entire lockfile, so any dependency
+change in the workspace invalidated the cache of every task.
 
 In v3, a task is [affected](/docs/concepts/affected#files) by changes to the manifests and lockfiles
 of its toolchains, in its project root, and in every parent directory up to the workspace root,
@@ -322,15 +340,15 @@ tasks:
 ```
 
 Task outputs and code owners don't support them, and token functions that pass globs to commands
-as-is, like `@globs`, only support them within inputs, as shells can't expand them.
-[Learn more about parent traversal](/docs/concepts/file-pattern#parent-traversal).
+as-is, like [`@globs`](/docs/concepts/token#globs), only support them within inputs, as shells can't
+expand them. [Learn more about parent traversal](/docs/concepts/file-pattern#parent-traversal).
 
 ### Toolchain inputs
 
-Every task now inherits an `affectedOnly` parent traversal glob for the manifests and lockfiles of
-its toolchains, so a Rust task inherits `.../{Cargo.lock,Cargo.toml}`. As the glob matches every
-parent directory, it covers the dependencies root wherever it's located, without having to locate
-it.
+Every task now inherits an [`affectedOnly`](/docs/config/project#inputs) parent traversal glob for
+the manifests and lockfiles of its toolchains, so a Rust task inherits
+`.../{Cargo.lock,Cargo.toml}`. As the glob matches every parent directory, it covers the
+dependencies root wherever it's located, without having to locate it.
 
 ```yaml title="moon.yml"
 tasks:
@@ -343,9 +361,174 @@ tasks:
       #   affectedOnly: true
 ```
 
-Tasks that disable their inputs (`inputs: []`) don't inherit them, as they're never affected.
-Toolchain plugins can also opt out, by returning `inject_task_inputs: false` from their
-`register_toolchain` function.
+Tasks that disable their inputs ([`inputs: []`](/docs/config/project#inputs)) don't inherit them, as
+they're never affected. Toolchain plugins can also opt out, by returning `inject_task_inputs: false`
+from their `register_toolchain` function.
+
+## Toolchain improvements
+
+Toolchains have been WASM plugins since v2. In v3, we've reworked how toolchains depend on each
+other, made task hashes and dependency installs account for everything that changes them, and
+stabilized the remaining built-in toolchains. Along with the [layout graph](#layout-graph) and
+[manifest and lockfile tracking](#affected-by-manifests-and-lockfiles) above, these are the biggest
+changes to toolchains since they became plugins.
+
+### Stabilized toolchains
+
+The Python ([`python`](/docs/config/toolchain#python), [`pip`](/docs/config/toolchain#python),
+[`poetry`](/docs/config/toolchain#python), and [`uv`](/docs/config/toolchain#python)), Ruby
+([`ruby`](/docs/config/toolchain#ruby)), and Nub ([`nub`](/docs/config/toolchain#unstable_nub))
+toolchains are now stable. They must be configured with their stable identifier, as the `unstable_`
+identifiers no longer resolve to a built-in plugin, and fail to load without a
+[`plugin`](/docs/config/toolchain#plugin) locator.
+
+```diff title=".moon/toolchains.yml"
+-unstable_python:
++python:
+   version: '3.14.0'
+   packageManager: 'uv'
+-unstable_uv: {}
++uv: {}
+```
+
+Run [`moon migrate v3`](/docs/commands/migrate/v3) to rename them in
+[`.moon/toolchains.*`](/docs/config/toolchain), in the
+[`toolchains`](/docs/config/project#toolchains-1) settings of your projects, in the
+[`toolchains`](/docs/config/project#toolchains) option of your tasks, and in
+[`inheritedBy`](/docs/config/tasks#inheritedby) conditions. The `unstable_` identifiers of
+third-party toolchains are left as-is.
+
+### Toolchain requirements
+
+A toolchain can require other toolchains, like a package manager requiring Node.js. In v2, a
+toolchain's plugin returned a list of identifiers from `define_requirements`, and 2 flags that
+applied to all of them, so every required toolchain had to be setup _before_ the toolchain that
+required it. That's not always the right order. The JavaScript toolchain sets up its environment
+first, Node.js and the package manager set up theirs afterwards, in the same root, and installing
+dependencies must wait for all of them, as the install runs them.
+
+In v3, each requirement controls its own order. For each of the setup toolchain, setup environment,
+and install dependencies actions, a requirement chooses whether the required toolchain's action runs
+`before` or `after` the same action of the toolchain that requires it, or isn't ordered against it.
+A toolchain that doesn't locate a dependencies root itself can also inherit the root of another
+toolchain, with [`inherits_root_from`](/docs/how-it-works/layout-graph#inherited-roots), so its
+actions run in that root. For example, the Node.js package managers require Node.js, and inherit the
+root that JavaScript located.
+
+```rust
+#[plugin_fn]
+pub fn define_requirements(
+    Json(_): Json<DefineRequirementsInput>,
+) -> FnResult<Json<DefineRequirementsOutput>> {
+    Ok(Json(DefineRequirementsOutput {
+        inherits_root_from: Some(Id::raw("javascript")),
+        requires: vec![ToolchainRequirement {
+            id: Id::raw("node"),
+            setup_toolchain: Some(RequirementPhase::Before),
+            setup_environment: Some(RequirementPhase::Before),
+            install_dependencies: None,
+        }],
+    }))
+}
+```
+
+Requirements are now applied throughout moon:
+
+- A required toolchain's environment is setup, and its dependencies are installed, in the same root
+  as the toolchain that requires it. As a result, the
+  [`setup_environment`](/docs/how-it-works/action-graph#setup-environment) functions of the Node.js
+  package managers (like importing Yarn plugins) and Deno now run, as they never did before.
+- Toolchain actions that don't exist for a project fall through to the next one, so a task only
+  waits on the actions that do.
+  [Learn more about how toolchain actions are linked](/docs/how-it-works/action-graph#how-toolchain-actions-are-linked).
+- A project's and task's toolchains now include the toolchains that their toolchains require,
+  recursively, and a task's are resolved with its project's toolchain settings, instead of only the
+  workspace's. Tasks whose toolchains change will have a new hash.
+- [`moon toolchain add`](/docs/commands/toolchain/add#needed-toolchains) now also adds the
+  toolchains that a toolchain needs, which aren't configured yet. Previously, adding only
+  [`bun`](/docs/config/toolchain#bun) meant that nothing installed its dependencies, as the
+  [`javascript`](/docs/config/toolchain#javascript) toolchain does that.
+
+```shell
+# Adds `javascript`, then `bun`
+$ moon toolchain add bun
+```
+
+### Hashing and installing dependencies
+
+A task's hash and a dependency install now account for everything that changes them. When upgrading,
+some tasks will have a new hash, and dependencies will be installed once more in every dependencies
+root.
+
+- A task is now hashed with the version that its toolchain resolved to while being setup (like
+  `22.22.3`), instead of the version that was configured (like `~22`). Previously, machines that
+  resolved different versions shared a hash, and remote cache entries.
+- Dependencies are now installed again when any of a toolchain's lockfiles change, instead of only
+  the first that exists, like a `pnpm-lock.yaml` next to a `package-lock.json` left behind by
+  another package manager. The same applies to the configuration of the toolchain and the toolchains
+  it requires (like the package manager's `version` and `installArgs`), their config files in the
+  root (like `.npmrc`, `pnpm-workspace.yaml`, and `.cargo/config.toml`), and dependencies without a
+  version, like a local path or a Git repository, whose path or reference changed.
+- Dependencies that inherit their version from the workspace, like `serde = { workspace = true }` in
+  Cargo, are now hashed with the workspace's version, from any scope, and installing runs again when
+  it changes. Previously, development and build dependencies were left out of the hash.
+- The install dependencies actions are now always in the action graph, and are skipped when disabled
+  with [`pipeline.installDependencies`](/docs/config/workspace#installdependencies). Disabling
+  installs no longer stops the toolchain from being setup, so its version is still installed, and
+  added to `PATH`, before tasks run.
+
+### Task environments
+
+When a task runs, a toolchain's executables (and its activated environment) are now added to `PATH`
+before those of the toolchains it requires. Previously, the order followed the task's toolchains,
+like `[node, npm]`, so a task that ran `npm` would find the npm that Node.js bundles, instead of the
+configured version, and with Corepack enabled, `yarn` and `pnpm` resolved to its shims.
+
+Detecting a task's toolchains from its command has also improved. proto's versioned executables,
+like `node-20` or `python-3.12`, are now detected, and relative paths, like `./bin/rspec`, are
+matched by their file name.
+
+An invalid toolchain in [`.moon/toolchains.*`](/docs/config/toolchain) or a project's
+[`moon.*`](/docs/config/project), like one without a value (`pnpm:`) or with an invalid version,
+previously loaded no toolchains at all, without an error, so tasks ran without them. The config now
+fails to load, and names the invalid toolchain.
+
+### Docker
+
+[`moon docker scaffold`](/docs/commands/docker/scaffold) now copies the manifests and lockfiles of
+dependencies roots that aren't a project, like a package manager workspace whose members are
+projects, so installs within Docker can locate them.
+[`moon docker prune`](/docs/commands/docker/prune) now focuses its production install on the package
+names of the focused projects, from their manifests, instead of their project aliases, which fixes
+pruning in single-package npm repositories, and in workspaces with
+[`inheritAliases: false`](/docs/config/toolchain#inheritaliases).
+
+### Plugin API
+
+The toolchain plugin API has changed, and plugins built against v2 must be updated and rebuilt. The
+built-in toolchains have already been updated. If you maintain a toolchain plugin, here's what
+changed:
+
+- `define_requirements` returns a list of `ToolchainRequirement`s, and an optional
+  `inherits_root_from`, as described [above](#toolchain-requirements). The `for_setup_environment`
+  and `for_setup_toolchain` fields have been removed.
+- Every function now receives the toolchain's configuration in `toolchain_config`, including
+  `initialize_toolchain`, `register_toolchain`, `parse_lock`, and `parse_manifest`.
+- The command hooks (`extend_command`, `extend_task_command`, and `extend_task_script`) receive the
+  toolchain's `dependencies_root` from the layout graph, so they don't need to locate it again, and
+  `extend_command` also receives `globals_dir`.
+- A new optional `locate_dependencies_roots` function locates the roots of many projects in a single
+  call, which is 37% faster for 1,000 projects in our benchmarks.
+- `parse_manifest` can return the package's `name`, which
+  [`moon docker prune`](/docs/commands/docker/prune) focuses on, and `inheritable_dependencies`, for
+  the dependencies that workspace members inherit, like Cargo's `[workspace.dependencies]`.
+- An operation that's returned with an `error` now fails the action, instead of being discarded, and
+  `sync_project` and `sync_workspace` can return `skipped: true`.
+- The `installed` field of `SetupToolchainOutput`, and the `toolchain_workspace_config` field of
+  `SyncProjectInput`, have been removed. Use the PDK's `load_toolchain_config` function for the
+  workspace's configuration instead.
+- The PDK's `MoonContext::get_absolute_path` method now resolves relative paths from the workspace
+  root, instead of the directory that moon was run from.
 
 ## Task locks
 
@@ -383,8 +566,8 @@ within the current moon process. In v3, it has been replaced by a new
 
 A lock is identified by its type and name (and permits for semaphores), so tasks only share a lock
 when all of them match. The `mutex` option has been removed, and fails validation, so run
-`moon migrate v3` to replace it with an equivalent `mutex` lock in your project and `.moon/tasks`
-configs (Pkl configs must be migrated manually).
+[`moon migrate v3`](/docs/commands/migrate/v3) to replace it with an equivalent `mutex` lock in your
+project and [`.moon/tasks`](/docs/config/tasks) configs (Pkl configs must be migrated manually).
 
 ## Performance improvements
 
@@ -393,9 +576,10 @@ in lockstep, which freed us up to profile and optimize the remaining one.
 
 ### Affected tracking
 
-Affected tracking (used by `--affected`, `moon ci`, and the action graph) is now **up to 100x
-faster** in large workspaces. In our benchmarks, tracking 1,000 tasks went from 715ms to 6.5ms, and
-tracking 1,000 projects went from 3.5ms to 0.2ms.
+Affected tracking (used by [`--affected`](/docs/run-task#running-based-on-affected-files-only),
+[`moon ci`](/docs/commands/ci), and the action graph) is now **up to 100x faster** in large
+workspaces. In our benchmarks, tracking 1,000 tasks went from 715ms to 6.5ms, and tracking 1,000
+projects went from 3.5ms to 0.2ms.
 
 The single largest cost turned out to be compiling glob sets, which took ~175µs per task, and every
 task compiled its own, even though most tasks share the same globs through inheritance and
@@ -412,8 +596,8 @@ matched against each distinct glob set once. On top of that:
   3.4ms.
 - Projects are indexed by their source directory, so each changed file only looks up its ancestor
   directories, instead of every project scanning every changed file.
-- Changed files matched by content (the `content` input setting) are read once, instead of once per
-  task.
+- Changed files matched by content (the [`content`](/docs/config/project#inputs) input setting) are
+  read once, instead of once per task.
 
 ### File hashing
 
@@ -465,11 +649,11 @@ went from 11 to 1 (across 400 builds). On top of that:
   per project.
 
 The cached workspace graph is also **less than half the size**, going from 4.8MB to 2MB for 1,000
-projects. Projects now only store the paths of the `.moon/tasks` configs they inherited from,
-instead of a copy of each config, data that's only needed while building the graphs is no longer
-cached, and task options are omitted when they're the default value. The cache is also written
-atomically, so if moon is interrupted while saving it, the next run rebuilds the graphs, instead of
-loading an outdated one.
+projects. Projects now only store the paths of the [`.moon/tasks`](/docs/config/tasks) configs they
+inherited from, instead of a copy of each config, data that's only needed while building the graphs
+is no longer cached, and task options are omitted when they're the default value. The cache is also
+written atomically, so if moon is interrupted while saving it, the next run rebuilds the graphs,
+instead of loading an outdated one.
 
 ## Other changes
 
@@ -487,9 +671,10 @@ of changes, but here's a few more worth calling out:
   between 2 projects. Previously, when a project depended on another more than once (like by its ID
   and an alias) with different scopes, only one of those relationships was checked, so a layer or
   tag violation could go unreported, and will now fail.
-- moon now uses proto v0.63, which only applies the [security-sensitive
-  settings](/docs/proto/config#security-sensitive-settings) of a local
-  [`.prototools`](/docs/proto/config), like `[env]`, `[plugins]`, and `[tools.*]`, once the config
-  has been [trusted](/docs/proto/config#trust). As moon already runs your workspace's tasks, configs
-  within the workspace are always trusted, while other local configs, like one in a parent
+- moon now uses proto v0.63, which only applies the
+  [security-sensitive settings](/docs/proto/config#security-sensitive-settings) of a local
+  [`.prototools`](/docs/proto/config), like [`[env]`](/docs/proto/config#env),
+  [`[plugins]`](/docs/proto/config#plugins), and [`[tools.*]`](/docs/proto/config#tools), once the
+  config has been [trusted](/docs/proto/config#trust). As moon already runs your workspace's tasks,
+  configs within the workspace are always trusted, while other local configs, like one in a parent
   directory, must be trusted with [`proto trust`](/docs/proto/commands/trust).

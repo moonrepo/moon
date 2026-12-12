@@ -158,7 +158,7 @@ mod augmented_command {
             let toolchain = registry.load("tc-tier3-tool").await.unwrap();
 
             for _ in 0..2 {
-                let output = toolchain
+                toolchain
                     .setup_toolchain(
                         SetupToolchainInput {
                             configured_version: UnresolvedVersionSpec::parse("1.2.3").ok(),
@@ -171,7 +171,6 @@ mod augmented_command {
                     .await
                     .unwrap();
 
-                assert!(!output.installed);
                 assert!(toolchain.is_setup());
                 assert!(bin.exists());
                 assert!(shim.exists());

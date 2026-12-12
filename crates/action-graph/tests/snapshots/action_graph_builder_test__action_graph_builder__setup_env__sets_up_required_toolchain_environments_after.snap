@@ -9,9 +9,9 @@ digraph {
     3 [ label="SetupToolchain(tc-tier3-setup-env:1.2.3)"]
     4 [ label="SetupEnvironment(tc-tier3-setup-env, bar)"]
     1 -> 0 [ label="required"]
+    2 -> 0 [ label="required"]
     3 -> 0 [ label="required"]
     3 -> 2 [ label="required"]
-    4 -> 0 [ label="required"]
     4 -> 3 [ label="required"]
     4 -> 1 [ label="required"]
 }

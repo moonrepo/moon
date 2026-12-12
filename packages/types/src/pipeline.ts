@@ -82,6 +82,7 @@ export type OperationMeta =
 
 export interface Operation {
 	duration?: Duration | null;
+	error?: string | null;
 	finishedAt?: string | null;
 	id?: Id | null;
 	meta: OperationMeta;

@@ -1,3 +1,4 @@
+use crate::actions_error::ActionsError;
 use convert_case::{Case, Casing};
 use moon_action::{Action, ActionStatus, Operation};
 use moon_pdk_api::{Operation as PluginOperation, OperationStatus, SyncOutput};
@@ -30,6 +31,11 @@ pub fn convert_plugin_operation<P: Plugin>(
         OperationStatus::Failed => ActionStatus::Failed,
         OperationStatus::Passed => ActionStatus::Passed,
     };
+
+    if let Some(error) = base.error {
+        op.error = Some(error);
+        op.status = ActionStatus::Failed;
+    }
 
     Ok(op)
 }
@@ -102,5 +108,37 @@ pub fn finalize_sync_operation<P: Plugin>(
             .collect(),
     );
 
+    // A failed operation fails the overall sync, while an operation's error
+    // fails the action (in the action runner)
+    if op
+        .operations
+        .iter()
+        .any(|nested_op| nested_op.status == ActionStatus::Failed)
+    {
+        op.status = ActionStatus::Failed;
+    }
+
     Ok(op)
+}
+
+/// Return an error for the first plugin operation that failed with an error,
+/// checking an operation's nested operations before the next operation.
+/// A failed operation without an error, like one with a fallback, is ignored.
+pub fn check_plugin_operation_errors(operations: &[Operation]) -> miette::Result<()> {
+    for op in operations {
+        if op.status == ActionStatus::Failed
+            && let (Some(plugin), Some(error)) = (&op.plugin, &op.error)
+        {
+            return Err(ActionsError::PluginOperationFailed {
+                error: error.to_owned(),
+                id: op.id.as_ref().map(|id| id.to_string()).unwrap_or_default(),
+                plugin: plugin.to_string(),
+            }
+            .into());
+        }
+
+        check_plugin_operation_errors(&op.operations)?;
+    }
+
+    Ok(())
 }

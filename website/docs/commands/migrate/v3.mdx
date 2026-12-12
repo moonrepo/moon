@@ -1,0 +1,119 @@
+---
+title: migrate v3
+sidebar_label: v3
+---
+
+import VersionLabel from '@site/src/components/Docs/VersionLabel';
+
+<VersionLabel version="3.0.0" header />
+
+The `moon migrate v3` command will migrate an existing moon v2 workspace to v3, by renaming or
+removing the settings that have changed in v3, within the following configuration files:
+
+- [`.moon/workspace.*`](../../config/workspace)
+- [`.moon/toolchains.*`](../../config/toolchain)
+- [`.moon/tasks/**/*`](../../config/tasks)
+- [`moon.*`](../../config/project), in every directory of the workspace, except `node_modules`
+
+```shell
+$ moon migrate v3
+```
+
+Before migrating, the command will prompt for confirmation, as the files that are changed will be
+re-written, which strips their comments and re-formats them. Files that don't have any settings to
+migrate are not re-written.
+
+:::caution
+
+Pkl configuration files can't be migrated automatically, and are skipped with a warning. Execution
+plans and template files must also be migrated manually.
+
+:::
+
+### Options
+
+- `--yes` - Skip the prompt, and migrate all configuration files.
+
+## Migrations
+
+The following settings will be migrated. When both the previous and the new setting are defined, the
+new setting is kept, and the previous one is removed.
+
+### Workspace
+
+In `.moon/workspace.*`:
+
+- `cache.unstable_sharedWorktreeCache` is renamed to
+  [`cache.sharedWorktreeCache`](../../config/workspace#cache).
+- `generator` is renamed to [`codegen`](../../config/workspace#codegen).
+- `unstable_daemon` is renamed to [`daemon`](../../guides/daemon).
+- `remote.cache.verifyIntegrity` is moved to
+  [`cache.cas.verifyIntegrity`](../../config/workspace#verifyintegrity).
+- The `bitbucket-legacy` value of [`vcs.provider`](../../config/workspace#provider) is replaced with
+  `bitbucket`.
+- The resolved experiments are removed from [`experiments`](../../config/workspace#experiments):
+  `asyncAffectedTracking`, `asyncGraphBuilding`, `casOutputsCache`, `explicitTaskOutputStyle`, and
+  `nativeFileHashing`. A warning is logged when `asyncGraphBuilding` was disabled, as a dependency
+  cycle that it worked around must now be broken. The `experiments` setting is removed when it's
+  empty.
+
+### Toolchains
+
+In `.moon/toolchains.*`, the `unstable_` identifiers of the toolchains that have been stabilized are
+renamed to their stable identifier:
+
+- `unstable_nub` to [`nub`](../../config/toolchain#unstable_nub)
+- `unstable_pip` to [`pip`](../../config/toolchain#python)
+- `unstable_poetry` to [`poetry`](../../config/toolchain#python)
+- `unstable_python` to [`python`](../../config/toolchain#python)
+- `unstable_ruby` to [`ruby`](../../config/toolchain#ruby)
+- `unstable_uv` to [`uv`](../../config/toolchain#python)
+
+The `unstable_` identifiers of third-party toolchains are not renamed.
+
+### Tasks
+
+In the [`taskOptions`](../../config/project#taskoptions) setting, and the
+[`options`](../../config/project#options) of each task, of `.moon/tasks/**/*` and `moon.*`:
+
+- `allowFailure: true` is replaced with [`onFailure: allow`](../../config/project#onfailure), and
+  `expectFailure: true` with `onFailure: expect`. When both are enabled, `expect` is used. When set
+  to `false`, they're removed with a warning, as `onFailure` has no equivalent value, so an
+  inherited value will now apply.
+- `mutex: <name>` is replaced with a [`lock`](../../config/project#lock) of the `mutex` type, with
+  the same name. An empty `mutex` is removed with a warning, as a lock requires a name.
+
+The stabilized toolchain identifiers are also renamed in each task's
+[`toolchains`](../../config/project#toolchains) setting (and its `toolchain` alias), and in the
+`toolchains` condition of [`inheritedBy`](../../config/tasks#inheritedby) in `.moon/tasks/**/*`,
+including within `and`, `or`, and `not` clauses.
+
+### Projects
+
+In `moon.*`, the stabilized toolchain identifiers are renamed in the
+[`toolchains`](../../config/project#toolchains-1) setting, for both its toolchain keys and the
+identifiers in [`toolchains.default`](../../config/project#default).
+
+## Example
+
+For example, the following project configuration would be migrated as such.
+
+```diff title="moon.yml"
+ toolchains:
+   default:
+-  - unstable_python
++  - python
+-  unstable_python:
++  python:
+     version: 3.14.0
+ tasks:
+   test:
+     command: pytest
+     options:
+-      allowFailure: true
+-      mutex: database
++      onFailure: allow
++      lock:
++        type: mutex
++        name: database
+```

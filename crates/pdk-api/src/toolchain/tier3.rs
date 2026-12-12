@@ -1,5 +1,4 @@
 use crate::context::*;
-use crate::is_false;
 use moon_config::{UnresolvedVersionSpec, VersionSpec};
 use warpgate_api::{VirtualPath, api_struct};
 
@@ -40,11 +39,6 @@ api_struct!(
         /// metadata like time taken, result status, and more.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         pub operations: Vec<Operation>,
-
-        /// Whether the tool was installed or not. This field is ignored
-        /// if set, and is defined on the host side.
-        #[serde(skip_serializing_if = "is_false")]
-        pub installed: bool,
     }
 );
 

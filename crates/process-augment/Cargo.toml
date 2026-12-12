@@ -13,13 +13,13 @@ moon_process = { path = "../process" }
 moon_project = { path = "../project" }
 moon_task = { path = "../task" }
 moon_toolchain = { path = "../toolchain" }
+moon_toolchain_plugin = { path = "../toolchain-plugin" }
 rustc-hash = { workspace = true }
 miette = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
 moon_test_utils = { path = "../test-utils" }
-moon_toolchain_plugin = { path = "../toolchain-plugin" }
 proto_core = { workspace = true }
 starbase_sandbox = { workspace = true }
 tokio = { workspace = true }

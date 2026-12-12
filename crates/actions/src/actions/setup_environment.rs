@@ -5,6 +5,7 @@ use moon_action_context::ActionContext;
 use moon_app_context::AppContext;
 use moon_common::color;
 use moon_hash::fingerprint;
+use moon_layout_graph::LayoutGraph;
 use moon_pdk_api::{ExecCommand, Operation as PluginOperation, SetupEnvironmentInput};
 use moon_project::ProjectFragment;
 use moon_workspace_graph::WorkspaceGraph;
@@ -24,12 +25,13 @@ fingerprint!(
     }
 );
 
-#[instrument(skip(action, _action_context, app_context, workspace_graph))]
+#[instrument(skip(action, _action_context, app_context, workspace_graph, layout_graph))]
 pub async fn setup_environment(
     action: &mut Action,
     _action_context: Arc<ActionContext>,
     app_context: Arc<AppContext>,
     workspace_graph: Arc<WorkspaceGraph>,
+    layout_graph: Arc<LayoutGraph>,
     node: &SetupEnvironmentNode,
 ) -> miette::Result<ActionStatus> {
     // Skip this action if requested by the user
@@ -127,6 +129,18 @@ pub async fn setup_environment(
     let setup_op = Operation::setup_operation(action.get_prefix())?;
     let skipped = output.commands.is_empty() && output.operations.is_empty();
 
+    finalize_action_operations(
+        action,
+        &toolchain,
+        setup_op,
+        output.operations,
+        output
+            .changed_files
+            .into_iter()
+            .map(|path| path.to_path_buf())
+            .collect(),
+    )?;
+
     // Execute all commands
     debug!(
         root = node.root.as_str(),
@@ -141,6 +155,12 @@ pub async fn setup_environment(
             app_context.clone(),
             output.commands,
             ExecCommandOptions {
+                dependencies_roots: get_action_dependencies_roots(
+                    &layout_graph,
+                    project.as_deref(),
+                    &node.toolchain_id,
+                    &node.root,
+                ),
                 project,
                 prefix: action.get_prefix().into(),
                 working_dir: Some(node.root.to_logical_path(&app_context.workspace_root)),
@@ -153,18 +173,6 @@ pub async fn setup_environment(
 
         action.operations.extend(operations);
     }
-
-    finalize_action_operations(
-        action,
-        &toolchain,
-        setup_op,
-        output.operations,
-        output
-            .changed_files
-            .into_iter()
-            .map(|path| path.to_path_buf())
-            .collect(),
-    )?;
 
     lock.persist_hash_fingerprint(&cache_engine.objects_storage)
         .await?;

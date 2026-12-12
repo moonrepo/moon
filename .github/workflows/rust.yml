@@ -145,7 +145,7 @@ jobs:
         with:
           auto-install: true
           cache: true
-          proto-version: '0.64.0' # Keep in sync
+          proto-version: '0.65.0' # Keep in sync
         env:
           PROTO_LOG: trace
       - uses: mozilla-actions/sccache-action@v0.0.9

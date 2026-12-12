@@ -24,7 +24,7 @@ async-trait = { workspace = true }
 miette = { workspace = true }
 regex = { workspace = true }
 rustc-hash = { workspace = true }
-rust-mcp-sdk = { version = "2.0.0", default-features = false, features = [
+rust-mcp-sdk = { version = "2.1.0", default-features = false, features = [
 	"macros",
 	"server",
 	"stdio",

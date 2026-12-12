@@ -577,7 +577,10 @@ impl<'task> TaskRunner<'task> {
         );
 
         // Build the command from the current task
-        let command = CommandBuilder::new(self.app_context, self.project, self.task)
+        let mut builder = CommandBuilder::new(self.app_context, self.project, self.task);
+        builder.set_dependencies_roots(self.layout_graph.dependencies_roots(&self.project.id));
+
+        let command = builder
             .build(
                 context,
                 node,

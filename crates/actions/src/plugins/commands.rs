@@ -8,11 +8,13 @@ use moon_common::{
 use moon_console::{Checkpoint, Console};
 use moon_env_var::GlobalEnvBag;
 use moon_hash::fingerprint;
+use moon_layout_graph::LayoutGraph;
 use moon_pdk_api::{CacheInput, CacheStrategy, ExecCommand, ExecCommandInput, VirtualPath};
 use moon_process::Output;
 use moon_process_augment::AugmentedCommand;
 use moon_project::Project;
 use moon_time::to_millis;
+use rustc_hash::FxHashMap;
 use starbase_utils::fs;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -55,10 +57,35 @@ pub fn handle_on_exec(
 
 #[derive(Clone, Default)]
 pub struct ExecCommandOptions {
+    /// The dependencies root of each toolchain, which is passed to the plugins
+    /// that extend the command (see [`get_action_dependencies_roots`]).
+    pub dependencies_roots: FxHashMap<Id, WorkspaceRelativePathBuf>,
     pub on_exec: Option<OnExecFn>,
     pub prefix: String,
     pub project: Option<Arc<Project>>,
     pub working_dir: Option<PathBuf>,
+}
+
+/// The dependencies roots for the commands of an action that runs in a root:
+/// the root itself for the action's toolchain, and for other toolchains, the
+/// project's roots (for a package root), or otherwise the roots at the same
+/// path (like a root that was inherited from the action's toolchain).
+pub fn get_action_dependencies_roots(
+    layout_graph: &LayoutGraph,
+    project: Option<&Project>,
+    toolchain_id: &Id,
+    root: &WorkspaceRelativePathBuf,
+) -> FxHashMap<Id, WorkspaceRelativePathBuf> {
+    let mut roots = match project {
+        Some(project) => layout_graph.dependencies_roots(&project.id),
+        None => layout_graph
+            .toolchains_at(root)
+            .map(|id| (id.to_owned(), root.to_owned()))
+            .collect(),
+    };
+
+    roots.insert(toolchain_id.to_owned(), root.to_owned());
+    roots
 }
 
 async fn internal_exec_plugin_command(
@@ -70,14 +97,17 @@ async fn internal_exec_plugin_command(
     let input = &command.command;
 
     let mut cmd = AugmentedCommand::from_input(&app_context, GlobalEnvBag::instance(), input);
-    cmd.inherit_from_plugins(options.project.as_deref(), None)
-        .await?;
 
+    // Set before inheriting, as plugins extend the command in this directory
     if let Some(cwd) = input.cwd.as_deref() {
         cmd.cwd(cwd);
     } else if let Some(cwd) = &options.working_dir {
         cmd.cwd(cwd);
     }
+
+    cmd.set_dependencies_roots(options.dependencies_roots.clone());
+    cmd.inherit_from_plugins(options.project.as_deref(), None)
+        .await?;
 
     cmd.set_cache(
         command

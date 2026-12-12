@@ -161,6 +161,18 @@ const sidebars: SidebarsConfig = {
 				'commands/init',
 				'commands/layout-graph',
 				'commands/mcp',
+				{
+					type: 'category',
+					label: 'migrate',
+					items: ['commands/migrate/v3'],
+					link: {
+						type: 'generated-index',
+						title: 'migrate',
+						description: 'Operations for migrating an existing workspace to a new version of moon.',
+						slug: '/commands/migrate',
+						keywords: ['cli', 'commands', 'migrate'],
+					},
+				},
 				'commands/project',
 				'commands/projects',
 				'commands/project-graph',

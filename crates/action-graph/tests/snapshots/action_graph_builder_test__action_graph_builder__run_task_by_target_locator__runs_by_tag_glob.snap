@@ -1,6 +1,5 @@
 ---
 source: crates/action-graph/tests/action_graph_builder_test.rs
-assertion_line: 4976
 expression: graph.to_dot()
 ---
 digraph {
@@ -19,6 +18,7 @@ digraph {
     3 -> 0 [ label="required"]
     1 -> 0 [ label="required"]
     6 -> 3 [ label="required"]
+    7 -> 0 [ label="required"]
     8 -> 0 [ label="required"]
     8 -> 7 [ label="required"]
     9 -> 2 [ label="required"]

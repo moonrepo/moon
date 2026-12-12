@@ -1,10 +1,13 @@
 use moon_action::{Action, ActionStatus, SyncProjectNode};
 use moon_action_context::ActionContext;
 use moon_actions::actions::sync_project;
+use moon_actions::plugins::check_plugin_operation_errors;
 use moon_common::{Id, is_ci};
+use moon_config::PipelineActionSwitch;
 use moon_env_var::GlobalEnvBag;
 use moon_test_utils::WorkspaceMocker;
 use starbase_sandbox::{Sandbox, create_sandbox};
+use std::sync::Arc;
 
 fn create_workspace() -> (Sandbox, WorkspaceMocker) {
     let sandbox = create_sandbox("projects");
@@ -150,6 +153,67 @@ mod sync_project {
         assert_eq!(status, ActionStatus::Skipped);
     }
 
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn skips_when_disabled_by_config_but_creates_a_snapshot() {
+        let (sandbox, ws) = create_workspace();
+        let ws = ws.update_workspace_config(|config| {
+            config.pipeline.sync_projects = false.into();
+        });
+        let mut action = Action::default();
+        let snapshot_file = sandbox.path().join(".moon/cache/states/a/snapshot.json");
+
+        let status = sync_project(
+            &mut action,
+            ActionContext::default().into(),
+            ws.mock_app_context().into(),
+            ws.mock_workspace_graph().await.into(),
+            &SyncProjectNode {
+                project_id: Id::raw("a"),
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(snapshot_file.exists());
+        assert!(action.operations.is_empty());
+        assert_eq!(status, ActionStatus::Skipped);
+    }
+
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn skips_projects_not_enabled_by_config() {
+        let (_sandbox, ws) = create_workspace();
+        let ws = ws.update_workspace_config(|config| {
+            config.pipeline.sync_projects = PipelineActionSwitch::Only(vec![Id::raw("b")]);
+        });
+        let app_context = Arc::new(ws.mock_app_context());
+        let workspace_graph = Arc::new(ws.mock_workspace_graph().await);
+
+        let sync = |id: &str| {
+            let app_context = Arc::clone(&app_context);
+            let workspace_graph = Arc::clone(&workspace_graph);
+            let node = SyncProjectNode {
+                project_id: Id::raw(id),
+            };
+
+            async move {
+                sync_project(
+                    &mut Action::default(),
+                    ActionContext::default().into(),
+                    app_context,
+                    workspace_graph,
+                    &node,
+                )
+                .await
+                .unwrap()
+            }
+        };
+
+        assert_eq!(sync("a").await, ActionStatus::Skipped);
+        assert_eq!(sync("b").await, ActionStatus::Passed);
+    }
+
     mod extensions {
         use super::*;
 
@@ -211,6 +275,75 @@ mod sync_project {
 
             assert_eq!(nested_op.status, ActionStatus::Passed);
             assert_eq!(nested_op.id.as_ref().unwrap(), "sync-project-test");
+        }
+
+        #[serial_test::serial]
+        #[tokio::test(flavor = "multi_thread")]
+        async fn records_failed_operations_and_their_errors() {
+            let (_sandbox, mut ws) = create_workspace();
+            ws = ws
+                .with_test_extensions()
+                .update_extensions_config(|config| {
+                    config
+                        .plugins
+                        .get_mut(&Id::raw("ext-sync"))
+                        .unwrap()
+                        .config
+                        .insert("failOperations".into(), true.into());
+                });
+
+            let mut action = Action::default();
+
+            let status = sync_project(
+                &mut action,
+                ActionContext::default().into(),
+                ws.mock_app_context().into(),
+                ws.mock_workspace_graph().await.into(),
+                &SyncProjectNode {
+                    project_id: Id::raw("b"),
+                },
+            )
+            .await
+            .unwrap();
+
+            // Is invalid in CI because files changed
+            assert_eq!(
+                status,
+                if is_ci() {
+                    ActionStatus::Invalid
+                } else {
+                    ActionStatus::Passed
+                }
+            );
+
+            // The action runner fails the action with the error, while the failed
+            // operation without an error comes first, but is skipped
+            let error = check_plugin_operation_errors(&action.operations).unwrap_err();
+
+            assert!(error.to_string().contains("Something went wrong"));
+
+            let op = action
+                .operations
+                .iter()
+                .find(|op| op.plugin.as_ref().is_some_and(|id| id == "ext-sync"))
+                .unwrap();
+
+            assert_eq!(op.status, ActionStatus::Failed);
+            assert_eq!(
+                op.operations
+                    .iter()
+                    .map(|op| (op.id.as_ref().unwrap().as_str(), op.status))
+                    .collect::<Vec<_>>(),
+                [
+                    ("sync-project-test", ActionStatus::Passed),
+                    ("fallback-test", ActionStatus::Failed),
+                    ("failure-test", ActionStatus::Failed),
+                ]
+            );
+            assert_eq!(
+                op.operations[2].error.as_deref(),
+                Some("Something went wrong")
+            );
         }
     }
 

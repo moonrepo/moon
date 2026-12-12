@@ -137,6 +137,85 @@ mod action_pipeline {
         }
     }
 
+    mod operations {
+        use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fails_an_action_with_a_plugin_operation_error() {
+            let sandbox = create_sandbox("pipeline");
+            let mocker = WorkspaceMocker::new(sandbox.path())
+                .with_default_projects()
+                .with_test_extensions()
+                .update_extensions_config(|config| {
+                    config
+                        .plugins
+                        .get_mut(&Id::raw("ext-sync"))
+                        .unwrap()
+                        .config
+                        .insert("failOperations".into(), serde_json::json!(true));
+                });
+
+            let mut graph = mocker.create_action_graph().await;
+            graph.sync_workspace();
+
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
+            let actions = mocker
+                .mock_action_pipeline()
+                .await
+                .run_with_context(graph, context)
+                .await
+                .unwrap();
+
+            let action = actions
+                .into_iter()
+                .find(|action| action.label == "SyncWorkspace")
+                .unwrap();
+
+            // The plugin's sync passed, but recorded an operation's error
+            assert_eq!(action.status, ActionStatus::Failed);
+            assert!(
+                action
+                    .error
+                    .as_ref()
+                    .is_some_and(|error| error.contains("Something went wrong")),
+                "unexpected error: {:?}",
+                action.error
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn doesnt_fail_an_action_with_a_failed_operation_without_an_error() {
+            let sandbox = create_sandbox("pipeline");
+            let mocker = WorkspaceMocker::new(sandbox.path())
+                .with_default_projects()
+                .with_test_toolchains();
+
+            let mut graph = mocker.create_action_graph().await;
+            graph.sync_workspace();
+
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
+            let actions = mocker
+                .mock_action_pipeline()
+                .await
+                .run_with_context(graph, context)
+                .await
+                .unwrap();
+
+            let action = actions
+                .into_iter()
+                .find(|action| action.label == "SyncWorkspace")
+                .unwrap();
+
+            // The `tc-tier1` sync fails its operation without an error
+            assert!(action.operations.iter().any(|op| {
+                op.plugin.as_ref().is_some_and(|id| id == "tc-tier1")
+                    && op.status == ActionStatus::Failed
+            }));
+            assert!(!action.has_failed());
+            assert!(action.error.is_none());
+        }
+    }
+
     mod priority {
         use super::*;
 

@@ -82,7 +82,7 @@ pub fn load_toolchain_config<T: DeserializeOwned>(toolchain_id: impl AsRef<str>)
     Ok(config.0)
 }
 
-/// Load project-specific configuration for a toolchain by ID.
+/// Load project-level configuration for a toolchain by ID.
 pub fn load_project_toolchain_config<T: DeserializeOwned>(
     project_id: impl AsRef<str>,
     toolchain_id: impl AsRef<str>,
@@ -95,4 +95,16 @@ pub fn load_project_toolchain_config<T: DeserializeOwned>(
     };
 
     Ok(config.0)
+}
+
+/// Load workspace-level or project-level configuration for a toolchain by ID,
+/// depending on whether a project ID is provided.
+pub fn load_project_or_workspace_toolchain_config<T: DeserializeOwned>(
+    project_id: Option<impl AsRef<str>>,
+    toolchain_id: impl AsRef<str>,
+) -> AnyResult<T> {
+    match project_id {
+        Some(project_id) => load_project_toolchain_config(project_id, toolchain_id),
+        None => load_toolchain_config(toolchain_id),
+    }
 }

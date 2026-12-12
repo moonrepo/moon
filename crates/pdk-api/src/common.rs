@@ -153,6 +153,16 @@ api_struct!(
         /// The current working directory in which the command will run.
         pub current_dir: VirtualPath,
 
+        /// Virtual path to the current toolchain's dependencies root: the
+        /// root located for the project (even when the project isn't a member
+        /// of it), or for a command without a project, the root that it runs
+        /// in. Is null when within extensions, or when the toolchain has no root.
+        pub dependencies_root: Option<VirtualPath>,
+
+        /// Virtual path to a global executables directory
+        /// for the current toolchain. Is null when within extensions.
+        pub globals_dir: Option<VirtualPath>,
+
         /// Workspace extension configuration.
         /// Is null when within toolchains.
         pub extension_config: serde_json::Value,
@@ -207,6 +217,11 @@ api_struct!(
         /// The current command (binary/program).
         pub command: String,
 
+        /// Virtual path to the current toolchain's dependencies root, as
+        /// located for the project (even when the project isn't a member of
+        /// it). Is null when within extensions, or when the toolchain has no root.
+        pub dependencies_root: Option<VirtualPath>,
+
         /// Workspace extension configuration.
         /// Is null when within toolchains.
         pub extension_config: serde_json::Value,
@@ -235,6 +250,11 @@ api_struct!(
     pub struct ExtendTaskScriptInput {
         /// Current moon context.
         pub context: MoonContext,
+
+        /// Virtual path to the current toolchain's dependencies root, as
+        /// located for the project (even when the project isn't a member of
+        /// it). Is null when within extensions, or when the toolchain has no root.
+        pub dependencies_root: Option<VirtualPath>,
 
         /// Workspace extension configuration.
         /// Is null when within toolchains.
@@ -322,9 +342,6 @@ api_struct!(
         /// Workspace and project merged toolchain configuration,
         /// with the latter taking precedence. Is null when within extensions.
         pub toolchain_config: serde_json::Value,
-
-        /// Workspace only toolchain configuration.
-        pub toolchain_workspace_config: serde_json::Value,
     }
 );
 

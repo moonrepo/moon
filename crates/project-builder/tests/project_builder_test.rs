@@ -579,18 +579,12 @@ mod project_builder {
 
             // pip is configured and requires Python
             assert_eq!(project.language, LanguageType::Python);
-            assert_eq!(
-                project.toolchains,
-                vec![Id::raw("unstable_pip"), Id::raw("unstable_python")]
-            );
+            assert_eq!(project.toolchains, vec![Id::raw("pip"), Id::raw("python")]);
 
             let project = build_lang_project("python-config").await;
 
             assert_eq!(project.language, LanguageType::Python);
-            assert_eq!(
-                project.toolchains,
-                vec![Id::raw("unstable_pip"), Id::raw("unstable_python")]
-            );
+            assert_eq!(project.toolchains, vec![Id::raw("pip"), Id::raw("python")]);
         }
 
         #[tokio::test(flavor = "multi_thread")]

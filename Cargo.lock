@@ -96,9 +96,9 @@ dependencies = [
 
 [[package]]
 name = "ai_env"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8cb737aa9ab384c769a094a9c8c28f87a86cc1c4d0d599f207d65514c101a58"
+checksum = "abeeb1bf72d8beb0711e2c7dcf87d12cc1a493a2cc2ad147ee79fe91ad28a5d3"
 dependencies = [
  "serde",
 ]
@@ -5399,6 +5399,7 @@ dependencies = [
  "serial_test",
  "starbase_sandbox",
  "starbase_utils",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
 ]
@@ -5474,6 +5475,7 @@ dependencies = [
  "moon_api",
  "moon_app_context",
  "moon_app_macros",
+ "moon_async_utils",
  "moon_cache",
  "moon_cache_local",
  "moon_cache_remote",
@@ -6195,7 +6197,7 @@ dependencies = [
  "reqwest",
  "serde",
  "starbase_utils",
- "system_env",
+ "system_env 0.12.0",
  "tokio",
  "tracing",
  "uuid",
@@ -6463,7 +6465,7 @@ dependencies = [
  "scc",
  "starbase_args",
  "starbase_sandbox",
- "system_env",
+ "system_env 0.12.0",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -6722,7 +6724,7 @@ dependencies = [
  "serde",
  "starbase_sandbox",
  "starbase_utils",
- "system_env",
+ "system_env 0.12.0",
  "tokio",
  "tracing",
 ]
@@ -8076,9 +8078,9 @@ dependencies = [
 
 [[package]]
 name = "proto_core"
-version = "0.64.3"
+version = "0.64.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c97d1f1e5c6fef07d394abe66ac557b8a8a07c4188e3ed00f655b25e0ffdec3"
+checksum = "3bfb1c5c921c7ff217e6dd5d89f7def45792f2bace08a39fe63fae59e1375c4a"
 dependencies = [
  "ai_env",
  "ci_env",
@@ -8105,10 +8107,11 @@ dependencies = [
  "shell-words",
  "starbase_archive",
  "starbase_console",
+ "starbase_process",
  "starbase_shell",
  "starbase_styles",
  "starbase_utils",
- "system_env",
+ "system_env 0.12.0",
  "thiserror 2.0.21",
  "tokio",
  "toml_edit",
@@ -8121,16 +8124,16 @@ dependencies = [
 
 [[package]]
 name = "proto_pdk_api"
-version = "0.36.2"
+version = "0.36.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad1512b98062ccda05e5734040d45d0a20a42b0a0159734c26b3e98b11942b28"
+checksum = "cd0a4df396aafc1ffa878f45607c1223ff7f8822820549b690c560ad568e6411"
 dependencies = [
  "derive_setters",
  "rustc-hash",
  "schematic",
  "serde",
  "serde_json",
- "system_env",
+ "system_env 0.12.0",
  "thiserror 2.0.21",
  "version_spec",
  "warpgate_api",
@@ -8138,9 +8141,9 @@ dependencies = [
 
 [[package]]
 name = "proto_pdk_test_utils"
-version = "0.52.2"
+version = "0.52.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00d5ca8f9a4add8af8e89886f6aa00095a43d00cbe365d9ae245d8b2bf0d5512"
+checksum = "7d8d5fdd1ee8c73c2b4c1001cac60c5a6604ff2d9f0d7fafacfaaa99ba7da76c"
 dependencies = [
  "extism",
  "proto_core",
@@ -9009,9 +9012,9 @@ dependencies = [
 
 [[package]]
 name = "schematic"
-version = "0.21.2"
+version = "0.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae7c6ef19b7eeb6e0f19987dc5e54116f35d539c17e6e6cb143ca5bea4e88ec7"
+checksum = "8b9b65049e64d8ba1adea67780133e8c16c5237202484016dfe7bd53f93973d7"
 dependencies = [
  "convert_case 0.12.0",
  "garde",
@@ -9038,9 +9041,9 @@ dependencies = [
 
 [[package]]
 name = "schematic_core"
-version = "0.2.2"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6fa203f0343f11e5525d8c774c1ab7fea750fc6a979bd1f6bcad5991727764df"
+checksum = "f451590ddc34774307928294a1acccc0c1896a95f70e1b625682620354479b59"
 dependencies = [
  "convert_case 0.12.0",
  "darling 0.24.1",
@@ -9051,9 +9054,9 @@ dependencies = [
 
 [[package]]
 name = "schematic_macros"
-version = "0.21.2"
+version = "0.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0eff66eb3b79ae4b903bc80494928645f046f5d468a4e4d291e3d469aafd5a95"
+checksum = "407b83e5f4a53bc6bd48a684bcfb0049500a9bcbd38ea6bb839d9895cda992c9"
 dependencies = [
  "quote",
  "schematic_core",
@@ -9062,9 +9065,9 @@ dependencies = [
 
 [[package]]
 name = "schematic_types"
-version = "0.13.2"
+version = "0.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f69dd5d1cb482db47f2a32f8ee3e8217f2e222cda8c9c9a44332cd746112d46e"
+checksum = "73fc1f604cc7aaf4ea87fb065053f8a14387d3273544d95c9d6f6196d0fa7c0a"
 dependencies = [
  "compact_str 0.10.0",
  "indexmap",
@@ -9707,7 +9710,7 @@ dependencies = [
  "starbase_console",
  "starbase_shell",
  "starbase_styles",
- "system_env",
+ "system_env 0.11.0",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -9942,6 +9945,18 @@ name = "system_env"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23a309a66378fa2861c711d2dbaa56b26bce7524c9da96b55256b40eefd87be8"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "system_env"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b0d245c7031b8a8397eed87a2089aa70b608dc6ea2f017f58143ee39f1a9236"
 dependencies = [
  "regex",
  "schematic",
@@ -10816,9 +10831,9 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "version_spec"
-version = "0.12.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71ba8417c6a64906d42c22deb23b015888aa55419a7b300bf1cfb2e72e1a5e79"
+checksum = "7d3796bb872244c4ed570814b159ca2f0bd680d09eca0009d47268e711a65915"
 dependencies = [
  "compact_str 0.10.0",
  "pest",
@@ -10865,9 +10880,9 @@ dependencies = [
 
 [[package]]
 name = "warpgate"
-version = "0.38.1"
+version = "0.38.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "896f90a1906c4849376cc167adfdbd2f56d5273a988729013966e0d8b4727714"
+checksum = "49f08cc79a9aca6c02e1b67882f750da0ba7189718ad97463995ab15805f6f7c"
 dependencies = [
  "async-trait",
  "compact_str 0.10.0",
@@ -10888,10 +10903,12 @@ dependencies = [
  "serde",
  "serde_json",
  "starbase_archive",
+ "starbase_console",
+ "starbase_process",
  "starbase_shell",
  "starbase_styles",
  "starbase_utils",
- "system_env",
+ "system_env 0.12.0",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -10902,9 +10919,9 @@ dependencies = [
 
 [[package]]
 name = "warpgate_api"
-version = "0.21.2"
+version = "0.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a52e12948405c43cfd33cf5c75b5d69f890017da3835dcc1c1808095614c1cfb"
+checksum = "6afd065195b63f97399e976aa50364a84c9366714cb86eea7a6b31fdf36fcb2b"
 dependencies = [
  "anyhow",
  "derive_setters",
@@ -10913,15 +10930,15 @@ dependencies = [
  "serde",
  "serde_json",
  "starbase_id",
- "system_env",
+ "system_env 0.12.0",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "warpgate_pdk"
-version = "0.20.1"
+version = "0.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb9a1960c9e00c4adab8dca6783f4d6f391d008d58e8d3e81c94760a93d31b6b"
+checksum = "c4f128b715103ac16f42654bba59a18360f633e3756705a274b755925f28a9b1"
 dependencies = [
  "extism-pdk",
  "rustc-hash",

@@ -1,9 +1,7 @@
 ---
 source: crates/cli/tests/action_graph_test.rs
-assertion_line: 72
 expression: assert.output()
 ---
-
 digraph {
     0 [ label="SyncWorkspace"]
     1 [ label="SyncProject(basic)"]
@@ -20,6 +18,7 @@ digraph {
     4 -> 0 [ label="required"]
     5 -> 0 [ label="required"]
     3 -> 0 [ label="required"]
+    6 -> 0 [ label="required"]
     7 -> 0 [ label="required"]
     7 -> 6 [ label="required"]
     9 -> 5 [ label="required"]

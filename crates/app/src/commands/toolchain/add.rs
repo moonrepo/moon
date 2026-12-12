@@ -248,7 +248,7 @@ pub async fn create_config_from_prompts(
     // Gather built-in settings, where only the toolchain being added
     // has a locator, as the ones it needs are built-in
     if args.plugin.is_some() && needed_by.is_none() {
-        config.plugin = Some(toolchain.locator.clone());
+        config.plugin = toolchain.locator.clone();
     }
 
     if toolchain.supports_tier_3().await {

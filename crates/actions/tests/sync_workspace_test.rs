@@ -1,7 +1,8 @@
 use moon_action::{Action, ActionStatus};
 use moon_action_context::ActionContext;
 use moon_actions::actions::sync_workspace;
-use moon_common::is_ci;
+use moon_actions::plugins::check_plugin_operation_errors;
+use moon_common::{Id, is_ci};
 use moon_env_var::GlobalEnvBag;
 use moon_test_utils::WorkspaceMocker;
 use starbase_sandbox::{Sandbox, create_empty_sandbox};
@@ -45,6 +46,28 @@ mod sync_workspace {
 
         bag.remove("MOON_SKIP_SYNC_WORKSPACE");
 
+        assert_eq!(status, ActionStatus::Skipped);
+    }
+
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn skips_when_disabled_by_config() {
+        let (_, ws) = create_workspace();
+        let ws = ws.with_test_extensions().update_workspace_config(|config| {
+            config.pipeline.sync_workspace = false;
+        });
+        let mut action = Action::default();
+
+        let status = sync_workspace(
+            &mut action,
+            ActionContext::default().into(),
+            ws.mock_app_context().into(),
+            ws.mock_workspace_graph().await.into(),
+        )
+        .await
+        .unwrap();
+
+        assert!(action.operations.is_empty());
         assert_eq!(status, ActionStatus::Skipped);
     }
 
@@ -95,6 +118,68 @@ mod sync_workspace {
 
         assert_eq!(nested_op.status, ActionStatus::Passed);
         assert_eq!(nested_op.id.as_ref().unwrap(), "sync-workspace-test");
+    }
+
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn records_failed_operations_and_their_errors() {
+        let (_, mut ws) = create_workspace();
+        ws = ws
+            .with_test_extensions()
+            .update_extensions_config(|config| {
+                config
+                    .plugins
+                    .get_mut(&Id::raw("ext-sync"))
+                    .unwrap()
+                    .config
+                    .insert("failOperations".into(), true.into());
+            });
+
+        let mut action = Action::default();
+
+        let status = sync_workspace(
+            &mut action,
+            ActionContext::default().into(),
+            ws.mock_app_context().into(),
+            ws.mock_workspace_graph().await.into(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(status, get_status());
+
+        // The action runner fails the action with the error, while the failed
+        // operation without an error comes first, but is skipped
+        let error = check_plugin_operation_errors(&action.operations).unwrap_err();
+
+        assert!(error.to_string().contains("Something went wrong"));
+
+        let op = action
+            .operations
+            .iter()
+            .find(|op| op.plugin.as_ref().is_some_and(|id| id == "ext-sync"))
+            .unwrap();
+
+        assert_eq!(op.status, ActionStatus::Failed);
+        assert_eq!(
+            op.operations
+                .iter()
+                .map(|op| (op.id.as_ref().unwrap().as_str(), op.status))
+                .collect::<Vec<_>>(),
+            [
+                ("sync-workspace-test", ActionStatus::Passed),
+                ("fallback-test", ActionStatus::Failed),
+                ("failure-test", ActionStatus::Failed),
+            ]
+        );
+
+        // Built-in operations are still recorded
+        assert!(
+            action
+                .operations
+                .iter()
+                .any(|op| op.id.as_ref().is_some_and(|id| id == "config-schemas"))
+        );
     }
 
     #[serial_test::serial]

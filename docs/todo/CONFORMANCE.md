@@ -12,6 +12,72 @@ locators (`fetchMoonPlugins`). The JavaScript toolchain then infers project edge
 `package.json`, besides the `dependsOn` the adapter writes. It maps a persistent task to
 `preset: server` with `runInCI: true`, and a dependant's edge to it to a `type: wait` dependency.
 
+## Status
+
+As of 2026-12-08, on `3.0-tc-improvements2`.
+
+The Environment, Cache, and Config sections were audited on 2026-11-21, the Isolation section on
+2026-11-24, and the Task graph section on 2026-11-28 (see [Task graph](#task-graph) below). The
+other sections (Inputs, Outputs, Failures, Affected, Run report) have not been audited yet. Fixed
+items are in moonrepo/moon#2820 (released in v2.6.6), one commit each. The last twelve rows are
+smaller issues found while fixing and reviewing them, which no case tests directly, and the last
+eight of them are from
+[Other bugs found while reviewing the fixes](#other-bugs-found-while-reviewing-the-fixes).
+
+| Item                                                                                                    | Cases                                                                | Status   | Reasoning                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unset and empty env inputs hash the same                                                                | `hjbima`                                                             | Done     | moonrepo/moon#2820 (`dd2d2df00d`): an unset input hashes as `null`, and an empty one as `""` (`TaskHasher`).                                                                                                                              |
+| [Env inputs with lowercase names are file inputs](#env-inputs-with-lowercase-names-are-file-inputs)     | `f4a2p6`                                                             | Skipped  | Miles chose uppercase-only names. Lowercase support was reverted within moonrepo/moon#2820, and the docs say names must be uppercase.                                                                                                     |
+| A separate `env` field, or an `{ env: '...' }` input                                                    | Related to `f4a2p6`                                                  | Not done | An idea for a major release. 3.0's `Input` has no such shape.                                                                                                                                                                             |
+| Glob characters in a project's path, and `PATH` separators                                              | `rqk8s7`                                                             | Done     | moonrepo/moon#2820 (`dd2d2df00d`): project paths are escaped when joined with task globs, and `PATH` entries that can't be joined are skipped with a warning. Uses starbase_utils v0.14.13.                                               |
+| A dependency's `bash` or `sh` bin replaces the task's shell                                             | `uqu850` (shell part)                                                | Done     | moonrepo/moon#2820 (`dd2d2df00d`), with starbase_shell v0.14.6, which resolves the shell to an absolute path, never within `node_modules`.                                                                                                |
+| A failed run blocks hydrating a cached pass                                                             | `dbr6wr`                                                             | Done     | moonrepo/moon#2820 (`dd2d2df00d`): `TaskRunner::is_cached` no longer checks the last run's exit code before hydrating from storage.                                                                                                       |
+| Timeouts greater than a day are ignored, and `0` kills the task                                         | `zqwwd3`                                                             | Done     | moonrepo/moon#2820 (`dd2d2df00d`): timeouts up to 1 week (`604800`) are enforced, and `0` disables them (`monitor_timeout`).                                                                                                              |
+| [Servers behind `wait` dependencies](#servers-behind-wait-dependencies)                                 | `uqu850`, `4xjgil`, `s0p48p`, `ex25la`, `fkw67u`, `m2vx9r`, `40x9mk` | Not done | Planned for 3.0 as phases A to C (decisions confirmed on 2026-11-28), but not started on any branch. Persistent tasks still spawn into the root process set, and nothing stops them.                                                      |
+| [Share the local cache across worktrees by default](#share-the-local-cache-across-worktrees-by-default) | `95qyl3`                                                             | Not done | Undecided. `cache.sharedWorktreeCache` still defaults to `false`.                                                                                                                                                                         |
+| [Inputs that change while a task runs](#inputs-that-change-while-a-task-runs)                           | `o2iy1u`                                                             | Not done | Undecided. Inputs are still only read while hashing, and nothing is compared before archiving.                                                                                                                                            |
+| [Cases that only fail without a toolchain](#cases-that-only-fail-without-a-toolchain)                   | `o8neo7`, `l2ggkq`                                                   | Skipped  | No moon change, feedback for the suite. Its adapter now loads the `javascript` and `bun` toolchains with `file://` locators.                                                                                                              |
+| [Undeclared env variables reach the task](#undeclared-env-variables-reach-the-task)                     | `subb09`                                                             | Skipped  | Won't fix, by design (Miles, 2026-11-24): tasks get moon's whole environment, and env inputs only hash.                                                                                                                                   |
+| [Empty env inputs don't mark tasks as affected](#empty-env-inputs-dont-mark-tasks-as-affected)          | Related to `hjbima`                                                  | Not done | Undecided. `is_task_directly_affected` (`crates/affected/src/affected_tracker.rs`) still requires a non-empty value.                                                                                                                      |
+| [Env variables are substituted inside longer names](#env-variables-are-substituted-inside-longer-names) | Related to `f4a2p6`                                                  | Not done | Undecided. `ENV_VAR` still has no end boundary, so `$FOObar` substitutes `$FOO`.                                                                                                                                                          |
+| [Token variables aren't escaped in globs](#token-variables-arent-escaped-in-globs)                      | Related to `rqk8s7`                                                  | Not done | Undecided. `create_glob_for_task` still substitutes the same raw values into both glob forms.                                                                                                                                             |
+| [Env variables are substituted in project paths](#env-variables-are-substituted-in-project-paths)       | Related to `rqk8s7`                                                  | Not done | Undecided. Variables are still substituted after the project's path is joined (`create_path_for_task`).                                                                                                                                   |
+| `MOON_AFFECTED_FILES` fails on a path with `:`                                                          | Related to `rqk8s7`                                                  | Not done | `CommandBuilder` still joins the files with `env::join_paths`.                                                                                                                                                                            |
+| A requirement check that times out passes                                                               | Related to `zqwwd3`                                                  | Not done | A timed out check still has no output and no error, and `execute_checks` only fails an unsuccessful output.                                                                                                                               |
+| A fingerprint check that times out is left out of the hash                                              | Related to `zqwwd3`                                                  | Not done | `hash_checks` still skips a result without output.                                                                                                                                                                                        |
+| A timeout doesn't kill the task's child processes                                                       | Related to `zqwwd3`                                                  | Done     | moonrepo/moon#2819 (`884744b5da`): tasks and checks run in a process group or job object of their own, which a timeout kills. Not for interactive tasks on Unix, or output streamed to a terminal. The Failures cases haven't been rerun. |
+| Values that an `envFile` substitutes from the environment aren't hashed                                 | Related to `hjbima`                                                  | Not done | Env files are still loaded when building the command, and only their contents are hashed.                                                                                                                                                 |
+| `${VAR-x}` and `${VAR+x}` treat an empty variable as unset                                              | Related to `hjbima`                                                  | Not done | `EnvSubstitutor` still handles `-` like `:-`, and `+` like `:+`.                                                                                                                                                                          |
+| Env wildcards in file groups aren't expanded                                                            | None                                                                 | Not done | `@envs` and `@group` still copy a file group's `$BAR_*` as is. Only a task's own wildcard inputs are expanded.                                                                                                                            |
+| A project in a directory that starts with `!` hashes none of its inputs                                 | Related to `rqk8s7`                                                  | Not done | Still on starbase_utils v0.14.13, which treats the walked `!foo/...` pattern as a negation.                                                                                                                                               |
+
+### Task graph
+
+The issue lists 36 Task graph cases. They were run with the suite at `vznjs/vx@b86b78f` and moon
+2.6.6 (see [Running the suite](#running-the-suite)), and each failure's cause was found in moon's
+output and in the source on `master` (5ac30de102). `02etfh`, the scoped ID queries, the mutex case,
+and the server cases were also reproduced with a build of `master`. The two cases that the suite has
+since removed were checked against its older source. Each item was decided on 2026-11-28, and the
+fixes are in moonrepo/moon#2828 (released in v2.6.7). What to tell the suite is collected in
+[Feedback for the suite](#feedback-for-the-suite).
+
+| Item                                                                                                                            | Cases                                                                                    | Status      | Reasoning                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`*` in a query doesn't match the `/` of a scoped ID](#-in-a-query-doesnt-match-the--of-a-scoped-id)                            | `129zd9`, `9sdepe`, `819een`                                                             | Done        | moonrepo/moon#2828: `Condition::matches` lets `*` match `/` in the ID fields, and `Condition::matches_path` keeps path globs for `projectSource`.                                                                               |
+| [Workspace members with parentheses fail every command](#workspace-members-with-parentheses-fail-every-command)                 | `02etfh`                                                                                 | Done        | moonrepo/moon#2828: `normalize_member_globs` escapes a member without glob syntax as a literal path.                                                                                                                            |
+| [A package that lists itself fails the project graph](#a-package-that-lists-itself-fails-the-project-graph)                     | None in the list (the suite's `iqehcx`)                                                  | Done        | moonrepo/moon#2828: `ProjectBuilder::build_dependencies` skips a dependency on the project's own ID or alias.                                                                                                                   |
+| [Package cycles fail the project graph](#package-cycles-fail-the-project-graph)                                                 | `2tqi78`, `g0td5n`, `hjccqa`, `u9fs3j`                                                   | Partly done | moonrepo/moon#2828 names the whole cycle in `ProjectGraphError::WouldCycle`. Allowing cycles in 3.0 isn't decided.                                                                                                              |
+| [Servers behind `wait` dependencies](#servers-behind-wait-dependencies)                                                         | `ex25la`, `fkw67u`, `k37bt6`, `1mpfs0`, `vgz3dt`, `o3vvy5`, `rt8xgr`, `bdocfp`, `m2vx9r` | Not done    | The same item as in the table above, not started.                                                                                                                                                                               |
+| [Skipped dependencies hash as a constant](#skipped-dependencies-hash-as-a-constant)                                             | `o4zr1e`, `5j29d1`, `5hxanr`                                                             | Not done    | Deferred to 3.0, and not started. 3.0 replaced `--upstream` with `--no-dependencies` (moonrepo/moon#2760), and an ignored dependency still hashes as `"passthrough"`.                                                           |
+| [Skipping dependencies drops the order between requested tasks](#skipping-dependencies-drops-the-order-between-requested-tasks) | `edgwlb`, `uv1h3v`                                                                       | Partly done | 3.0's `--no-dependencies` (moonrepo/moon#2760) links the dependencies that are in the graph (`link_present_dependencies`), which covers `uv1h3v`. A requested task reached through a skipped one (`edgwlb`) still isn't linked. |
+| [A package linked under another name isn't a dependency](#a-package-linked-under-another-name-isnt-a-dependency)                | `5q1vzj`                                                                                 | Not done    | Decided as a change to the JavaScript toolchain in moonrepo/plugins, for later.                                                                                                                                                 |
+| [`^:` stops at a dependency without the task](#-stops-at-a-dependency-without-the-task)                                         | `clhf25`, `c8zxlx`, `wj0sbn`, `hjccqa`, `u9fs3j`                                         | Skipped     | Not applicable: `^:` stays the direct dependencies, as documented.                                                                                                                                                              |
+| [A task that depends on itself runs](#a-task-that-depends-on-itself-runs)                                                       | `j4guwx`                                                                                 | Skipped     | By design: an inherited dependency on the task itself is common, so `TaskDepsBuilder` skips it.                                                                                                                                 |
+| [Task names with `:`, `[`, `]`, or spaces](#task-names-with----or-spaces)                                                       | `cdkejl`, `mk8gsy`, `8vbzr6`, `dmrgy4`                                                   | Skipped     | By design: a task ID is an identifier, and a target is `project:task`.                                                                                                                                                          |
+| [A bare name doesn't select a scoped project](#a-bare-name-doesnt-select-a-scoped-project)                                      | `b2d5f9` (since removed from the suite)                                                  | Skipped     | By design: `project=core` matches an exact ID or alias, and `project~*/core` matches a scoped one.                                                                                                                              |
+| [A `^:` task that no project declares passes](#a--task-that-no-project-declares-passes)                                         | `45ns7h` (since removed from the suite)                                                  | Skipped     | Won't fix: a warning isn't reliable when only part of the workspace graph is loaded.                                                                                                                                            |
+| [Cases that pass with moon 2.6.6](#cases-that-pass-with-moon-266)                                                               | `y2biw5`, `j3e9fc`, `hy9v5c`, `oubn7u`                                                   | Done        | No moon change needed: they pass with moon 2.6.6 and the current adapter.                                                                                                                                                       |
+
 ## Running the suite
 
 The suite only runs under bubblewrap, so on macOS it runs in a Linux container: an `oven/bun:debian`
@@ -26,60 +92,6 @@ docker run --rm --privileged -v "$PWD/out:/out" <image> bash -c \
 
 It installs `@moonrepo/cli` at npm's latest, and `--verbose` prints moon's output for each failed
 run, which the results page doesn't show.
-
-## Status
-
-The Environment, Cache, and Config sections were audited on 2026-11-21, the Isolation section on
-2026-11-24, and the Task graph section on 2026-11-28. The other sections (Inputs, Outputs, Failures,
-Affected, Run report) have not been audited yet. Fixed items are in moonrepo/moon#2820 (released in
-v2.6.6), one commit each. The last five rows are smaller issues found while fixing and reviewing
-them, which no case tests directly.
-
-| Item                                                                                                    | Cases                                                                | Status                                 |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------- |
-| Unset and empty env inputs hash the same                                                                | `hjbima`                                                             | Fixed                                  |
-| [Env inputs with lowercase names are file inputs](#env-inputs-with-lowercase-names-are-file-inputs)     | `f4a2p6`                                                             | Won't fix, names must be uppercase     |
-| Glob characters in a project's path, and `PATH` separators                                              | `rqk8s7`                                                             | Fixed (starbase_utils v0.14.13)        |
-| A dependency's `bash` or `sh` bin replaces the task's shell                                             | `uqu850` (shell part)                                                | Fixed (starbase_shell v0.14.6)         |
-| A failed run blocks hydrating a cached pass                                                             | `dbr6wr`                                                             | Fixed                                  |
-| Timeouts greater than a day are ignored, and `0` kills the task                                         | `zqwwd3`                                                             | Fixed                                  |
-| [Servers behind `wait` dependencies](#servers-behind-wait-dependencies)                                 | `uqu850`, `4xjgil`, `s0p48p`, `ex25la`, `fkw67u`, `m2vx9r`, `40x9mk` | Planned for 3.0                        |
-| [Share the local cache across worktrees by default](#share-the-local-cache-across-worktrees-by-default) | `95qyl3`                                                             | Not yet decided                        |
-| [Inputs that change while a task runs](#inputs-that-change-while-a-task-runs)                           | `o2iy1u`                                                             | Not yet decided                        |
-| [Cases that only fail without a toolchain](#cases-that-only-fail-without-a-toolchain)                   | `o8neo7`, `l2ggkq`                                                   | No moon change, feedback for the suite |
-| [Undeclared env variables reach the task](#undeclared-env-variables-reach-the-task)                     | `subb09`                                                             | Won't fix, by design                   |
-| [Empty env inputs don't mark tasks as affected](#empty-env-inputs-dont-mark-tasks-as-affected)          | Related to `hjbima`                                                  | Not yet decided                        |
-| [Env variables are substituted inside longer names](#env-variables-are-substituted-inside-longer-names) | Related to `f4a2p6`                                                  | Not yet decided                        |
-| [Token variables aren't escaped in globs](#token-variables-arent-escaped-in-globs)                      | Related to `rqk8s7`                                                  | Not yet decided                        |
-| [Env variables are substituted in project paths](#env-variables-are-substituted-in-project-paths)       | Related to `rqk8s7`                                                  | Not yet decided                        |
-| [Other bugs found while reviewing the fixes](#other-bugs-found-while-reviewing-the-fixes)               | Related to `hjbima`, `rqk8s7`, `zqwwd3`                              | Not yet decided                        |
-
-### Task graph
-
-The issue lists 36 Task graph cases. They were run with the suite at `vznjs/vx@b86b78f` and moon
-2.6.6 (see [Running the suite](#running-the-suite)), and each failure's cause was found in moon's
-output and in the source on `master` (5ac30de102). `02etfh`, the scoped ID queries, the mutex case,
-and the server cases were also reproduced with a build of `master`. The two cases that the suite has
-since removed were checked against its older source. Each item was decided on 2026-11-28, and
-nothing is fixed yet. What to tell the suite is collected in
-[Feedback for the suite](#feedback-for-the-suite).
-
-| Item                                                                                                                            | Cases                                                                                    | Status                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [`*` in a query doesn't match the `/` of a scoped ID](#-in-a-query-doesnt-match-the--of-a-scoped-id)                            | `129zd9`, `9sdepe`, `819een`                                                             | Fixed                                                                  |
-| [Workspace members with parentheses fail every command](#workspace-members-with-parentheses-fail-every-command)                 | `02etfh`                                                                                 | Fixed                                                                  |
-| [A package that lists itself fails the project graph](#a-package-that-lists-itself-fails-the-project-graph)                     | None in the list (the suite's `iqehcx`)                                                  | Fixed                                                                  |
-| [Package cycles fail the project graph](#package-cycles-fail-the-project-graph)                                                 | `2tqi78`, `g0td5n`, `hjccqa`, `u9fs3j`                                                   | Clearer error fixed on master, allowing cycles not yet decided for 3.0 |
-| [Servers behind `wait` dependencies](#servers-behind-wait-dependencies)                                                         | `ex25la`, `fkw67u`, `k37bt6`, `1mpfs0`, `vgz3dt`, `o3vvy5`, `rt8xgr`, `bdocfp`, `m2vx9r` | Planned for 3.0                                                        |
-| [Skipped dependencies hash as a constant](#skipped-dependencies-hash-as-a-constant)                                             | `o4zr1e`, `5j29d1`, `5hxanr`                                                             | Deferred to 3.0, with everything about `--upstream`                    |
-| [Skipping dependencies drops the order between requested tasks](#skipping-dependencies-drops-the-order-between-requested-tasks) | `edgwlb`                                                                                 | Deferred to 3.0, with everything about `--upstream`                    |
-| [A package linked under another name isn't a dependency](#a-package-linked-under-another-name-isnt-a-dependency)                | `5q1vzj`                                                                                 | Plugins repository, later                                              |
-| [`^:` stops at a dependency without the task](#-stops-at-a-dependency-without-the-task)                                         | `clhf25`, `c8zxlx`, `wj0sbn`, `hjccqa`, `u9fs3j`                                         | Not applicable, won't be supported                                     |
-| [A task that depends on itself runs](#a-task-that-depends-on-itself-runs)                                                       | `j4guwx`                                                                                 | Not applicable, by design                                              |
-| [Task names with `:`, `[`, `]`, or spaces](#task-names-with----or-spaces)                                                       | `cdkejl`, `mk8gsy`, `8vbzr6`, `dmrgy4`                                                   | Not applicable, by design                                              |
-| [A bare name doesn't select a scoped project](#a-bare-name-doesnt-select-a-scoped-project)                                      | `b2d5f9` (since removed from the suite)                                                  | Not applicable, by design                                              |
-| [A `^:` task that no project declares passes](#a--task-that-no-project-declares-passes)                                         | `45ns7h` (since removed from the suite)                                                  | Won't fix                                                              |
-| [Cases that pass with moon 2.6.6](#cases-that-pass-with-moon-266)                                                               | `y2biw5`, `j3e9fc`, `hy9v5c`, `oubn7u`                                                   | No moon change                                                         |
 
 ## Env inputs with lowercase names are file inputs
 
@@ -266,8 +278,8 @@ until they declare them. Feedback for the suite: mark the case as not applicable
 Related to [`hjbima`](https://vznjs.github.io/vx/conformance/#hjbima), which is fixed for the hash:
 an unset env input and one set to an empty string now hash differently. The affected tracker still
 treats an empty variable as unset, and only marks a task as affected by an env input when the
-variable is set and not empty (`crates/affected/src/affected_tracker.rs:496` and
-`crates/affected/src/task_tracker.rs:59`). So setting a variable to `""` changes the task's hash,
+variable is set and not empty (`is_task_directly_affected` in
+`crates/affected/src/affected_tracker.rs`). So setting a variable to `""` changes the task's hash,
 but doesn't make it affected. This was left as is during the audit, as treating empty as unset there
 was intentional. Decide whether the two should agree.
 
@@ -311,10 +323,11 @@ them cause failures in sections of the suite that haven't been audited yet.
 
 - **`MOON_AFFECTED_FILES` fails on a path with `:`.** Related to
   [`rqk8s7`](https://vznjs.github.io/vx/conformance/#rqk8s7). Affected files are joined with
-  `env::join_paths` (`crates/task-runner/src/command_builder.rs:405`), which fails on the `PATH`
-  separator, like `PATH` itself did. A task that passes affected files as an environment variable
-  fails with "path segment contains separator `:`" for a file like `packages/a/src/a:b.txt`, or for
-  any file of a `packages/x:y` project when it runs from the workspace root.
+  `env::join_paths` (`CommandBuilder::inherit_affected` in `crates/task-runner`), which fails on the
+  `PATH` separator, like `PATH` itself did. A task that passes affected files as an environment
+  variable fails with "path segment contains separator `:`" for a file like
+  `packages/a/src/a:b.txt`, or for any file of a `packages/x:y` project when it runs from the
+  workspace root.
 - **A requirement check that times out passes.** Related to
   [`zqwwd3`](https://vznjs.github.io/vx/conformance/#zqwwd3). A check that times out has no output
   and no error, and `execute_checks` (`crates/task-runner/src/task_runner.rs`) only fails a
@@ -327,8 +340,11 @@ them cause failures in sections of the suite that haven't been audited yet.
   [`zqwwd3`](https://vznjs.github.io/vx/conformance/#zqwwd3). On a timeout, the command's future is
   dropped, and starbase_process v0.1.3 doesn't kill the process tree, so a `sleep` the command
   started kept running, with a parent of `1`. The Failures cases `y2xi09`, `oxdk18`, `8sy8f6`,
-  `h6rv38`, `bxtaeb`, and `aih3s5` fail on this. Containing the process tree of tasks and checks
-  with starbase_process v0.4 (moonrepo/moon#2819, for 3.0) may fix it, but that hasn't been checked.
+  `h6rv38`, `bxtaeb`, and `aih3s5` fail on this. On 3.0, moonrepo/moon#2819 (starbase_process v0.4)
+  runs tasks and their checks in a process group (Unix) or job object (Windows) of their own, and
+  dropping the command's future kills that group, so a timeout reaches the whole tree. Interactive
+  tasks on Unix, and commands that stream to a terminal, aren't contained, so a timeout still only
+  kills their own process. The Failures cases haven't been rerun against it.
 - **Values that an `envFile` substitutes from the environment aren't hashed.** Related to
   [`hjbima`](https://vznjs.github.io/vx/conformance/#hjbima). With `OTHER=${MODE-dflt}` in an env
   file, and no `$MODE` input, changing `MODE` replays the cached result, as the hash is the same.
@@ -372,7 +388,9 @@ The action graph records the dependencies that `--upstream none` leaves out as i
 ### Decision
 
 Deferred to 3.0 (2026-11-28): everything about `--upstream` waits for v3, which changes this area a
-lot. The plan below is kept as a starting point, but it was written against `master`.
+lot. The plan below is kept as a starting point, but it was written against `master`. In 3.0,
+`--no-dependencies` replaced `--upstream none` (moonrepo/moon#2760), and an ignored dependency still
+hashes as `"passthrough"` (`hash_common_task_contents`).
 
 ### Plan
 
@@ -410,7 +428,10 @@ and fails as `a:build`'s output isn't there yet (`uv1h3v`). With `base ‚Üê lib ‚
 ### Decision
 
 Deferred to 3.0 (2026-11-28), like [the item above](#skipped-dependencies-hash-as-a-constant). The
-plan below was written against `master`.
+plan below was written against `master`. In 3.0, `--no-dependencies` (moonrepo/moon#2760) links a
+task's dependencies that are in the graph (`link_present_dependencies` in the action graph builder),
+which covers `uv1h3v`. A requested task reached through a skipped one, like `base` from `app` in
+`edgwlb`, still isn't linked, which is step 1 of the plan.
 
 ### Plan
 
@@ -694,9 +715,8 @@ For a later comment on moonrepo/moon#2818, from the Task graph audit:
   moon's output for the tag cases is no longer needed.
 - **`0jnt83`:** `moon run` stops at the first failure, so the task waiting for the mutex is skipped.
   It passes when the run continues past failures (`moon exec --on-failure continue`).
-- **Fixed on `master`, for the next 2.6 release:** the scoped ID queries (`129zd9`, `9sdepe`,
-  `819een`), `02etfh` with the JavaScript toolchain, and `iqehcx`, plus a clearer error for package
-  cycles.
+- **Fixed in v2.6.7 (moonrepo/moon#2828):** the scoped ID queries (`129zd9`, `9sdepe`, `819een`),
+  `02etfh` with the JavaScript toolchain, and `iqehcx`, plus a clearer error for package cycles.
 - **Planned for 3.0:** the servers.
 - **Deferred to 3.0:** the cases that skip dependencies (`o4zr1e`, `5j29d1`, `5hxanr`, `edgwlb`,
-  `uv1h3v`).
+  `uv1h3v`). 3.0's `--no-dependencies` already covers `uv1h3v`.

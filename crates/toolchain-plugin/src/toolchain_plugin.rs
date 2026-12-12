@@ -4,7 +4,9 @@ use moon_config::is_glob_like;
 use moon_config::schematic::Schema;
 use moon_config::schematic::schema::indexmap::IndexSet;
 use moon_pdk_api::*;
-use moon_plugin::{Plugin, PluginContainer, PluginRegistration, PluginType, inherit_path_methods};
+use moon_plugin::{
+    Plugin, PluginContainer, PluginError, PluginRegistration, PluginType, inherit_path_methods,
+};
 use moon_toolchain::{DependenciesWorkspace, DependenciesWorkspaceRole};
 use proto_core::flow::detect::Detector;
 use proto_core::flow::install::InstallOptions;
@@ -16,10 +18,9 @@ use proto_core::reporter::ProtoConsole;
 use proto_core::utils::log::LogWriter;
 use proto_core::{
     PluginLocator, PluginType as ProtoPluginType, Tool, ToolContext, ToolSpec,
-    UnresolvedVersionSpec, locate_plugin,
+    UnresolvedVersionSpec, VersionSpec, locate_plugin,
 };
 use proto_pdk_api::{ActivateEnvironmentInput, ActivateEnvironmentOutput, InstallStrategy};
-use scc::hash_map::Entry;
 use starbase_utils::glob::{self, GlobSet};
 use std::fmt;
 use std::ops::Deref;
@@ -79,6 +80,7 @@ pub struct ToolchainPlugin {
 
     globals_cache: scc::HashMap<UnresolvedVersionSpec, Option<PathBuf>>,
     locations_cache: scc::HashMap<UnresolvedVersionSpec, (ToolSpec, LocatorResponse)>,
+    resolved_versions_cache: scc::HashMap<UnresolvedVersionSpec, VersionSpec>,
 }
 
 #[async_trait]
@@ -91,6 +93,7 @@ impl Plugin for ToolchainPlugin {
                 "register_toolchain",
                 RegisterToolchainInput {
                     id: registration.id.clone(),
+                    toolchain_config: registration.config,
                 },
             )
             .await?;
@@ -114,6 +117,7 @@ impl Plugin for ToolchainPlugin {
             locator: registration.locator,
             globals_cache: scc::HashMap::new(),
             locations_cache: scc::HashMap::new(),
+            resolved_versions_cache: scc::HashMap::new(),
             setup: AtomicBool::new(false),
             metadata,
             plugin,
@@ -150,24 +154,32 @@ impl ToolchainPlugin {
         }
     }
 
+    // These caches are read for every task that runs, so read them with a shared
+    // lock first. Locating is not held under a map lock, as it awaits, so concurrent
+    // misses may locate more than once, which is harmless as the result is the same.
+
     async fn cache_globals_dir(&self) -> miette::Result<Option<PathBuf>> {
         if let Some(tool) = &self.tool {
-            return match self
+            let version = UnresolvedVersionSpec::default();
+
+            if let Some(locations) = self
                 .globals_cache
-                .entry_async(UnresolvedVersionSpec::default())
+                .read_async(&version, |_, locations| locations.to_owned())
                 .await
             {
-                Entry::Occupied(entry) => Ok(entry.get().to_owned()),
-                Entry::Vacant(entry) => {
-                    let tool = tool.read().await;
-                    let spec = ToolSpec::default();
-                    let locations = Locator::new(&tool, &spec).locate_globals_dir().await?;
+                return Ok(locations);
+            }
 
-                    entry.insert_entry(locations.clone());
+            let tool = tool.read().await;
+            let spec = ToolSpec::default();
+            let locations = Locator::new(&tool, &spec).locate_globals_dir().await?;
 
-                    Ok(locations)
-                }
-            };
+            let _ = self
+                .globals_cache
+                .insert_async(version, locations.clone())
+                .await;
+
+            return Ok(locations);
         }
 
         Ok(None)
@@ -178,21 +190,27 @@ impl ToolchainPlugin {
         version: &UnresolvedVersionSpec,
     ) -> miette::Result<Option<(ToolSpec, LocatorResponse)>> {
         if let Some(tool) = &self.tool {
-            return match self.locations_cache.entry_async(version.to_owned()).await {
-                Entry::Occupied(entry) => Ok(Some(entry.get().to_owned())),
-                Entry::Vacant(entry) => {
-                    let tool = tool.read().await;
-                    let mut spec = ToolSpec::new(version.to_owned());
+            if let Some(cached) = self
+                .locations_cache
+                .read_async(version, |_, cached| cached.to_owned())
+                .await
+            {
+                return Ok(Some(cached));
+            }
 
-                    Resolver::resolve(&tool, &mut spec, false).await?;
+            let tool = tool.read().await;
+            let mut spec = ToolSpec::new(version.to_owned());
 
-                    let locations = Locator::locate(&tool, &spec).await?;
+            Resolver::resolve(&tool, &mut spec, false).await?;
 
-                    entry.insert_entry((spec.clone(), locations.clone()));
+            let locations = Locator::locate(&tool, &spec).await?;
 
-                    Ok(Some((spec, locations)))
-                }
-            };
+            let _ = self
+                .locations_cache
+                .insert_async(version.to_owned(), (spec.clone(), locations.clone()))
+                .await;
+
+            return Ok(Some((spec, locations)));
         }
 
         Ok(None)
@@ -214,8 +232,8 @@ impl ToolchainPlugin {
             }
             // Match against the provided member globs
             else if let Some(members) = &workspace.members {
-                GlobSet::new(members)?
-                    .matches(path.strip_prefix(&workspace.root).unwrap_or(path))
+                GlobSet::new_cached(members)?
+                    .matches(path.trim_prefix(&workspace.root))
                     .then_some(DependenciesWorkspaceRole::WorkspaceMember)
             }
             // No members means there's no workspace at all, only the root
@@ -269,12 +287,22 @@ impl ToolchainPlugin {
             paths.extend(locations.globals_dirs);
             paths.extend(locations.exes_dirs);
 
-            if let Some(dir) = locations.exe_file.parent() {
+            // Some tools (like backends) have no primary executable
+            if let Some(dir) = locations.exe_file.as_deref().and_then(Path::parent) {
                 paths.insert(dir.to_path_buf());
             }
         }
 
         Ok(paths.into_iter().collect())
+    }
+
+    pub async fn get_resolved_version(
+        &self,
+        version: &UnresolvedVersionSpec,
+    ) -> Option<VersionSpec> {
+        self.resolved_versions_cache
+            .read_async(version, |_, resolved| resolved.to_owned())
+            .await
     }
 
     #[instrument(skip(self))]
@@ -358,8 +386,9 @@ impl ToolchainPlugin {
         Ok(output)
     }
 
+    // Private as it needs to go through the registry!
     #[instrument(skip(self))]
-    pub async fn define_requirements(
+    pub(crate) async fn define_requirements(
         &self,
         input: DefineRequirementsInput,
     ) -> miette::Result<DefineRequirementsOutput> {
@@ -410,18 +439,32 @@ impl ToolchainPlugin {
 
     #[instrument(skip(self))]
     pub fn detect_task_usage(&self, command: &String) -> miette::Result<bool> {
-        if self.metadata.exe_names.contains(command) {
+        // Match a relative path, like `bin/rails` or `./bin/rspec`, by its
+        // file name, while an absolute path is never a toolchain's executable
+        let name = if command.contains(['/', '\\']) {
+            if command.starts_with(['/', '\\']) || Path::new(command).is_absolute() {
+                return Ok(false);
+            }
+
+            command.rsplit(['/', '\\']).next().unwrap_or_default()
+        } else {
+            command.as_str()
+        };
+
+        let is_exe_name = |name: &str| self.metadata.exe_names.iter().any(|exe| exe == name);
+
+        if is_exe_name(name) {
             return Ok(true);
         }
 
-        // Support proto binaries like `node-20.1` or `python-3`
-        for exe in &self.metadata.exe_names {
-            if let Some((name, version)) = exe.split_once('-')
-                && name == exe
-                && version.chars().all(|ch| ch.is_ascii_digit() || ch == '.')
-            {
-                return Ok(true);
-            }
+        // Support proto's versioned binaries, like `node-20.1` or `python-3`,
+        // splitting on the last hyphen, as executable names may contain them
+        if let Some((name, version)) = name.rsplit_once('-')
+            && version.starts_with(|ch: char| ch.is_ascii_digit())
+            && version.chars().all(|ch| ch.is_ascii_digit() || ch == '.')
+            && is_exe_name(name)
+        {
+            return Ok(true);
         }
 
         Ok(false)
@@ -450,8 +493,13 @@ impl ToolchainPlugin {
     #[instrument(skip(self))]
     pub async fn extend_command(
         &self,
-        input: ExtendCommandInput,
+        mut input: ExtendCommandInput,
     ) -> miette::Result<ExtendCommandOutput> {
+        input.globals_dir = self
+            .cache_globals_dir()
+            .await?
+            .map(|dir| self.to_virtual_path(dir));
+
         let mut output = ExtendCommandOutput::default();
 
         if self.has_func("extend_command").await {
@@ -596,18 +644,76 @@ impl ToolchainPlugin {
                 .cache_func_with("locate_dependencies_root", input)
                 .await?;
 
-            if let Some(root) = output.root {
-                return Ok(Some(DependenciesWorkspace {
-                    root: self.to_real_path(&root).to_path_buf(),
-                    members: output
-                        .members
-                        .map(|members| normalize_member_globs(&self.id, members))
-                        .transpose()?,
-                }));
-            }
+            return self.to_dependencies_workspace(output);
         }
 
         Ok(None)
+    }
+
+    /// Locate the dependencies root of each starting directory, which share
+    /// the same config, in the same order. Calls `locate_dependencies_roots`
+    /// once if the plugin supports it, otherwise `locate_dependencies_root`
+    /// for each directory.
+    #[instrument(skip(self, input), fields(count = input.starting_dirs.len()))]
+    pub async fn locate_dependencies_roots(
+        &self,
+        input: LocateDependenciesRootsInput,
+    ) -> miette::Result<Vec<Option<DependenciesWorkspace>>> {
+        if !self.has_func("locate_dependencies_roots").await {
+            let LocateDependenciesRootsInput {
+                context,
+                starting_dirs,
+                toolchain_config,
+            } = input;
+
+            return futures::future::try_join_all(starting_dirs.into_iter().map(|starting_dir| {
+                self.locate_dependencies_root(LocateDependenciesRootInput {
+                    context: context.clone(),
+                    starting_dir,
+                    toolchain_config: toolchain_config.clone(),
+                })
+            }))
+            .await;
+        }
+
+        let expected = input.starting_dirs.len();
+        let output: LocateDependenciesRootsOutput = self
+            .cache_func_with("locate_dependencies_roots", input)
+            .await?;
+
+        if output.roots.len() != expected {
+            return Err(PluginError::MismatchedOutputs {
+                id: self.id.to_string(),
+                ty: PluginType::Toolchain,
+                func: "locate_dependencies_roots".into(),
+                expected,
+                actual: output.roots.len(),
+            }
+            .into());
+        }
+
+        output
+            .roots
+            .into_iter()
+            .map(|output| self.to_dependencies_workspace(output))
+            .collect()
+    }
+
+    fn to_dependencies_workspace(
+        &self,
+        output: LocateDependenciesRootOutput,
+    ) -> miette::Result<Option<DependenciesWorkspace>> {
+        let Some(root) = output.root else {
+            return Ok(None);
+        };
+
+        Ok(Some(DependenciesWorkspace {
+            root: self.to_real_path(&root).to_path_buf(),
+            members: output
+                .members
+                .map(|members| normalize_member_globs(&self.id, members))
+                .transpose()?,
+        }))
     }
 
     #[instrument(skip(self))]
@@ -722,7 +828,7 @@ impl ToolchainPlugin {
                     let building = matches!(strategy, InstallStrategy::BuildFromSource);
                     let mut manager = Manager::new(&mut tool);
 
-                    output.installed = manager
+                    manager
                         .install(
                             &mut spec,
                             InstallOptions {
@@ -734,8 +840,7 @@ impl ToolchainPlugin {
                                 ..Default::default()
                             },
                         )
-                        .await?
-                        .is_some();
+                        .await?;
 
                     // We must sync the manifest for tool's not managed by
                     // proto, like Rust (via rustup)
@@ -745,9 +850,16 @@ impl ToolchainPlugin {
                     Linker::link(&tool, &spec, false).await?;
                 }
 
-                // Track used at so that proto's auto-clean doesn't remove it
-                if let Some(version) = &spec.version {
-                    tool.inventory.create_product(version).track_used_at()?;
+                if let Some(resolved_version) = &spec.version {
+                    // Track used at so that proto's auto-clean doesn't remove it
+                    tool.inventory
+                        .create_product(resolved_version)
+                        .track_used_at()?;
+
+                    // Remember what the version resolved to, as tasks run with it
+                    self.resolved_versions_cache
+                        .upsert_async(version.to_owned(), resolved_version.to_owned())
+                        .await;
                 }
 
                 self.setup.store(true, Ordering::Relaxed);

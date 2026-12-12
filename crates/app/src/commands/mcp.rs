@@ -1,7 +1,7 @@
 use crate::session::{MoonSession, SessionResult};
 use clap::Args;
 use moon_mcp::run_mcp;
-use moon_process::ProcessRegistry;
+use moon_process::SignalListener;
 use tracing::{debug, instrument};
 
 #[derive(Args, Clone, Debug)]
@@ -11,7 +11,7 @@ pub struct McpArgs {}
 pub async fn mcp(session: MoonSession, _args: McpArgs) -> SessionResult {
     let app_context = session.get_app_context().await?;
     let workspace_graph = session.get_workspace_graph().await?;
-    let mut listener = ProcessRegistry::instance().receive_signal();
+    let mut listener = SignalListener::subscribe();
 
     tokio::select! {
         // The server stops once stdin is closed, which is how a client

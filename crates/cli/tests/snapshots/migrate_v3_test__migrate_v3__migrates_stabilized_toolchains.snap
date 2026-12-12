@@ -1,0 +1,19 @@
+---
+source: crates/cli/tests/migrate_v3_test.rs
+expression: "read_file(&sandbox, \".moon/toolchains.yml\")"
+---
+node:
+  version: 24.0.0
+nub: {}
+python:
+  version: 3.14.0
+  packageManager: uv
+uv:
+  syncArgs:
+  - --all-packages
+pip:
+  installArgs:
+  - --quiet
+ruby: {}
+unstable_custom:
+  plugin: file://custom.wasm

@@ -27,6 +27,13 @@ pub enum ActionGraphError {
     )]
     InvalidPlanJobs,
 
+    #[diagnostic(
+        code(action_graph::missing_changed_files),
+        help = "Set the changed files before tracking affected state."
+    )]
+    #[error("Unable to track affected state, as the changed files have not been set.")]
+    MissingChangedFiles,
+
     #[diagnostic(code(action_graph::missing_toolchain_requirement))]
     #[error(
         "Toolchain {} requires the toolchain {}, but it has not been configured!",
@@ -50,5 +57,9 @@ pub enum ActionGraphError {
     WouldCycle {
         source_action: String,
         target_action: String,
+
+        /// The actions that form the cycle, when known.
+        #[help]
+        cycle: Option<String>,
     },
 }

@@ -16,6 +16,9 @@ pub struct Operation {
     pub duration: Option<Duration>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<NaiveDateTime>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -41,6 +44,7 @@ impl Operation {
     pub fn new(meta: OperationMeta) -> Self {
         Operation {
             duration: None,
+            error: None,
             finished_at: None,
             id: None,
             meta,
@@ -57,6 +61,7 @@ impl Operation {
 
         Operation {
             duration: None,
+            error: None,
             finished_at: Some(time),
             id: None,
             meta,
@@ -259,6 +264,7 @@ impl Operation {
                 Ok(())
             }
             Err(error) => {
+                self.error = Some(error.to_string());
                 self.finish(ActionStatus::Failed);
 
                 Err(error)
@@ -276,12 +282,12 @@ impl Operation {
         Self::new(OperationMeta::HashGeneration(Default::default()))
     }
 
-    pub fn no_operation() -> Self {
-        Self::new(OperationMeta::NoOperation)
+    pub fn lock_acquisition() -> Self {
+        Self::new(OperationMeta::LockAcquisition)
     }
 
-    pub fn mutex_acquisition() -> Self {
-        Self::new(OperationMeta::MutexAcquisition)
+    pub fn no_operation() -> Self {
+        Self::new(OperationMeta::NoOperation)
     }
 
     pub fn output_hydration() -> Self {

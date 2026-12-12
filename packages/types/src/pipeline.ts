@@ -1,5 +1,5 @@
 import type { Duration, GraphContainer, Id, ToolchainSpec } from './common';
-import type { TaskDependencyType } from './tasks-config';
+import type { TaskDependencyType, TaskOutputStyle } from './tasks-config';
 
 export type ActionPipelineStatus =
 	| 'aborted'
@@ -41,8 +41,8 @@ export interface OperationMetaHashGeneration {
 	hash?: string;
 }
 
-export interface OperationMetaMutexAcquisition {
-	type: 'mutex-acquisition';
+export interface OperationMetaLockAcquisition {
+	type: 'lock-acquisition';
 }
 
 export interface OperationMetaNoOperation {
@@ -72,7 +72,7 @@ export interface OperationMetaTaskExecution extends OperationBaseProcessOutput {
 export type OperationMeta =
 	| OperationMetaArchiveCreation
 	| OperationMetaHashGeneration
-	| OperationMetaMutexAcquisition
+	| OperationMetaLockAcquisition
 	| OperationMetaNoOperation
 	| OperationMetaOutputHydration
 	| OperationMetaProcessExecution
@@ -82,6 +82,7 @@ export type OperationMeta =
 
 export interface Operation {
 	duration?: Duration | null;
+	error?: string | null;
 	finishedAt?: string | null;
 	id?: Id | null;
 	meta: OperationMeta;
@@ -117,17 +118,16 @@ export interface TargetState {
 export interface AffectedProjectState {
 	files?: string[];
 	tasks?: string[];
-	upstream?: Id[];
-	downstream?: Id[];
+	dependencies?: Id[];
+	distance: number;
 	other: boolean;
 }
 
 export interface AffectedTaskState {
 	env?: string[];
 	files?: string[];
-	projects?: string[];
-	upstream?: Id[];
-	downstream?: Id[];
+	dependencies?: string[];
+	distance: number;
 	other: boolean;
 }
 
@@ -140,7 +140,9 @@ export interface Affected {
 export interface ActionContext {
 	affected?: Affected | null;
 	changedFiles: string[];
+	ignoredDependencies: Record<string, string[]>;
 	initialTargets: string[];
+	outputStyle: TaskOutputStyle | null;
 	passthroughArgs: string[];
 	primaryTargets: string[];
 	profile: 'cpu' | 'heap' | null;

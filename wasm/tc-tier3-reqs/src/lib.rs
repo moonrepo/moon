@@ -9,8 +9,12 @@ pub fn define_requirements(
 ) -> FnResult<Json<DefineRequirementsOutput>> {
     Ok(Json(DefineRequirementsOutput {
         // Must be tier 3+
-        requires: vec!["tc-tier3".into()],
-        for_setup_toolchain: true,
+        requires: vec![ToolchainRequirement {
+            id: Id::raw("tc-tier3"),
+            setup_toolchain: Some(RequirementPhase::Before),
+            setup_environment: None,
+            install_dependencies: None,
+        }],
         ..Default::default()
     }))
 }

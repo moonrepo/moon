@@ -8,7 +8,7 @@ use moon_config::{HasherConfig, HasherWalkStrategy};
 use moon_env_var::GlobalEnvBag;
 use moon_project::Project;
 use moon_task::{Target, Task};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use starbase_utils::glob::{GlobSet, partition_patterns};
 use std::path::PathBuf;
 use tracing::{debug, warn};
@@ -105,31 +105,42 @@ impl<'task> TaskHasher<'task> {
         let vcs_enabled = self.app_context.vcs.is_enabled();
         let workspace_root = &self.app_context.workspace_root;
 
-        if !self.task.input_files.is_empty() {
-            for file in self.task.input_files.keys() {
+        // Inputs that are only used to determine affected status are not hashed
+        for (file, params) in &self.task.input_files {
+            if !params.affected_only {
                 files.insert(file.to_logical_path(workspace_root));
             }
         }
 
-        if !self.task.input_globs.is_empty() {
+        let input_globs = self
+            .task
+            .input_globs
+            .iter()
+            .filter(|(_, params)| !params.affected_only)
+            .collect::<FxHashMap<_, _>>();
+
+        if !input_globs.is_empty() {
             let use_globs = matches!(self.hasher_config.walk_strategy, HasherWalkStrategy::Glob)
                 || !vcs_enabled;
 
             // Collect inputs by walking and globbing the file system
             if use_globs {
-                files.extend(self.task.get_input_files_with_globs(
-                    workspace_root,
-                    self.task.input_globs.iter().collect(),
-                )?);
+                files.extend(
+                    self.task
+                        .get_input_files_with_globs(workspace_root, input_globs)?,
+                );
             }
             // Collect inputs by querying VCS which is faster than globbing
             else {
                 // Query the directories covered by the globs so Git applies its
                 // ignore and index rules to root and cross-project inputs too.
                 let mut scopes = FxHashSet::default();
-                for dir in
-                    partition_patterns(workspace_root, self.task.get_input_globs()).into_keys()
-                {
+                let patterns = input_globs
+                    .iter()
+                    .map(|(glob, params)| params.get_glob(glob))
+                    .collect::<Vec<_>>();
+
+                for dir in partition_patterns(workspace_root, patterns).into_keys() {
                     let scope = if self.project.root != *workspace_root
                         && dir.starts_with(&self.project.root)
                     {
@@ -196,7 +207,10 @@ impl<'task> TaskHasher<'task> {
         }
 
         // Filter inputs second
-        self.task.input_files.contains_key(workspace_relative_path)
+        self.task
+            .input_files
+            .get(workspace_relative_path)
+            .is_some_and(|params| !params.affected_only)
             || sources_globset.matches(workspace_relative_path.as_str())
     }
 
@@ -205,9 +219,12 @@ impl<'task> TaskHasher<'task> {
         inputs: FxHashSet<PathBuf>,
     ) -> miette::Result<FxHashSet<WorkspaceRelativePathBuf>> {
         let mut files = FxHashSet::default();
-        let ignore = GlobSet::new(&self.hasher_config.ignore_patterns)?;
-        let ignore_missing = GlobSet::new(&self.hasher_config.ignore_missing_patterns)?;
-        let globset = self.task.create_globset()?;
+        let ignore = GlobSet::new_cached(&self.hasher_config.ignore_patterns)?;
+        let ignore_missing = GlobSet::new_cached(&self.hasher_config.ignore_missing_patterns)?;
+        let globset = self.task.create_globset_without_affected_only()?;
+
+        // Inputs that are only used to determine affected status still filter,
+        // so that a task with only those doesn't hash every changed file
         let has_filters = !self.task.input_files.is_empty()
             || !self.task.input_globs.is_empty()
             || !self.task.output_globs.is_empty();

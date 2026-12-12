@@ -1,5 +1,6 @@
-use crate::common::{InitializePluginInput, InitializePluginOutput};
+use crate::common::InitializePluginOutput;
 use crate::context::*;
+use crate::is_true;
 use moon_common::Id;
 use moon_config::{DockerPruneConfig, DockerScaffoldConfig, LanguageType};
 use moon_project::ProjectFragment;
@@ -10,7 +11,18 @@ pub use proto_pdk_api::{
     DetectVersionInput, DetectVersionOutput, ParseVersionFileInput, ParseVersionFileOutput,
 };
 
-pub type InitializeToolchainInput = InitializePluginInput;
+api_struct!(
+    /// Input passed to the `initialize_toolchain` function.
+    pub struct InitializeToolchainInput {
+        /// Current moon context.
+        pub context: MoonContext,
+
+        /// Workspace toolchain configuration. Is null when the
+        /// toolchain hasn't been configured yet.
+        pub toolchain_config: serde_json::Value,
+    }
+);
+
 pub type InitializeToolchainOutput = InitializePluginOutput;
 
 // METADATA
@@ -20,10 +32,15 @@ api_struct!(
     pub struct RegisterToolchainInput {
         /// ID of the toolchain, as it was configured.
         pub id: Id,
+
+        /// Workspace toolchain configuration. Is null when the
+        /// toolchain hasn't been configured yet.
+        pub toolchain_config: serde_json::Value,
     }
 );
 
 api_struct!(
+    no_default,
     /// Output returned from the `register_toolchain` function.
     #[serde(default)]
     pub struct RegisterToolchainOutput {
@@ -41,6 +58,13 @@ api_struct!(
         /// Will be used for task usage detection.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         pub exe_names: Vec<String>,
+
+        /// Inject the lock and manifest file names as an affected only input
+        /// into every task that uses this toolchain, so that changes to them,
+        /// in the project root or any parent directory, affect the task.
+        /// Defaults to `true`.
+        #[serde(skip_serializing_if = "is_true")]
+        pub inject_task_inputs: bool,
 
         /// The programming language this toolchain applies to. This value
         /// will be used for 2 purposes:
@@ -73,6 +97,23 @@ api_struct!(
         pub vendor_dir_name: Option<String>,
     }
 );
+
+impl Default for RegisterToolchainOutput {
+    fn default() -> Self {
+        Self {
+            config_file_globs: vec![],
+            description: None,
+            exe_names: vec![],
+            inject_task_inputs: true,
+            language: None,
+            lock_file_names: vec![],
+            manifest_file_names: vec![],
+            name: String::new(),
+            plugin_version: String::new(),
+            vendor_dir_name: None,
+        }
+    }
+}
 
 api_struct!(
     /// Output returned from the `define_toolchain_config` function.
@@ -143,7 +184,9 @@ api_struct!(
         /// The current scaffolding phase.
         pub phase: ScaffoldDockerPhase,
 
-        /// The project being scaffolding.
+        /// The project being scaffolding. Not provided when scaffolding the
+        /// workspace root, or a dependencies root that isn't a project (like
+        /// a workspace whose members are projects).
         pub project: Option<ProjectFragment>,
 
         /// Workspace and project merged toolchain configuration,
@@ -182,7 +225,11 @@ api_struct!(
         /// the lockfile and root manifest should exist.
         pub root: VirtualPath,
 
-        /// Workspace toolchain configuration.
+        /// The dependencies root's toolchain configuration: the workspace's
+        /// merged with the project's at the root, with the latter taking
+        /// precedence, which is a single project's package (non-workspace),
+        /// or a dependencies workspace's root project. Otherwise the
+        /// workspace's.
         pub toolchain_config: serde_json::Value,
     }
 );

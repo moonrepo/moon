@@ -1,8 +1,7 @@
 use moon_action::{Action, ActionStatus};
-use moon_action_graph::RunRequirements;
-use moon_affected::UpstreamScope;
+use moon_action_graph::{BuildOutput, RunRequirements};
 use moon_common::Id;
-use moon_process::ProcessRegistry;
+use moon_process::ProcessSet;
 use moon_task::Target;
 use moon_test_utils::WorkspaceMocker;
 use moon_toolchain::ToolchainSpec;
@@ -65,9 +64,9 @@ mod action_pipeline {
                 .unwrap();
 
             let mut graph = mocker.create_action_graph().await;
-            graph.install_dependencies(&spec, &project).await.unwrap();
+            graph.install_dependencies(&spec, project.clone());
 
-            let (context, graph) = graph.build();
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
             let actions = mocker
                 .mock_action_pipeline()
                 .await
@@ -112,9 +111,9 @@ mod action_pipeline {
                 .unwrap();
 
             let mut graph = mocker.create_action_graph().await;
-            graph.install_dependencies(&spec, &project).await.unwrap();
+            graph.install_dependencies(&spec, project.clone());
 
-            let (context, graph) = graph.build();
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
             let mut pipeline = mocker.mock_action_pipeline().await;
             // Some parallelism, so that a dependent *could* be dispatched
             pipeline.concurrency = 4;
@@ -138,6 +137,85 @@ mod action_pipeline {
         }
     }
 
+    mod operations {
+        use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fails_an_action_with_a_plugin_operation_error() {
+            let sandbox = create_sandbox("pipeline");
+            let mocker = WorkspaceMocker::new(sandbox.path())
+                .with_default_projects()
+                .with_test_extensions()
+                .update_extensions_config(|config| {
+                    config
+                        .plugins
+                        .get_mut(&Id::raw("ext-sync"))
+                        .unwrap()
+                        .config
+                        .insert("failOperations".into(), serde_json::json!(true));
+                });
+
+            let mut graph = mocker.create_action_graph().await;
+            graph.sync_workspace();
+
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
+            let actions = mocker
+                .mock_action_pipeline()
+                .await
+                .run_with_context(graph, context)
+                .await
+                .unwrap();
+
+            let action = actions
+                .into_iter()
+                .find(|action| action.label == "SyncWorkspace")
+                .unwrap();
+
+            // The plugin's sync passed, but recorded an operation's error
+            assert_eq!(action.status, ActionStatus::Failed);
+            assert!(
+                action
+                    .error
+                    .as_ref()
+                    .is_some_and(|error| error.contains("Something went wrong")),
+                "unexpected error: {:?}",
+                action.error
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn doesnt_fail_an_action_with_a_failed_operation_without_an_error() {
+            let sandbox = create_sandbox("pipeline");
+            let mocker = WorkspaceMocker::new(sandbox.path())
+                .with_default_projects()
+                .with_test_toolchains();
+
+            let mut graph = mocker.create_action_graph().await;
+            graph.sync_workspace();
+
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
+            let actions = mocker
+                .mock_action_pipeline()
+                .await
+                .run_with_context(graph, context)
+                .await
+                .unwrap();
+
+            let action = actions
+                .into_iter()
+                .find(|action| action.label == "SyncWorkspace")
+                .unwrap();
+
+            // The `tc-tier1` sync fails its operation without an error
+            assert!(action.operations.iter().any(|op| {
+                op.plugin.as_ref().is_some_and(|id| id == "tc-tier1")
+                    && op.status == ActionStatus::Failed
+            }));
+            assert!(!action.has_failed());
+            assert!(action.error.is_none());
+        }
+    }
+
     mod priority {
         use super::*;
 
@@ -148,24 +226,16 @@ mod action_pipeline {
 
             let reqs = RunRequirements::default();
             let mut graph = mocker.create_action_graph().await;
-            graph
-                .run_task_by_target(&Target::parse("priority:low").unwrap(), &reqs)
-                .await
-                .unwrap();
-            graph
-                .run_task_by_target(&Target::parse("priority:normal").unwrap(), &reqs)
-                .await
-                .unwrap();
-            graph
-                .run_task_by_target(&Target::parse("priority:high").unwrap(), &reqs)
-                .await
-                .unwrap();
-            graph
-                .run_task_by_target(&Target::parse("priority:critical").unwrap(), &reqs)
-                .await
-                .unwrap();
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("priority:low").unwrap());
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("priority:normal").unwrap());
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("priority:high").unwrap());
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("priority:critical").unwrap());
 
-            let (context, graph) = graph.build();
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
             let actions = mocker
                 .mock_action_pipeline()
                 .await
@@ -193,12 +263,10 @@ mod action_pipeline {
 
             let reqs = RunRequirements::default();
             let mut graph = mocker.create_action_graph().await;
-            graph
-                .run_task_by_target(&Target::parse("priority:critical-low").unwrap(), &reqs)
-                .await
-                .unwrap();
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("priority:critical-low").unwrap());
 
-            let (context, graph) = graph.build();
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
             let actions = mocker
                 .mock_action_pipeline()
                 .await
@@ -224,12 +292,10 @@ mod action_pipeline {
 
             let reqs = RunRequirements::default();
             let mut graph = mocker.create_action_graph().await;
-            graph
-                .run_task_by_target(&Target::parse("priority:high-low").unwrap(), &reqs)
-                .await
-                .unwrap();
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("priority:high-low").unwrap());
 
-            let (context, graph) = graph.build();
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
             let actions = mocker
                 .mock_action_pipeline()
                 .await
@@ -262,16 +328,12 @@ mod action_pipeline {
 
             let reqs = RunRequirements::default();
             let mut graph = mocker.create_action_graph().await;
-            graph
-                .run_task_by_target(&Target::parse("persistent:server").unwrap(), &reqs)
-                .await
-                .unwrap();
-            graph
-                .run_task_by_target(&Target::parse("persistent:client").unwrap(), &reqs)
-                .await
-                .unwrap();
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("persistent:server").unwrap());
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("persistent:client").unwrap());
 
-            let (context, graph) = graph.build();
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
             let actions = mocker
                 .mock_action_pipeline()
                 .await
@@ -299,15 +361,10 @@ mod action_pipeline {
 
             let reqs = RunRequirements::default();
             let mut graph = mocker.create_action_graph().await;
-            graph
-                .run_task_by_target(
-                    &Target::parse("persistent:server-with-deps").unwrap(),
-                    &reqs,
-                )
-                .await
-                .unwrap();
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("persistent:server-with-deps").unwrap());
 
-            let (context, graph) = graph.build();
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
             let actions = mocker
                 .mock_action_pipeline()
                 .await
@@ -335,12 +392,10 @@ mod action_pipeline {
 
             let reqs = RunRequirements::default();
             let mut graph = mocker.create_action_graph().await;
-            graph
-                .run_task_by_target(&Target::parse("persistent:serial-server").unwrap(), &reqs)
-                .await
-                .unwrap();
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("persistent:serial-server").unwrap());
 
-            let (context, graph) = graph.build();
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
             let actions = mocker
                 .mock_action_pipeline()
                 .await
@@ -372,15 +427,10 @@ mod action_pipeline {
 
             let reqs = RunRequirements::default();
             let mut graph = mocker.create_action_graph().await;
-            graph
-                .run_task_by_target(
-                    &Target::parse("persistent:serial-mixed-server").unwrap(),
-                    &reqs,
-                )
-                .await
-                .unwrap();
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("persistent:serial-mixed-server").unwrap());
 
-            let (context, graph) = graph.build();
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
             let actions = mocker
                 .mock_action_pipeline()
                 .await
@@ -416,15 +466,10 @@ mod action_pipeline {
 
             let reqs = RunRequirements::default();
             let mut graph = mocker.create_action_graph().await;
-            graph
-                .run_task_by_target(
-                    &Target::parse("persistent:persistent-client").unwrap(),
-                    &reqs,
-                )
-                .await
-                .unwrap();
+            graph.set_requirements(reqs.clone());
+            graph.run_task_by_target(Target::parse("persistent:persistent-client").unwrap());
 
-            let (context, graph) = graph.build();
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
             let actions = mocker
                 .mock_action_pipeline()
                 .await
@@ -447,11 +492,9 @@ mod action_pipeline {
     mod scopes {
         use super::*;
 
-        // Multiple actions may run the same task (with different args), and with
-        // a direct scope, its dependencies are in scope for the one that was
-        // requested, but not for the one that is a dependency of another task.
-        // Both must wait for them to complete regardless (the latter did not,
-        // and failed, as the hash of the dependency was missing)
+        // Multiple actions may run the same task (with different args), the one
+        // that was requested, and the one that is a dependency of another task.
+        // Both must wait for its dependencies to complete
         #[tokio::test(flavor = "multi_thread")]
         async fn waits_for_dependencies_in_every_action_of_a_task() {
             for targets in [
@@ -461,20 +504,15 @@ mod action_pipeline {
                 let sandbox = create_sandbox("pipeline");
                 let mocker = WorkspaceMocker::new(sandbox.path()).with_default_projects();
 
-                let reqs = RunRequirements {
-                    dependencies: UpstreamScope::Direct,
-                    ..RunRequirements::default()
-                };
+                let reqs = RunRequirements::default();
                 let mut graph = mocker.create_action_graph().await;
 
                 for target in targets {
-                    graph
-                        .run_task_by_target(&Target::parse(target).unwrap(), &reqs)
-                        .await
-                        .unwrap();
+                    graph.set_requirements(reqs.clone());
+                    graph.run_task_by_target(Target::parse(target).unwrap());
                 }
 
-                let (context, graph) = graph.build();
+                let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
                 let actions = mocker
                     .mock_action_pipeline()
                     .await
@@ -498,6 +536,60 @@ mod action_pipeline {
                 assert_eq!(
                     statuses("RunTask(scopes:shared)"),
                     [ActionStatus::Passed, ActionStatus::Passed],
+                    "{targets:?}"
+                );
+                assert_eq!(
+                    statuses("RunTask(scopes:with-args)"),
+                    [ActionStatus::Passed],
+                    "{targets:?}"
+                );
+            }
+        }
+        // Dependencies that weren't selected are not ran, nor waited on (their
+        // hash is missing), while the ones that were selected are ran first
+        #[tokio::test(flavor = "multi_thread")]
+        async fn runs_selected_dependencies_when_skipping_dependencies() {
+            for targets in [
+                ["scopes:with-args", "scopes:shared"],
+                ["scopes:shared", "scopes:with-args"],
+            ] {
+                let sandbox = create_sandbox("pipeline");
+
+                // Skipping dependencies assumes their outputs are up to date
+                sandbox.create_file("scopes/prepped", "signaled");
+                let mocker = WorkspaceMocker::new(sandbox.path()).with_default_projects();
+
+                let reqs = RunRequirements {
+                    no_dependencies: true,
+                    ..RunRequirements::default()
+                };
+                let mut graph = mocker.create_action_graph().await;
+
+                for target in targets {
+                    graph.set_requirements(reqs.clone());
+                    graph.run_task_by_target(Target::parse(target).unwrap());
+                }
+
+                let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
+                let actions = mocker
+                    .mock_action_pipeline()
+                    .await
+                    .run_with_context(graph, context)
+                    .await
+                    .unwrap_or_else(|error| panic!("{targets:?}: {error}"));
+
+                let statuses = |label: &str| {
+                    actions
+                        .iter()
+                        .filter(|action| action.label == label)
+                        .map(|action| action.status)
+                        .collect::<Vec<_>>()
+                };
+
+                assert!(statuses("RunTask(scopes:prep)").is_empty(), "{targets:?}");
+                assert_eq!(
+                    statuses("RunTask(scopes:shared)"),
+                    [ActionStatus::Passed],
                     "{targets:?}"
                 );
                 assert_eq!(
@@ -540,13 +632,11 @@ mod action_pipeline {
             let mut graph = mocker.create_action_graph().await;
 
             for target in targets {
-                graph
-                    .run_task_by_target(&Target::parse(target).unwrap(), &reqs)
-                    .await
-                    .unwrap();
+                graph.set_requirements(reqs.clone());
+                graph.run_task_by_target(Target::parse(target).unwrap());
             }
 
-            let (context, graph) = graph.build();
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
             let mut pipeline = mocker.mock_action_pipeline().await;
             pipeline.bail = bail;
             pipeline.concurrency = concurrency;
@@ -946,13 +1036,13 @@ mod action_pipeline {
                 }
             }
 
-            // Aborting terminates the running processes, and the process registry
-            // kills the ones it tracks once its threshold has elapsed (even those
-            // started afterwards), so the cleanup must not start until then
+            // Aborting terminates the running processes, and force kills them once
+            // the root process set's grace period has elapsed (or all that it
+            // tracks, even those started afterwards, if shut down again), so the
+            // cleanup must not start until then
             #[tokio::test(flavor = "multi_thread")]
             async fn isnt_killed_when_the_pipeline_terminates_processes() {
-                // Must be registered before anything else uses the registry
-                ProcessRegistry::register(500);
+                ProcessSet::configure_root(std::time::Duration::from_millis(500));
 
                 let sandbox = create_sandbox("pipeline");
                 let statuses = run_targets(
@@ -1076,8 +1166,7 @@ mod action_pipeline {
             // the second one does, and requires it, so both must run
             #[tokio::test(flavor = "multi_thread")]
             async fn runs_a_cleanup_that_another_cleanup_requires_when_bailing() {
-                // Must be registered before anything else uses the registry
-                ProcessRegistry::register(500);
+                ProcessSet::configure_root(std::time::Duration::from_millis(500));
 
                 let sandbox = create_sandbox("pipeline");
                 let statuses = run_targets(
@@ -1107,20 +1196,19 @@ mod action_pipeline {
             use super::*;
 
             // The task was dispatched before the pipeline was aborted, but was still
-            // waiting on a mutex, so its command has yet to run, and must not once it
-            // acquires the mutex, as nothing would terminate its process
+            // waiting on a lock, so its command has yet to run, and must not once it
+            // acquires the lock, as nothing would terminate its process
             #[tokio::test(flavor = "multi_thread")]
-            async fn doesnt_run_a_task_that_was_waiting_on_a_mutex() {
-                // Must be registered before anything else uses the registry
-                ProcessRegistry::register(500);
+            async fn doesnt_run_a_task_that_was_waiting_on_a_lock() {
+                ProcessSet::configure_root(std::time::Duration::from_millis(500));
 
                 let sandbox = create_sandbox("pipeline");
                 let statuses = run_targets(
                     &sandbox,
                     &[
-                        "dep-types:mutex-holder",
-                        "dep-types:mutex-waiter",
-                        "dep-types:mutex-crash",
+                        "dep-types:lock-holder",
+                        "dep-types:lock-waiter",
+                        "dep-types:lock-crash",
                     ],
                     true,
                 )
@@ -1130,7 +1218,7 @@ mod action_pipeline {
                 tokio::time::sleep(std::time::Duration::from_millis(750)).await;
 
                 assert_eq!(
-                    statuses.get("RunTask(dep-types:mutex-crash)"),
+                    statuses.get("RunTask(dep-types:lock-crash)"),
                     Some(&ActionStatus::Failed)
                 );
                 assert!(has_signal(&sandbox, "delay-done"));

@@ -32,7 +32,7 @@ mod action_graph {
         let dot = assert.output();
 
         // Snapshot is not deterministic
-        assert_eq!(dot.split('\n').count(), 88);
+        assert_eq!(dot.split('\n').count(), 89);
     }
 
     #[test]
@@ -65,6 +65,7 @@ mod action_graph {
             cmd.arg("action-graph")
                 .arg("--dot")
                 .arg("--dependents")
+                .arg("deep")
                 .arg("basic:build");
         });
 

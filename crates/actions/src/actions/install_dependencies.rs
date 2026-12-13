@@ -33,9 +33,9 @@ fingerprint!(
         lock_file_hashes: BTreeMap<WorkspaceRelativePathBuf, String>,
         manifest_dependencies: BTreeMap<String, BTreeSet<String>>,
         manifest_paths: BTreeSet<WorkspaceRelativePathBuf>,
-        project: Option<&'action ProjectFragment>,
+        project: Option<ProjectFragment>,
         required_toolchain_configs: BTreeMap<Id, JsonValue>,
-        toolchain_config: &'action JsonValue,
+        toolchain_config: JsonValue,
     }
 );
 
@@ -126,10 +126,56 @@ pub async fn install_dependencies(
         .map(|index| layout_graph.root(index).files.clone())
         .unwrap_or_else(|| RootFiles::probe(&toolchain, &deps_root, &node.root));
 
-    // Whether dependencies were installed before moon ran, as the install
-    // itself will create the vendor directory
-    let installed_before = root_files.vendor_dir.is_some();
-    let first_install = toolchain.metadata.vendor_dir_name.is_some() && !installed_before;
+    // Build the input and generate a fingerprint
+    let mut input = InstallDependenciesInput {
+        context: app_context.toolchain_registry.create_context(),
+        project: None,
+        root: toolchain.to_virtual_path(&deps_root),
+        toolchain_config: app_context.toolchain_registry.create_config(&toolchain.id),
+        ..Default::default()
+    };
+
+    let project = match &node.project_id {
+        Some(project_id) => Some(workspace_graph.get_project(project_id)?),
+        None => None,
+    };
+
+    // The config is the project's, or the owner's of a dependencies workspace,
+    // which isn't passed to the plugin, as the install is for the workspace
+    let config_project = match (&project, &node.owner_project_id) {
+        (Some(project), _) => Some(Arc::clone(project)),
+        (None, Some(owner_id)) => Some(workspace_graph.get_project(owner_id)?),
+        (None, None) => None,
+    };
+
+    if let Some(project) = &project {
+        input.project = Some(project.to_fragment());
+    }
+
+    if let Some(config_project) = &config_project {
+        input.toolchain_config = app_context
+            .toolchain_registry
+            .create_merged_config(&toolchain.id, &config_project.config);
+    }
+
+    let (mut fingerprint, config_file_globs) = create_hash_content(
+        &app_context,
+        &action_context,
+        &toolchain,
+        &root_files,
+        node,
+        &input,
+        config_project.as_deref(),
+    )
+    .await?;
+
+    // Extract output so we can determine installed state
+    let output = toolchain.install_dependencies(input).await?;
+    let installed_before = output.installed.unwrap_or(root_files.vendor_dir.is_some());
+    let first_install = match output.installed {
+        Some(installed) => !installed,
+        None => toolchain.metadata.vendor_dir_name.is_some() && root_files.vendor_dir.is_none(),
+    };
 
     // When running against affected files, avoid install as it interrupts the workflow,
     // especially when used with VSC hooks. However, if dependencies have never been
@@ -164,57 +210,12 @@ pub async fn install_dependencies(
         return Ok(ActionStatus::Skipped);
     }
 
-    // Build the input
-    let mut input = InstallDependenciesInput {
-        context: app_context.toolchain_registry.create_context(),
-        project: None,
-        root: toolchain.to_virtual_path(&deps_root),
-        toolchain_config: app_context.toolchain_registry.create_config(&toolchain.id),
-        ..Default::default()
-    };
-
-    let project = match &node.project_id {
-        Some(project_id) => Some(workspace_graph.get_project(project_id)?),
-        None => None,
-    };
-
-    // The config is the project's, or the owner's of a dependencies workspace,
-    // which isn't passed to the plugin, as the install is for the workspace
-    let config_project = match (&project, &node.owner_project_id) {
-        (Some(project), _) => Some(Arc::clone(project)),
-        (None, Some(owner_id)) => Some(workspace_graph.get_project(owner_id)?),
-        (None, None) => None,
-    };
-
-    if let Some(project) = &project {
-        input.project = Some(project.to_fragment());
-    }
-
-    if let Some(config_project) = &config_project {
-        input.toolchain_config = app_context
-            .toolchain_registry
-            .create_merged_config(&toolchain.id, &config_project.config);
-    }
-
     // Create a lock if we haven't run before
-    let cache_engine = Arc::clone(&app_context.cache_engine);
-
-    let Some(mut lock) = create_hash_and_return_lock_if_changed(
-        action,
-        &app_context,
-        create_hash_content(
-            &app_context,
-            &action_context,
-            &toolchain,
-            &root_files,
-            node,
-            &input,
-            config_project.as_deref(),
-        )
-        .await?,
-        || first_install,
-    )
-    .await?
+    let Some(mut lock) =
+        create_hash_and_return_lock_if_changed(action, &app_context, &fingerprint, || {
+            first_install
+        })
+        .await?
     else {
         debug!(
             toolchain_id = toolchain.id.as_str(),
@@ -226,7 +227,6 @@ pub async fn install_dependencies(
 
     // Extract from output
     let setup_op = Operation::setup_operation(action.get_prefix())?;
-    let output = toolchain.install_dependencies(input).await?;
     let skipped = output.install_command.is_none()
         && output.dedupe_command.is_none()
         && output.operations.is_empty();
@@ -243,7 +243,7 @@ pub async fn install_dependencies(
         ),
         project,
         prefix: action.get_prefix().into(),
-        working_dir: Some(deps_root),
+        working_dir: Some(deps_root.clone()),
         on_exec: Some(Arc::new(move |cmd, attempts| {
             handle_on_exec(&console, cmd, attempts)
         })),
@@ -293,13 +293,34 @@ pub async fn install_dependencies(
             dedupe.command.stream = !hide_output;
             action
                 .operations
-                .extend(exec_plugin_command(app_context, &dedupe, &options).await?);
+                .extend(exec_plugin_command(app_context.clone(), &dedupe, &options).await?);
         }
+    }
+
+    // An install or dedupe may rewrite the lockfile, like `npm install` after a
+    // manifest edit, or create it, so the root's files are hashed again, and that
+    // fingerprint is stored too, otherwise the next run would install again. The
+    // lockfiles are located again, as the root's files are from before the run
+    if !skipped {
+        let lockfiles = RootFiles::probe(&toolchain, &deps_root, &node.root).lockfiles;
+
+        hash_root_files(
+            &app_context,
+            &action_context,
+            &toolchain,
+            node,
+            &config_file_globs,
+            &lockfiles,
+            &mut fingerprint,
+        )
+        .await?;
+
+        lock.add_hash_fingerprint(&fingerprint)?;
     }
 
     finalize_action_operations(action, &toolchain, setup_op, output.operations, vec![])?;
 
-    lock.persist_hash_fingerprint(&cache_engine.objects_storage)
+    lock.persist_hash_fingerprint(&app_context.cache_engine.objects_storage)
         .await?;
 
     Ok(if skipped {
@@ -309,25 +330,26 @@ pub async fn install_dependencies(
     })
 }
 
+/// Create the fingerprint, and return it with the config file globs, so that
+/// the root's files can be hashed again with [`hash_root_files`].
 async fn create_hash_content<'action>(
     app_context: &Arc<AppContext>,
     action_context: &Arc<ActionContext>,
     toolchain: &Arc<ToolchainPlugin>,
     root_files: &RootFiles,
     node: &'action InstallDependenciesNode,
-    input: &'action InstallDependenciesInput,
+    input: &InstallDependenciesInput,
     config_project: Option<&Project>,
-) -> miette::Result<InstallDependenciesFingerprint<'action>> {
-    let deps_root = node.root.to_logical_path(&app_context.workspace_root);
+) -> miette::Result<(InstallDependenciesFingerprint<'action>, Vec<String>)> {
     let mut fingerprint = InstallDependenciesFingerprint {
         action_node: node,
         config_file_hashes: BTreeMap::default(),
         lock_file_hashes: BTreeMap::default(),
         manifest_dependencies: BTreeMap::default(),
         manifest_paths: BTreeSet::default(),
-        project: input.project.as_ref(),
+        project: input.project.clone(),
         required_toolchain_configs: BTreeMap::default(),
-        toolchain_config: &input.toolchain_config,
+        toolchain_config: input.toolchain_config.clone(),
     };
 
     // The toolchains that this toolchain requires (and that those require) may
@@ -361,19 +383,52 @@ async fn create_hash_content<'action>(
         }
     }
 
+    config_file_globs.sort();
+    config_file_globs.dedup();
+
+    hash_root_files(
+        app_context,
+        action_context,
+        toolchain,
+        node,
+        &config_file_globs,
+        &root_files.lockfiles,
+        &mut fingerprint,
+    )
+    .await?;
+
+    Ok((fingerprint, config_file_globs))
+}
+
+/// Hash the files in the root that change how dependencies are installed,
+/// replacing any hashed before, as an install may change them too.
+async fn hash_root_files<'action>(
+    app_context: &Arc<AppContext>,
+    action_context: &Arc<ActionContext>,
+    toolchain: &Arc<ToolchainPlugin>,
+    node: &'action InstallDependenciesNode,
+    config_file_globs: &[String],
+    lockfiles: &[WorkspaceRelativePathBuf],
+    fingerprint: &mut InstallDependenciesFingerprint<'action>,
+) -> miette::Result<()> {
+    let deps_root = node.root.to_logical_path(&app_context.workspace_root);
+    let toolchain_config = fingerprint.toolchain_config.clone();
+
+    fingerprint.config_file_hashes.clear();
+    fingerprint.lock_file_hashes.clear();
+    fingerprint.manifest_dependencies.clear();
+    fingerprint.manifest_paths.clear();
+
     // Hash the config files in the root, like `.npmrc`, `bunfig.toml`, or
     // `.cargo/config.toml`, which may change how dependencies are installed.
     // The walk only goes as deep as the globs do, so it doesn't walk into the
     // vendor directory
-    config_file_globs.sort();
-    config_file_globs.dedup();
-
     let config_paths = if config_file_globs.is_empty() {
         vec![]
     } else {
         glob::walk_fast_with_options(
             &deps_root,
-            &config_file_globs,
+            config_file_globs,
             GlobWalkOptions::default().files(),
         )?
         .into_iter()
@@ -388,8 +443,8 @@ async fn create_hash_content<'action>(
     // Hash every lockfile in the root, as more than one can exist, like one that
     // another package manager left behind, so the order of the lockfile names
     // doesn't matter. Their contents are read now
-    if !root_files.lockfiles.is_empty() {
-        fingerprint.lock_file_hashes = app_context.hash_files(&root_files.lockfiles).await?;
+    if !lockfiles.is_empty() {
+        fingerprint.lock_file_hashes = app_context.hash_files(lockfiles).await?;
     }
 
     // Extract dependencies from all applicable manifests
@@ -408,14 +463,14 @@ async fn create_hash_content<'action>(
                 &deps_root,
                 node,
                 manifest_file_name,
-                &input.toolchain_config,
-                &mut fingerprint,
+                &toolchain_config,
+                fingerprint,
             )
             .await?;
         }
     }
 
-    Ok(fingerprint)
+    Ok(())
 }
 
 async fn hash_manifest_contents<'action>(

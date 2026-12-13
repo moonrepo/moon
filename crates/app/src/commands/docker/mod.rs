@@ -12,6 +12,7 @@ pub use setup::*;
 use clap::Subcommand;
 use indexmap::IndexSet;
 use moon_common::{Id, cacheable};
+use moon_pdk_api::ScaffoldDockerPhase;
 
 #[derive(Clone, Debug, Subcommand)]
 pub enum DockerCommands {
@@ -40,6 +41,7 @@ pub enum DockerCommands {
 cacheable!(
     #[derive(Debug, Default)]
     pub struct DockerManifest {
+        pub phase: ScaffoldDockerPhase,
         pub focused_projects: IndexSet<Id>,
         pub unfocused_projects: IndexSet<Id>,
     }

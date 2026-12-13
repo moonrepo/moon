@@ -6,18 +6,19 @@ use moon_hash::{ContentHasher, Digest};
 use serde::Serialize;
 use starbase_utils::fs::FileLock;
 
-/// Holds the action's lock plus the hash fingerprint that records it as done.
+/// Holds the action's lock plus the hash fingerprints that record it as done.
 ///
-/// The fingerprint is deliberately *not* stored up front: it is written only when
-/// the caller reaches `persist_hash_fingerprint`, so an action that fails or is
-/// killed leaves nothing behind claiming it succeeded. (A content-addressed
+/// The fingerprints are deliberately *not* stored up front: they are written only
+/// when the caller reaches `persist_hash_fingerprint`, so an action that fails or
+/// is killed leaves nothing behind claiming it succeeded. (A content-addressed
 /// store has no delete, so the old write-then-remove-on-drop approach can't be
 /// expressed against it anyway.)
 pub struct HashLock {
     #[allow(dead_code)]
     lock: FileLock,
     digest: Digest,
-    pending: Option<ContentHasher>,
+    label: String,
+    pending: Vec<ContentHasher>,
 }
 
 impl HashLock {
@@ -25,11 +26,27 @@ impl HashLock {
         &self.digest
     }
 
+    /// Add a fingerprint to store along with the one the lock was created for,
+    /// like the state that the action left behind (an install that rewrote its
+    /// lockfile), so that a run that starts from either state is a no-op. The
+    /// lock's own fingerprint is still stored, for processes that waited on it.
+    pub fn add_hash_fingerprint(&mut self, data: impl Serialize) -> miette::Result<()> {
+        let mut hasher = ContentHasher::new(&self.label);
+
+        hasher.hash_content(data)?;
+
+        if Digest::from_hasher(&mut hasher)? != self.digest {
+            self.pending.push(hasher);
+        }
+
+        Ok(())
+    }
+
     pub async fn persist_hash_fingerprint(
         &mut self,
         storage: &ObjectsStorage,
     ) -> miette::Result<()> {
-        if let Some(hasher) = self.pending.take() {
+        for hasher in std::mem::take(&mut self.pending) {
             storage.store_hash_fingerprint_with_hasher(hasher).await?;
         }
 
@@ -74,7 +91,8 @@ pub async fn create_hash_and_return_lock(
     Ok(HashLock {
         lock,
         digest,
-        pending: Some(hasher),
+        label: action.get_prefix().to_owned(),
+        pending: vec![hasher],
     })
 }
 
@@ -107,7 +125,8 @@ pub async fn create_hash_and_return_lock_if_changed(
     Ok(Some(HashLock {
         lock,
         digest,
-        pending: Some(hasher),
+        label: action.get_prefix().to_owned(),
+        pending: vec![hasher],
     }))
 }
 

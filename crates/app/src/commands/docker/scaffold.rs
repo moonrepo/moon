@@ -347,6 +347,8 @@ impl ScaffoldWorkflow {
             &self.configs_root,
         )?;
 
+        self.sync_manifest()?;
+
         Ok(())
     }
 
@@ -404,12 +406,20 @@ impl ScaffoldWorkflow {
 
         self.scaffold_root().await?;
 
+        self.sync_manifest()?;
+
         Ok(())
     }
 
-    fn sync_manifest(&self) -> miette::Result<()> {
-        json::write_file(self.sources_root.join(MANIFEST_NAME), &self.manifest, true)?;
-        json::write_file(self.configs_root.join(MANIFEST_NAME), &self.manifest, true)?;
+    fn sync_manifest(&mut self) -> miette::Result<()> {
+        self.manifest.phase = self.phase;
+
+        let path = match self.phase {
+            ScaffoldDockerPhase::Configs => self.configs_root.join(MANIFEST_NAME),
+            ScaffoldDockerPhase::Sources => self.sources_root.join(MANIFEST_NAME),
+        };
+
+        json::write_file(path, &self.manifest, true)?;
 
         Ok(())
     }
@@ -498,8 +508,6 @@ pub async fn scaffold(session: MoonSession, args: DockerScaffoldArgs) -> Session
 
     workflow.phase = ScaffoldDockerPhase::Sources;
     workflow.scaffold_sources_skeleton().await?;
-
-    workflow.sync_manifest()?;
 
     Ok(None)
 }

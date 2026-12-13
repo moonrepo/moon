@@ -33,6 +33,19 @@ fn create_workspace() -> (Sandbox, WorkspaceMocker) {
     (sandbox, mocker)
 }
 
+// Have tc-tier2 report whether dependencies are installed, which takes
+// precedence over checking for the vendor directory
+fn with_plugin_installed(ws: WorkspaceMocker, installed: bool) -> WorkspaceMocker {
+    ws.update_toolchains_config(|config| {
+        config
+            .plugins
+            .get_mut(&Id::raw("tc-tier2"))
+            .unwrap()
+            .config
+            .insert("testInstalled".into(), JsonValue::Bool(installed));
+    })
+}
+
 async fn run_action(ws: &WorkspaceMocker) -> (Action, ActionStatus) {
     run_action_with_context(ws, ActionContext::default()).await
 }
@@ -245,6 +258,41 @@ mod install_dependencies {
             assert_eq!(status, ActionStatus::Passed);
             assert_eq!(count_execs(&action), 2);
         }
+    }
+
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn uses_plugin_installed_state_over_missing_vendor_dir() {
+        let (_sandbox, ws) = create_workspace();
+        let ws = with_plugin_installed(ws, true);
+
+        // No vendor directory exists, but the plugin reports dependencies
+        // as installed, so it isn't a first install
+        let (action, status) = run_action(&ws).await;
+
+        if is_ci() {
+            assert_eq!(status, ActionStatus::Skipped);
+            assert_eq!(count_execs(&action), 0);
+        } else {
+            // Install + dedupe
+            assert_eq!(status, ActionStatus::Passed);
+            assert_eq!(count_execs(&action), 2);
+        }
+    }
+
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn uses_plugin_not_installed_state_over_existing_vendor_dir() {
+        let (sandbox, ws) = create_workspace();
+        let ws = with_plugin_installed(ws, false);
+        sandbox.create_file("vendor/dep/manifest", "");
+
+        // A vendor directory exists, but the plugin reports dependencies as
+        // missing, so it's a first install: not deduped, and not skipped in CI
+        let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Passed);
+        assert_eq!(count_execs(&action), 1);
     }
 
     #[serial_test::serial]
@@ -485,6 +533,35 @@ mod install_dependencies {
 
             assert_eq!(status, ActionStatus::Skipped);
             assert_eq!(count_execs(&action), 0);
+        }
+
+        #[serial_test::serial]
+        #[tokio::test(flavor = "multi_thread")]
+        async fn skips_when_plugin_reports_installed() {
+            let (_sandbox, ws) = create_workspace();
+            let ws = with_plugin_installed(ws, true);
+
+            // No vendor directory exists, but the plugin reports
+            // dependencies as installed
+            let (action, status) = run_action_with_context(&ws, create_affected_context()).await;
+
+            assert_eq!(status, ActionStatus::Skipped);
+            assert_eq!(count_execs(&action), 0);
+        }
+
+        #[serial_test::serial]
+        #[tokio::test(flavor = "multi_thread")]
+        async fn installs_when_plugin_reports_not_installed() {
+            let (sandbox, ws) = create_workspace();
+            let ws = with_plugin_installed(ws, false);
+            sandbox.create_file("vendor/dep/manifest", "");
+
+            // A vendor directory exists, but the plugin reports
+            // dependencies as missing
+            let (action, status) = run_action_with_context(&ws, create_affected_context()).await;
+
+            assert_eq!(status, ActionStatus::Passed);
+            assert_eq!(count_execs(&action), 1);
         }
 
         #[serial_test::serial]

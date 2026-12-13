@@ -242,6 +242,13 @@ pub fn install_dependencies(
         fs::write(&marker, "")?;
     }
 
+    // Report the installed state when a test sets it, otherwise moon
+    // falls back to checking for the vendor directory
+    output.installed = input
+        .toolchain_config
+        .get("testInstalled")
+        .and_then(|value| value.as_bool());
+
     // Only return commands when a test opts in via toolchain config,
     // otherwise unrelated tests would execute real processes
     if input

@@ -254,6 +254,12 @@ api_struct!(
         #[serde(skip_serializing_if = "Option::is_none")]
         pub install_command: Option<ExecCommand>,
 
+        /// Whether dependencies have already been installed or not.
+        /// When `None`, moon will attempt to detect it based on
+        /// [`RegisterToolchainOutput.vendor_dir_name`].
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub installed: Option<bool>,
+
         /// Operations that were performed. This can be used to track
         /// metadata like time taken, result status, and more.
         #[serde(skip_serializing_if = "Vec::is_empty")]

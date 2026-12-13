@@ -80,6 +80,8 @@
     disabled with `pipeline.installDependencies`, instead of being left out of it. As a result, when
     disabled, toolchains still locate their dependencies root, so that tasks are hashed with it, and
     still setup their environment in it (`SetupEnvironment`), like when installing is enabled.
+  - HCL configuration files now fail to parse when a string contains a `\b`, `\f`, or `\/` escape,
+    as they aren't valid HCL escape sequences.
 - **Execution plans**
   - Replaced the `affected.includeRelations` field with `affected.depth`, the `graph.downstream`
     field with `graph.dependents`, and the `graph.upstream` field with the new
@@ -607,7 +609,7 @@
 
 #### ⚙️ Internal
 
-- Updated proto to [v0.64.0](https://github.com/moonrepo/proto/releases/tag/v0.64.0).
+- Updated proto to [v0.65.0](https://github.com/moonrepo/proto/releases/tag/v0.65.0).
 - Updated Rust to v1.100.0.
 - Updated `starbase_process` to v0.4, which reworks how running processes are tracked, and shut down
   when moon receives a signal.

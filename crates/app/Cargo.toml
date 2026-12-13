@@ -62,7 +62,7 @@ clap = { workspace = true, features = [
   "wrap_help",
 ] }
 clap_complete = { workspace = true }
-clap_complete_nushell = "4.6.2"
+clap_complete_nushell = "4.6.3"
 convert_case = { workspace = true }
 diff = "0.1.13"
 indexmap = { workspace = true }
@@ -94,7 +94,7 @@ tracing = { workspace = true }
 version_spec = { workspace = true }
 
 # Visualizer
-open = "5.4.3"
+open = "5.4.5"
 petgraph = { workspace = true }
 tera = { workspace = true }
 tiny_http = "0.12.0"

@@ -2,8 +2,10 @@ use bazel_remote_apis::build::bazel::remote::execution::v2::{
     ActionCacheUpdateCapabilities, ActionResult, BatchReadBlobsRequest, BatchReadBlobsResponse,
     BatchUpdateBlobsRequest, BatchUpdateBlobsResponse, CacheCapabilities as BazelCacheCapabilities,
     FindMissingBlobsRequest, FindMissingBlobsResponse, GetActionResultRequest,
-    GetCapabilitiesRequest, GetTreeRequest, GetTreeResponse, ServerCapabilities, SpliceBlobRequest,
-    SpliceBlobResponse, SplitBlobRequest, SplitBlobResponse, UpdateActionResultRequest,
+    GetCapabilitiesRequest, GetChunkMappingRequest, GetChunkMappingResponse, GetTreeRequest,
+    GetTreeResponse, RegisterChunkMappingRequest, RegisterChunkMappingResponse, ServerCapabilities,
+    SpliceBlobRequest, SpliceBlobResponse, SplitBlobRequest, SplitBlobResponse,
+    UpdateActionResultRequest,
     action_cache_server::{ActionCache, ActionCacheServer},
     batch_read_blobs_response, batch_update_blobs_response,
     capabilities_server::{Capabilities, CapabilitiesServer},
@@ -172,6 +174,8 @@ impl ActionCache for MockBackend {
 #[tonic::async_trait]
 impl ContentAddressableStorage for MockBackend {
     type GetTreeStream = Pin<Box<dyn Stream<Item = Result<GetTreeResponse, Status>> + Send>>;
+    type GetChunkMappingStream =
+        Pin<Box<dyn Stream<Item = Result<GetChunkMappingResponse, Status>> + Send>>;
 
     async fn find_missing_blobs(
         &self,
@@ -284,6 +288,24 @@ impl ContentAddressableStorage for MockBackend {
     ) -> Result<Response<SpliceBlobResponse>, Status> {
         Err(Status::unimplemented(
             "splice_blob is not supported by the mock",
+        ))
+    }
+
+    async fn get_chunk_mapping(
+        &self,
+        _request: Request<GetChunkMappingRequest>,
+    ) -> Result<Response<Self::GetChunkMappingStream>, Status> {
+        Err(Status::unimplemented(
+            "get_chunk_mapping is not supported by the mock",
+        ))
+    }
+
+    async fn register_chunk_mapping(
+        &self,
+        _request: Request<Streaming<RegisterChunkMappingRequest>>,
+    ) -> Result<Response<RegisterChunkMappingResponse>, Status> {
+        Err(Status::unimplemented(
+            "register_chunk_mapping is not supported by the mock",
         ))
     }
 }

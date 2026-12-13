@@ -114,6 +114,66 @@ mod hash_locks {
     }
 
     #[tokio::test]
+    async fn stores_every_added_hash_fingerprint_on_persist() {
+        let (_, app_context) = create_workspace();
+        let before = TestFingerprint { input: "before" };
+        let after = TestFingerprint { input: "after" };
+        let mut action = Action::default();
+
+        let mut lock = create_hash_and_return_lock_if_changed(
+            &mut action,
+            &app_context,
+            before.clone(),
+            || false,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+
+        lock.add_hash_fingerprint(&after).unwrap();
+
+        // Like the lock's own, an added fingerprint is only stored on persist
+        assert!(!has_hash_fingerprint(&app_context, &action, &before).await);
+        assert!(!has_hash_fingerprint(&app_context, &action, &after).await);
+
+        lock.persist_hash_fingerprint(&app_context.cache_engine.objects_storage)
+            .await
+            .unwrap();
+        drop(lock);
+
+        assert!(has_hash_fingerprint(&app_context, &action, &before).await);
+        assert!(has_hash_fingerprint(&app_context, &action, &after).await);
+    }
+
+    #[tokio::test]
+    async fn stores_no_added_hash_fingerprint_when_dropped_without_persisting() {
+        let (_, app_context) = create_workspace();
+        let before = TestFingerprint {
+            input: "added-failure",
+        };
+        let after = TestFingerprint {
+            input: "added-failure-after",
+        };
+        let mut action = Action::default();
+
+        let mut lock = create_hash_and_return_lock_if_changed(
+            &mut action,
+            &app_context,
+            before.clone(),
+            || false,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+
+        lock.add_hash_fingerprint(&after).unwrap();
+        drop(lock);
+
+        assert!(!has_hash_fingerprint(&app_context, &action, &before).await);
+        assert!(!has_hash_fingerprint(&app_context, &action, &after).await);
+    }
+
+    #[tokio::test]
     async fn does_not_save_hash_fingerprint_when_lock_creation_fails() {
         let (_, app_context) = create_workspace();
         let fingerprint = TestFingerprint {

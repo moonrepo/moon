@@ -158,7 +158,7 @@ pub async fn install_dependencies(
             .create_merged_config(&toolchain.id, &config_project.config);
     }
 
-    let fingerprint = create_hash_content(
+    let (mut fingerprint, config_file_globs) = create_hash_content(
         &app_context,
         &action_context,
         &toolchain,
@@ -212,8 +212,10 @@ pub async fn install_dependencies(
 
     // Create a lock if we haven't run before
     let Some(mut lock) =
-        create_hash_and_return_lock_if_changed(action, &app_context, fingerprint, || first_install)
-            .await?
+        create_hash_and_return_lock_if_changed(action, &app_context, &fingerprint, || {
+            first_install
+        })
+        .await?
     else {
         debug!(
             toolchain_id = toolchain.id.as_str(),
@@ -241,7 +243,7 @@ pub async fn install_dependencies(
         ),
         project,
         prefix: action.get_prefix().into(),
-        working_dir: Some(deps_root),
+        working_dir: Some(deps_root.clone()),
         on_exec: Some(Arc::new(move |cmd, attempts| {
             handle_on_exec(&console, cmd, attempts)
         })),
@@ -295,6 +297,27 @@ pub async fn install_dependencies(
         }
     }
 
+    // An install or dedupe may rewrite the lockfile, like `npm install` after a
+    // manifest edit, or create it, so the root's files are hashed again, and that
+    // fingerprint is stored too, otherwise the next run would install again. The
+    // lockfiles are located again, as the root's files are from before the run
+    if !skipped {
+        let lockfiles = RootFiles::probe(&toolchain, &deps_root, &node.root).lockfiles;
+
+        hash_root_files(
+            &app_context,
+            &action_context,
+            &toolchain,
+            node,
+            &config_file_globs,
+            &lockfiles,
+            &mut fingerprint,
+        )
+        .await?;
+
+        lock.add_hash_fingerprint(&fingerprint)?;
+    }
+
     finalize_action_operations(action, &toolchain, setup_op, output.operations, vec![])?;
 
     lock.persist_hash_fingerprint(&app_context.cache_engine.objects_storage)
@@ -307,6 +330,8 @@ pub async fn install_dependencies(
     })
 }
 
+/// Create the fingerprint, and return it with the config file globs, so that
+/// the root's files can be hashed again with [`hash_root_files`].
 async fn create_hash_content<'action>(
     app_context: &Arc<AppContext>,
     action_context: &Arc<ActionContext>,
@@ -315,8 +340,7 @@ async fn create_hash_content<'action>(
     node: &'action InstallDependenciesNode,
     input: &InstallDependenciesInput,
     config_project: Option<&Project>,
-) -> miette::Result<InstallDependenciesFingerprint<'action>> {
-    let deps_root = node.root.to_logical_path(&app_context.workspace_root);
+) -> miette::Result<(InstallDependenciesFingerprint<'action>, Vec<String>)> {
     let mut fingerprint = InstallDependenciesFingerprint {
         action_node: node,
         config_file_hashes: BTreeMap::default(),
@@ -359,19 +383,52 @@ async fn create_hash_content<'action>(
         }
     }
 
+    config_file_globs.sort();
+    config_file_globs.dedup();
+
+    hash_root_files(
+        app_context,
+        action_context,
+        toolchain,
+        node,
+        &config_file_globs,
+        &root_files.lockfiles,
+        &mut fingerprint,
+    )
+    .await?;
+
+    Ok((fingerprint, config_file_globs))
+}
+
+/// Hash the files in the root that change how dependencies are installed,
+/// replacing any hashed before, as an install may change them too.
+async fn hash_root_files<'action>(
+    app_context: &Arc<AppContext>,
+    action_context: &Arc<ActionContext>,
+    toolchain: &Arc<ToolchainPlugin>,
+    node: &'action InstallDependenciesNode,
+    config_file_globs: &[String],
+    lockfiles: &[WorkspaceRelativePathBuf],
+    fingerprint: &mut InstallDependenciesFingerprint<'action>,
+) -> miette::Result<()> {
+    let deps_root = node.root.to_logical_path(&app_context.workspace_root);
+    let toolchain_config = fingerprint.toolchain_config.clone();
+
+    fingerprint.config_file_hashes.clear();
+    fingerprint.lock_file_hashes.clear();
+    fingerprint.manifest_dependencies.clear();
+    fingerprint.manifest_paths.clear();
+
     // Hash the config files in the root, like `.npmrc`, `bunfig.toml`, or
     // `.cargo/config.toml`, which may change how dependencies are installed.
     // The walk only goes as deep as the globs do, so it doesn't walk into the
     // vendor directory
-    config_file_globs.sort();
-    config_file_globs.dedup();
-
     let config_paths = if config_file_globs.is_empty() {
         vec![]
     } else {
         glob::walk_fast_with_options(
             &deps_root,
-            &config_file_globs,
+            config_file_globs,
             GlobWalkOptions::default().files(),
         )?
         .into_iter()
@@ -386,8 +443,8 @@ async fn create_hash_content<'action>(
     // Hash every lockfile in the root, as more than one can exist, like one that
     // another package manager left behind, so the order of the lockfile names
     // doesn't matter. Their contents are read now
-    if !root_files.lockfiles.is_empty() {
-        fingerprint.lock_file_hashes = app_context.hash_files(&root_files.lockfiles).await?;
+    if !lockfiles.is_empty() {
+        fingerprint.lock_file_hashes = app_context.hash_files(lockfiles).await?;
     }
 
     // Extract dependencies from all applicable manifests
@@ -406,14 +463,14 @@ async fn create_hash_content<'action>(
                 &deps_root,
                 node,
                 manifest_file_name,
-                &input.toolchain_config,
-                &mut fingerprint,
+                &toolchain_config,
+                fingerprint,
             )
             .await?;
         }
     }
 
-    Ok(fingerprint)
+    Ok(())
 }
 
 async fn hash_manifest_contents<'action>(

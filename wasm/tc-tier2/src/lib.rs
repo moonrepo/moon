@@ -263,6 +263,30 @@ pub fn install_dependencies(
             Some(ExecCommand::new(ExecCommandInput::pipe("git", ["--version"])).label("dedupe"));
     }
 
+    // Rewrite (or create) the lockfile like a package manager does, with a
+    // command that exists on every OS. Running it again doesn't change it
+    let writes_lockfile = |setting: &str, key: &str| {
+        input
+            .toolchain_config
+            .get(setting)
+            .and_then(|value| value.as_bool())
+            .unwrap_or_default()
+            .then(|| {
+                ExecCommand::new(ExecCommandInput::pipe(
+                    "git",
+                    ["config", "--file", "tc.lock", key, "true"],
+                ))
+            })
+    };
+
+    if let Some(command) = writes_lockfile("testInstallWritesLockfile", "lock.installed") {
+        output.install_command = Some(command.label("install"));
+    }
+
+    if let Some(command) = writes_lockfile("testDedupeWritesLockfile", "lock.deduped") {
+        output.dedupe_command = Some(command.label("dedupe"));
+    }
+
     Ok(Json(output))
 }
 

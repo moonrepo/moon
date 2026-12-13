@@ -474,6 +474,9 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where installing dependencies would run again on the next run when the install (or
+  dedupe) rewrote or created the lockfile, like `npm install` after editing a dependency in
+  `package.json`. The state that the install leaves behind is now recorded too.
 - Fixed an issue where the commands that toolchains return without a project, like the install of a
   dependencies workspace, were extended by plugins (`extend_command`) with the current working
   directory as `current_dir`, instead of the directory that the command runs in.

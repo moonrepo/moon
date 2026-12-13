@@ -267,6 +267,13 @@ impl<'app> ProjectBuilder<'app> {
             .as_mut()
             .expect("Local config must be loaded before extending dependencies!");
 
+        if local_config.depends_on.iter().any(|dep| match dep {
+            ProjectDependsOn::String(id) => id == &config.id,
+            ProjectDependsOn::Object(dep) => dep.id == config.id,
+        }) {
+            return self;
+        }
+
         config.source = DependencySource::Implicit;
 
         local_config

@@ -8,6 +8,7 @@ use moon_layout_graph::{LayoutGraph, LayoutGraphBuilder};
 use moon_test_utils::WorkspaceMocker;
 use starbase_sandbox::{Sandbox, create_empty_sandbox};
 use starbase_utils::json::{JsonValue, serde_json};
+use std::fs;
 use std::sync::Arc;
 
 fn create_workspace() -> (Sandbox, WorkspaceMocker) {
@@ -31,6 +32,23 @@ fn create_workspace() -> (Sandbox, WorkspaceMocker) {
         });
 
     (sandbox, mocker)
+}
+
+fn with_plugin_config(ws: WorkspaceMocker, setting: &str, value: JsonValue) -> WorkspaceMocker {
+    ws.update_toolchains_config(|config| {
+        config
+            .plugins
+            .get_mut(&Id::raw("tc-tier2"))
+            .unwrap()
+            .config
+            .insert(setting.into(), value.clone());
+    })
+}
+
+// Have tc-tier2 report whether dependencies are installed, which takes
+// precedence over checking for the vendor directory
+fn with_plugin_installed(ws: WorkspaceMocker, installed: bool) -> WorkspaceMocker {
+    with_plugin_config(ws, "testInstalled", JsonValue::Bool(installed))
 }
 
 async fn run_action(ws: &WorkspaceMocker) -> (Action, ActionStatus) {
@@ -249,6 +267,41 @@ mod install_dependencies {
 
     #[serial_test::serial]
     #[tokio::test(flavor = "multi_thread")]
+    async fn uses_plugin_installed_state_over_missing_vendor_dir() {
+        let (_sandbox, ws) = create_workspace();
+        let ws = with_plugin_installed(ws, true);
+
+        // No vendor directory exists, but the plugin reports dependencies
+        // as installed, so it isn't a first install
+        let (action, status) = run_action(&ws).await;
+
+        if is_ci() {
+            assert_eq!(status, ActionStatus::Skipped);
+            assert_eq!(count_execs(&action), 0);
+        } else {
+            // Install + dedupe
+            assert_eq!(status, ActionStatus::Passed);
+            assert_eq!(count_execs(&action), 2);
+        }
+    }
+
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn uses_plugin_not_installed_state_over_existing_vendor_dir() {
+        let (sandbox, ws) = create_workspace();
+        let ws = with_plugin_installed(ws, false);
+        sandbox.create_file("vendor/dep/manifest", "");
+
+        // A vendor directory exists, but the plugin reports dependencies as
+        // missing, so it's a first install: not deduped, and not skipped in CI
+        let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Passed);
+        assert_eq!(count_execs(&action), 1);
+    }
+
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
     async fn dedupes_on_lockfile_change_after_first_install() {
         let (sandbox, ws) = create_workspace();
 
@@ -279,6 +332,102 @@ mod install_dependencies {
             assert_eq!(status, ActionStatus::Passed);
             assert_eq!(count_execs(&action), 2);
         }
+    }
+
+    // An install rewrites the lockfile, like `npm install` after a manifest
+    // edit, so the fingerprint from after the install must be stored, or the
+    // next run would install again
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn skips_after_install_rewrites_lockfile() {
+        let (sandbox, ws) = create_workspace();
+        let ws = with_plugin_config(ws, "testInstallWritesLockfile", JsonValue::Bool(true));
+
+        let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Passed);
+        assert_eq!(count_execs(&action), 1);
+        assert!(
+            fs::read_to_string(sandbox.path().join("tc.lock"))
+                .unwrap()
+                .contains("installed")
+        );
+
+        // Simulate the install having populated the vendor directory
+        sandbox.create_file("vendor/dep/manifest", "");
+
+        let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Skipped);
+        assert_eq!(count_execs(&action), 0);
+    }
+
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn skips_after_dedupe_rewrites_lockfile() {
+        let (sandbox, ws) = create_workspace();
+        let ws = with_plugin_config(ws, "testDedupeWritesLockfile", JsonValue::Bool(true));
+        sandbox.create_file("vendor/dep/manifest", "");
+
+        // Install + dedupe, which rewrites the lockfile (dedupe never runs in CI)
+        let (_, status) = run_action(&ws).await;
+
+        assert_eq!(status, installed_status());
+        assert_eq!(
+            fs::read_to_string(sandbox.path().join("tc.lock"))
+                .unwrap()
+                .contains("deduped"),
+            !is_ci()
+        );
+
+        let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Skipped);
+        assert_eq!(count_execs(&action), 0);
+    }
+
+    // The lockfiles are located before any action runs, so one that the
+    // install creates must be located again for the stored fingerprint
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn skips_after_install_creates_lockfile() {
+        let (sandbox, ws) = create_workspace();
+        let ws = with_plugin_config(ws, "testInstallWritesLockfile", JsonValue::Bool(true));
+        fs::remove_file(sandbox.path().join("tc.lock")).unwrap();
+
+        let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Passed);
+        assert_eq!(count_execs(&action), 1);
+        assert!(sandbox.path().join("tc.lock").exists());
+
+        sandbox.create_file("vendor/dep/manifest", "");
+
+        let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Skipped);
+        assert_eq!(count_execs(&action), 0);
+    }
+
+    // A process that started before the install rewrote the lockfile, and
+    // waited on its lock, checks the fingerprint from before the install
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stores_the_fingerprint_from_before_the_install_too() {
+        let (sandbox, ws) = create_workspace();
+        let ws = with_plugin_config(ws, "testInstallWritesLockfile", JsonValue::Bool(true));
+
+        let (_, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Passed);
+
+        sandbox.create_file("vendor/dep/manifest", "");
+        sandbox.create_file("tc.lock", "v1");
+
+        let (action, status) = run_action(&ws).await;
+
+        assert_eq!(status, ActionStatus::Skipped);
+        assert_eq!(count_execs(&action), 0);
     }
 
     // More than one lockfile can exist, like one that another package manager
@@ -485,6 +634,35 @@ mod install_dependencies {
 
             assert_eq!(status, ActionStatus::Skipped);
             assert_eq!(count_execs(&action), 0);
+        }
+
+        #[serial_test::serial]
+        #[tokio::test(flavor = "multi_thread")]
+        async fn skips_when_plugin_reports_installed() {
+            let (_sandbox, ws) = create_workspace();
+            let ws = with_plugin_installed(ws, true);
+
+            // No vendor directory exists, but the plugin reports
+            // dependencies as installed
+            let (action, status) = run_action_with_context(&ws, create_affected_context()).await;
+
+            assert_eq!(status, ActionStatus::Skipped);
+            assert_eq!(count_execs(&action), 0);
+        }
+
+        #[serial_test::serial]
+        #[tokio::test(flavor = "multi_thread")]
+        async fn installs_when_plugin_reports_not_installed() {
+            let (sandbox, ws) = create_workspace();
+            let ws = with_plugin_installed(ws, false);
+            sandbox.create_file("vendor/dep/manifest", "");
+
+            // A vendor directory exists, but the plugin reports
+            // dependencies as missing
+            let (action, status) = run_action_with_context(&ws, create_affected_context()).await;
+
+            assert_eq!(status, ActionStatus::Passed);
+            assert_eq!(count_execs(&action), 1);
         }
 
         #[serial_test::serial]

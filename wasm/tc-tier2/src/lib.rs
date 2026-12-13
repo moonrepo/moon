@@ -242,6 +242,13 @@ pub fn install_dependencies(
         fs::write(&marker, "")?;
     }
 
+    // Report the installed state when a test sets it, otherwise moon
+    // falls back to checking for the vendor directory
+    output.installed = input
+        .toolchain_config
+        .get("testInstalled")
+        .and_then(|value| value.as_bool());
+
     // Only return commands when a test opts in via toolchain config,
     // otherwise unrelated tests would execute real processes
     if input
@@ -254,6 +261,30 @@ pub fn install_dependencies(
             Some(ExecCommand::new(ExecCommandInput::pipe("git", ["--version"])).label("install"));
         output.dedupe_command =
             Some(ExecCommand::new(ExecCommandInput::pipe("git", ["--version"])).label("dedupe"));
+    }
+
+    // Rewrite (or create) the lockfile like a package manager does, with a
+    // command that exists on every OS. Running it again doesn't change it
+    let writes_lockfile = |setting: &str, key: &str| {
+        input
+            .toolchain_config
+            .get(setting)
+            .and_then(|value| value.as_bool())
+            .unwrap_or_default()
+            .then(|| {
+                ExecCommand::new(ExecCommandInput::pipe(
+                    "git",
+                    ["config", "--file", "tc.lock", key, "true"],
+                ))
+            })
+    };
+
+    if let Some(command) = writes_lockfile("testInstallWritesLockfile", "lock.installed") {
+        output.install_command = Some(command.label("install"));
+    }
+
+    if let Some(command) = writes_lockfile("testDedupeWritesLockfile", "lock.deduped") {
+        output.dedupe_command = Some(command.label("dedupe"));
     }
 
     Ok(Json(output))

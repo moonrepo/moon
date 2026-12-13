@@ -15,7 +15,7 @@ moon_common = { path = "../common" }
 moon_config = { path = "../config" }
 moon_env_var = { path = "../env-var" }
 moon_hash = { path = "../hash" }
-async-compression = { version = "0.4.50", features = ["tokio", "zstd"] }
+async-compression = { version = "0.4.54", features = ["tokio", "zstd"] }
 async-trait = { workspace = true }
 bazel-remote-apis = { workspace = true }
 miette = { workspace = true }
@@ -33,11 +33,11 @@ tokio-util = { workspace = true, features = ["io"] }
 tracing = { workspace = true }
 uuid = { workspace = true }
 warpgate = { workspace = true, features = ["miette"] }
-zstd = "0.13.3"
+zstd = "0.14.5"
 
 # gRPC
 async-stream = { workspace = true }
-http = "1.5.0"
+http = "1.6.0"
 tonic = { workspace = true, features = [
 	"channel",
 	"codegen",

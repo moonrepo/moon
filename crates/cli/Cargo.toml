@@ -45,10 +45,10 @@ tracing = { workspace = true }
 
 # For extism/wastime (keep in sync with proto)
 extism = { workspace = true }
-wasmtime = "~49.0.5"
+wasmtime = "~50.0.4"
 
 # Overrides
-liblzma = { version = "0.4.8", features = ["static"] }
+liblzma = { version = "0.4.9", features = ["static"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

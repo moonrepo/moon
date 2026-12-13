@@ -405,7 +405,7 @@ mod git {
                         git_dir: soft_canonicalize(
                             sandbox
                                 .path()
-                                .join(".git/worktrees/one/../../modules/submodules/mono")
+                                .join(".git/worktrees/one/modules/submodules/mono")
                         )
                         .unwrap(),
                         path: "submodules/mono".into(),
@@ -417,7 +417,7 @@ mod git {
                         git_dir: soft_canonicalize(
                             sandbox
                                 .path()
-                                .join(".git/worktrees/one/../../modules/submodules/poly")
+                                .join(".git/worktrees/one/modules/submodules/poly")
                         )
                         .unwrap(),
                         path: "submodules/poly".into(),
@@ -451,16 +451,20 @@ mod git {
                 git.submodules,
                 vec![
                     Arc::new(GitTree {
-                        git_dir: soft_canonicalize(sandbox.path().join("modules/submodules/mono"))
-                            .unwrap(),
+                        git_dir: soft_canonicalize(
+                            sandbox.path().join("worktrees/one/modules/submodules/mono")
+                        )
+                        .unwrap(),
                         path: "submodules/mono".into(),
                         type_of: GitTreeType::Submodule,
                         work_dir: sandbox.path().join("trees/one/submodules/mono"),
                         ..Default::default()
                     }),
                     Arc::new(GitTree {
-                        git_dir: soft_canonicalize(sandbox.path().join("modules/submodules/poly"))
-                            .unwrap(),
+                        git_dir: soft_canonicalize(
+                            sandbox.path().join("worktrees/one/modules/submodules/poly")
+                        )
+                        .unwrap(),
                         path: "submodules/poly".into(),
                         type_of: GitTreeType::Submodule,
                         work_dir: sandbox.path().join("trees/one/submodules/poly"),

@@ -4,10 +4,10 @@ use moon_common::path::PathExt;
 use moon_file_watcher::*;
 use moon_vcs::BoxedVcs;
 use notify_debouncer_full::notify::{
-    self, Config, ErrorKind, RecommendedWatcher, RecursiveMode, WatcherKind,
+    self, ErrorKind, RecommendedWatcher, RecursiveMode, WatcherKind,
 };
 use notify_debouncer_full::{
-    DebounceEventResult, DebouncedEvent, Debouncer, NoCache, new_debouncer_opt,
+    Config, DebounceEventResult, DebouncedEvent, Debouncer, NoCache, new_debouncer_opt,
 };
 use rustc_hash::FxHashSet;
 use std::fs;
@@ -309,8 +309,8 @@ pub async fn start_file_watcher(
     let events_tx = tx.clone();
 
     let debouncer = new_debouncer_opt::<_, RecommendedWatcher, NoCache>(
-        DEBOUNCE_TIMEOUT,
-        None,
+        // The default config excludes access events
+        Config::default().with_timeout(DEBOUNCE_TIMEOUT),
         // This closure runs on notify's internal thread
         move |result| {
             // Receiver dropped — watcher is shutting down
@@ -320,7 +320,6 @@ pub async fn start_file_watcher(
         // the workspace, following symlinks, which is unbounded in a pnpm
         // workspace. It's only used to pair the paths of rename events.
         NoCache,
-        Config::default(),
     )
     .map_err(map_notify_error)?;
 

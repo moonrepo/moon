@@ -149,10 +149,10 @@ impl Git {
                         if let Ok(work_dir) = sub.work_dir()
                             && let Ok(rel_path) = sub.path()
                         {
-                            let work_dir = clean_components(if work_dir.is_absolute() {
-                                work_dir
-                            } else {
-                                repository_root.join(work_dir)
+                            let work_dir = clean_components(match work_dir {
+                                Some(dir) if dir.is_absolute() => dir,
+                                Some(dir) => repository_root.join(dir),
+                                None => repository_root.join(rel_path.to_string()),
                             });
 
                             // Ensure the submodule has actually been checked out.

@@ -12,7 +12,7 @@ publish = false
 moon_common = { path = "../common" }
 async-trait = { workspace = true }
 miette = { workspace = true }
-notify-types = "2.1.0"
+notify-types = "2.3.1"
 
 [lints]
 workspace = true

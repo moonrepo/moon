@@ -1279,7 +1279,8 @@ $ moon mcp
 This command should not be ran manually and instead should be integrated into your editor. View the
 [MCP guide](../guides/mcp) for more information.
 
-As of v2.6, the server requires clients that support the stateless MCP `2026-07-28` protocol.
+The server supports clients of the stateless MCP `2026-07-28` protocol (as of v2.6), and clients of
+older protocol versions that use the `initialize` handshake (as of v2.6.10).
 
 :::
 
@@ -5050,6 +5051,18 @@ owners:
     '**/*.rs': ['@backend']
     '**/*.js': []
     '*.config.js': ['@frontend', '@frontend-infra']
+```
+
+A path can also be set to `null` to mark it as having no owners, which removes ownership that a
+broader path would otherwise grant, like generated files within an owned folder. Paths are written
+in the order they're defined, and the last matching path usually takes precedence in a `CODEOWNERS`
+file, so define the `null` path after the broader one. <VersionLabel version="2.6.10" />
+
+```yaml title="moon.yml" {4}
+owners:
+  paths:
+    'src/': ['@frontend']
+    'src/generated/': null
 ```
 
 > The syntax for owners is dependent on the provider you are using for version control (GitHub,
@@ -11349,6 +11362,22 @@ The configuration above would generate the following:
 </TabItem>
 </Tabs>
 
+To remove ownership from a path that a broader path would otherwise grant, like generated files
+within an owned folder, set its owners to `null`, and the path is written without any owners. <VersionLabel version="2.6.10" />
+
+```yaml title="packages/components/moon.yml" {4}
+owners:
+  paths:
+    'src/': ['@frontend', '@design-system']
+    'src/generated/': null
+```
+
+```shell title=".github/CODEOWNERS"
+# components
+/packages/components/src/ @frontend @design-system
+/packages/components/src/generated/
+```
+
 ### Workspace-level
 
 Project scoped owners are great but sometimes you need to define owners for files that span across
@@ -16373,9 +16402,9 @@ directly.
 
 :::info
 
-As of v2.6, the MCP server implements the stateless MCP `2026-07-28` protocol, so your client (code
-editor, AI agent, etc) must support this protocol version. Older protocol versions (`2025-11-25` and
-below) and the `initialize` handshake are no longer supported.
+As of v2.6, the MCP server implements the stateless MCP `2026-07-28` protocol. As of v2.6.10, it
+also supports clients (code editors, AI agents, etc) that use older protocol versions (`2025-11-25`
+and below) and the `initialize` handshake, like VS Code.
 
 :::
 

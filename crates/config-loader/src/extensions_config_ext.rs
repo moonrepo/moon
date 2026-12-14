@@ -9,10 +9,10 @@ pub struct ExtensionsConfigExt;
 impl ExtensionsConfigExt {
     pub fn get_plugin_locator(id: &Id) -> Option<PluginLocator> {
         match id.as_str() {
-            "download" => Some(locate("download_extension", "1.0.4")),
-            "migrate-nx" => Some(locate("migrate_nx_extension", "1.0.5")),
-            "migrate-turborepo" => Some(locate("migrate_turborepo_extension", "1.0.5")),
-            "unpack" => Some(locate("unpack_extension", "1.0.4")),
+            "download" => Some(locate("download_extension", "2.0.0")),
+            "migrate-nx" => Some(locate("migrate_nx_extension", "2.0.0")),
+            "migrate-turborepo" => Some(locate("migrate_turborepo_extension", "2.0.0")),
+            "unpack" => Some(locate("unpack_extension", "2.0.0")),
             _ => None,
         }
     }

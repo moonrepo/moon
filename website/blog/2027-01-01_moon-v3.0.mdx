@@ -2,7 +2,7 @@
 slug: moon-v3.0
 title: moon v3.0 - Official "Ganymede" release! Performance, optimizations, and stabilization
 authors: [milesj]
-tags: [async, experiments, affected, hashing, cache, cas, graph, tasks, toolchain, proto]
+tags: [async, experiments, affected, hashing, cache, cas, graph, tasks, toolchain, dotnet, proto]
 # image: ./img/moon/v2.6.png
 ---
 
@@ -13,10 +13,11 @@ v3 is about making everything we've built since then faster, more correct, and s
 Over the v2 releases, we shipped an async engine, a content-addressable cache, and a daemon, all
 behind experiments or unstable settings. In v3, they're no longer optional: the experiments have
 been resolved, the daemon is enabled by default, and the Python, Ruby, and Nub toolchains are now
-stable. We've also reworked how far moon traverses the graph, added a layout graph of your
-toolchains' dependencies roots, made tasks affected by their manifests and lockfiles, and replaced
-the `mutex` task option with file, mutex, and semaphore locks. On top of all that, affected tracking
-is up to 100x faster, and building the project and task graphs is ~3x faster.
+stable, joined by a new .NET toolchain. We've also reworked how far moon traverses the graph, added
+a layout graph of your toolchains' dependencies roots, made tasks affected by their manifests and
+lockfiles, and replaced the `mutex` task option with file, mutex, and semaphore locks. On top of all
+that, affected tracking is up to 100x faster, and building the project and task graphs is ~3x
+faster.
 
 As a major release, v3 includes breaking changes. Most configuration changes can be migrated
 automatically with the new [`moon migrate v3`](/docs/commands/migrate/v3) command, and the rest are
@@ -368,8 +369,9 @@ from their `register_toolchain` function.
 ## Toolchain improvements
 
 Toolchains have been WASM plugins since v2. In v3, we've reworked how toolchains depend on each
-other, made task hashes and dependency installs account for everything that changes them, and
-stabilized the remaining built-in toolchains. Along with the [layout graph](#layout-graph) and
+other, made task hashes and dependency installs account for everything that changes them,
+stabilized the remaining built-in toolchains, and added a new one for .NET. Along with the
+[layout graph](#layout-graph) and
 [manifest and lockfile tracking](#affected-by-manifests-and-lockfiles) above, these are the biggest
 changes to toolchains since they became plugins.
 
@@ -397,6 +399,35 @@ Run [`moon migrate v3`](/docs/commands/migrate/v3) to rename them in
 [`toolchains`](/docs/config/project#toolchains) option of your tasks, and in
 [`inheritedBy`](/docs/config/tasks#inheritedby) conditions. The `unstable_` identifiers of
 third-party toolchains are left as-is.
+
+### .NET toolchain
+
+There's also a new built-in toolchain for .NET, [`dotnet`](/docs/config/toolchain#dotnet), that
+supports all 3 tiers. It detects SDK-style C#, F#, and Visual Basic projects (`*.csproj`,
+`*.fsproj`, and `*.vbproj`) and solutions, installs dependencies with `dotnet restore`, and installs
+the .NET SDK with proto. Major thanks to [@Wtiben](https://github.com/Wtiben) for the contribution!
+
+```yaml title=".moon/toolchains.yml"
+dotnet:
+  version: '10.0.100'
+```
+
+Instead of parsing project files, the toolchain runs a real MSBuild evaluation of every project in
+the workspace, in a single batched invocation, so `Directory.Build.targets` imports, MSBuild
+properties, conditional references, and Central Package Management resolve the same way the SDK
+resolves them. From that evaluation, it:
+
+- Infers project dependencies from `ProjectReference`s, so moon knows the build order without any
+  [`dependsOn`](/docs/config/project#dependson).
+- Infers `build`, `test`, `run`, and `publish` tasks, based on each project's type (like `test` for
+  test projects, and `run` for executables). Inferred `build` tasks depend on the `build` tasks of
+  the project's dependencies, and pass `--no-dependencies`, so moon orders and caches each build,
+  instead of MSBuild. Use the `inferTasks` setting to disable them, or to infer only some of them.
+- Aliases each project by its `AssemblyName`.
+
+Local .NET tools are restored along with the dependencies, and in CI, `dotnet restore` runs with
+`--locked-mode` when a `packages.lock.json` exists. Run `moon toolchain info dotnet` for the full
+list of available settings.
 
 ### Toolchain requirements
 

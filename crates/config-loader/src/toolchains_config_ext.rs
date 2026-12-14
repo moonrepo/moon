@@ -13,6 +13,7 @@ impl ToolchainsConfigExt {
         let node_depman_version = "2.0.0";
 
         match id.as_str() {
+            "dotnet" => Some(locate("dotnet_toolchain", "1.0.0")),
             "go" => Some(locate("go_toolchain", "2.0.0")),
             "ruby" => Some(locate("ruby_toolchain", "1.0.0")),
             "rust" => Some(locate("rust_toolchain", "2.0.0")),

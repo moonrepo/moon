@@ -649,6 +649,17 @@
     skeleton, so every source edit rebuilt the dependency layer.
   - Fixed a version that can't be parsed in `deno.json` failing every task hash. The version is now
     skipped.
+- **.NET**
+  - Added .NET toolchain support!
+    - Can be configured with `dotnet.*` settings in `.moon/toolchains.*`. Run
+      `moon toolchain info dotnet` for all available settings.
+    - Supports tiers 1-3. Tier 3 installs the .NET SDK with proto's `dotnet` plugin, and the
+      `version` is inherited from `.prototools` when not configured.
+    - Detects projects from `*.csproj`, `*.fsproj`, `*.vbproj`, and solution files, and infers their
+      dependencies (from `ProjectReference`s), and `build`, `test`, `run`, and `publish` tasks, from
+      an MSBuild evaluation.
+    - Installs dependencies with `dotnet restore` (with `--locked-mode` in CI when a
+      `packages.lock.json` exists), and restores local .NET tools.
 - **Go**
   - Removed the `vendor` vendor directory. moon treated a missing `vendor` as a first install, so in
     repos that don't commit `go mod vendor` output, dependencies were installed on every run, the

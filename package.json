@@ -2,7 +2,7 @@
   "name": "moon",
   "private": true,
   "type": "module",
-  "packageManager": "yarn@4.16.0",
+  "packageManager": "yarn@4.19.0",
   "scripts": {
     "moon": "target/debug/moon --log trace",
     "type": "target/debug/moon --log trace run :typecheck",
@@ -18,13 +18,13 @@
     "node": ">=22.18.0"
   },
   "devDependencies": {
-    "@types/node": "^22.19.20",
-    "globals": "^17.6.0",
+    "@types/node": "^22.20.8",
+    "globals": "^17.15.0",
     "tsconfig-moon": "^1.4.2",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "vite-plus": "catalog:"
   },
   "resolutions": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.0.0"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
   }
 }

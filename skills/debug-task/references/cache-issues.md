@@ -332,7 +332,6 @@ to an unexpected location, the paths won't match.
 outputs:
   - 'dist' # relative to project root
 
-
 # FIX: adjust the path or the build tool's output directory
 ```
 

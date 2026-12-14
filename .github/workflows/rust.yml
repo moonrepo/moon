@@ -7,7 +7,6 @@ on:
   pull_request:
     paths:
       - .cargo/config.toml
-      - .github/actions/build-toolchain-plugins/**
       - .github/workflows/rust.yml
       - crates/**
       - legacy/**
@@ -126,10 +125,10 @@ jobs:
       # limit on Windows when sccache runs rustc (Cargo itself falls back to an argfile)
       RUSTC_WRAPPER: ${{ vars.ENABLE_SCCACHE == 'true' && !contains(matrix.os, 'windows') && 'sccache' || '' }}
       # Temporary until we upgrade starbase
-      GIT_AUTHOR_NAME: 'Sandbox'
-      GIT_AUTHOR_EMAIL: 'fakeemail@somedomain.dev'
-      GIT_COMMITTER_NAME: 'Sandbox'
-      GIT_COMMITTER_EMAIL: 'fakeemail@somedomain.dev'
+      GIT_AUTHOR_NAME: "Sandbox"
+      GIT_AUTHOR_EMAIL: "fakeemail@somedomain.dev"
+      GIT_COMMITTER_NAME: "Sandbox"
+      GIT_COMMITTER_EMAIL: "fakeemail@somedomain.dev"
     steps:
       - uses: actions/checkout@v6
       - uses: arduino/setup-protoc@v3
@@ -145,7 +144,7 @@ jobs:
         with:
           auto-install: true
           cache: true
-          proto-version: '0.65.0' # Keep in sync
+          proto-version: "0.65.0" # Keep in sync
         env:
           PROTO_LOG: trace
       - uses: mozilla-actions/sccache-action@v0.0.9
@@ -155,7 +154,6 @@ jobs:
       # - run: bash ./scripts/ci/warmPluginsCache.sh
       - name: Build plugins
         run: just build-wasm
-      - uses: ./.github/actions/build-toolchain-plugins
       - name: Run tests
         if: ${{ env.COVERAGE == 'false' }}
         run: just test-ci

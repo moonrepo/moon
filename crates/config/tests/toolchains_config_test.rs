@@ -179,10 +179,11 @@ plugin:
             assert!(cfg.plugin.is_some());
         }
 
-        // Including the ones that were unstable in v2, like `nub`
+        // Including the ones that were unstable in v2, like `nub`,
+        // and the ones that are new in v3, like `dotnet`
         #[test]
         fn inherits_the_locator_of_builtin_toolchains() {
-            for id in ["node", "nub", "python", "ruby", "uv", "yarn"] {
+            for id in ["dotnet", "node", "nub", "python", "ruby", "uv", "yarn"] {
                 let config = test_load_config(FILENAME, &format!("{id}: {{}}\n"), |path| {
                     load_config_from_root(path, &ProtoConfig::default())
                 });

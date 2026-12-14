@@ -317,12 +317,40 @@ owners:
                 OwnersPaths::Map(IndexMap::from_iter([
                     (
                         GlobPath::parse("file.txt").unwrap(),
-                        vec!["a".into(), "b".into()]
+                        Some(vec!["a".into(), "b".into()])
                     ),
                     (
                         GlobPath::parse("dir/**/*").unwrap(),
-                        vec!["c".into(), "d".into()]
+                        Some(vec!["c".into(), "d".into()])
                     ),
+                ]))
+            );
+        }
+
+        #[test]
+        fn can_set_paths_as_map_with_null_owners() {
+            // No `defaultOwner`, as null owners don't require one
+            let config = test_load_config(
+                "moon.yml",
+                r"
+owners:
+  paths:
+    'dir/**/*': [a, b]
+    'dir/generated/**/*': null
+    'dir/vendor/**/*': ~
+",
+                |path| load_config_from_root(path, "."),
+            );
+
+            assert_eq!(
+                config.owners.paths,
+                OwnersPaths::Map(IndexMap::from_iter([
+                    (
+                        GlobPath::parse("dir/**/*").unwrap(),
+                        Some(vec!["a".into(), "b".into()])
+                    ),
+                    (GlobPath::parse("dir/generated/**/*").unwrap(), None),
+                    (GlobPath::parse("dir/vendor/**/*").unwrap(), None),
                 ]))
             );
         }
@@ -352,6 +380,23 @@ owners:
                 r"
 owners:
   paths:
+    'file.txt': []
+",
+                |path| load_config_from_root(path, "."),
+            );
+        }
+
+        #[test]
+        #[should_panic(
+            expected = "a default owner is required when defining an empty list of owners"
+        )]
+        fn errors_on_paths_map_empty_owner_after_null_owner() {
+            test_load_config(
+                "moon.yml",
+                r"
+owners:
+  paths:
+    'dir/': null
     'file.txt': []
 ",
                 |path| load_config_from_root(path, "."),

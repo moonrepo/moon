@@ -104,7 +104,7 @@ export type LayerType =
 	| 'unknown';
 
 /** A mapping of file paths and file globs to owners. */
-export type OwnersPaths = string[] | Record<string, string[]>;
+export type OwnersPaths = string[] | Record<string, string[] | null>;
 
 /**
  * Defines ownership of source code within the current project, by mapping
@@ -371,7 +371,7 @@ export interface PartialProjectDockerConfig {
 }
 
 /** A mapping of file paths and file globs to owners. */
-export type PartialOwnersPaths = string[] | Record<string, string[]>;
+export type PartialOwnersPaths = string[] | Record<string, string[] | null>;
 
 /**
  * Defines ownership of source code within the current project, by mapping

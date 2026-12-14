@@ -175,6 +175,18 @@ owners:
     '*.config.js': ['@frontend', '@frontend-infra']
 ```
 
+A path can also be set to `null` to mark it as having no owners, which removes ownership that a
+broader path would otherwise grant, like generated files within an owned folder. Paths are written
+in the order they're defined, and the last matching path usually takes precedence in a `CODEOWNERS`
+file, so define the `null` path after the broader one. <VersionLabel version="2.6.10" />
+
+```yaml title="moon.yml" {4}
+owners:
+  paths:
+    'src/': ['@frontend']
+    'src/generated/': null
+```
+
 > The syntax for owners is dependent on the provider you are using for version control (GitHub,
 > GitLab, Bitbucket). moon provides no validation or guarantees that these are correct.
 

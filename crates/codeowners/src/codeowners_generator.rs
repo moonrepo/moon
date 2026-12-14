@@ -108,18 +108,22 @@ impl CodeownersGenerator {
             }
             OwnersPaths::Map(map) => {
                 for (path, owners) in map {
+                    let glob_path = self.format_path(root.join(path));
+
+                    // Null removes the owner!
+                    let Some(owners) = owners else {
+                        self.write(glob_path)?;
+
+                        continue;
+                    };
+
                     if owners.is_empty() {
                         self.write(format!(
-                            "{} {}",
-                            self.format_path(root.join(path)),
+                            "{glob_path} {}",
                             config.default_owner.as_ref().unwrap()
                         ))?;
                     } else {
-                        self.write(format!(
-                            "{} {}",
-                            self.format_path(root.join(path)),
-                            owners.join(" ")
-                        ))?;
+                        self.write(format!("{glob_path} {}", owners.join(" ")))?;
                     }
                 }
             }

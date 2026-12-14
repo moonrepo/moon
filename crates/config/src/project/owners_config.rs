@@ -15,7 +15,8 @@ config_enum!(
         List(Vec<GlobPath>),
 
         /// A map of file paths and glob patterns to owners.
-        Map(IndexMap<GlobPath, Vec<String>>),
+        /// Passing `null` will mark the path as having no owners.
+        Map(IndexMap<GlobPath, Option<Vec<String>>>),
     }
 );
 
@@ -44,6 +45,10 @@ fn validate_paths<C>(
         }
         PartialOwnersPaths::Map(map) => {
             for (key, value) in map {
+                let Some(value) = value else {
+                    continue;
+                };
+
                 if value.is_empty() && data.default_owner.is_none() {
                     return Err(ValidateError::with_segment(
                         "a default owner is required when defining an empty list of owners",

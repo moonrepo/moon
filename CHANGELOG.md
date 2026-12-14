@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+#### 🚀 Updates
+
+- Added support for `null` as a value in the `owners.paths` map of `moon.yml`. The path is written
+  to `CODEOWNERS` without owners, which removes ownership that a broader path would otherwise grant.
+
 #### 🐞 Fixes
 
 - Fixed an issue where `moon mcp` rejected MCP clients that use protocol `2025-11-25` or earlier,
@@ -14,14 +19,14 @@
 
 - Fixed an issue where a remote cache request hung for up to an hour when the connection to the
   cache went dead while the TCP socket stayed open. The client now sends an HTTP/2 ping every 5
-  minutes while a request is in flight, and fails that request if the ping is not answered within
-  20 seconds.
+  minutes while a request is in flight, and fails that request if the ping is not answered within 20
+  seconds.
 - Fixed an issue where a task's VCS hash included Git-ignored files matched by an input glob in
   another project or at the workspace root. Tracked files and explicitly named inputs still count.
 - Fixed an issue where affected queries (`moon query tasks`, `moon query projects`,
-  `moon query affected`) hung indefinitely when stdin was an open pipe that never reached EOF,
-  such as in git hooks, CI steps, or agent shells. Stdin reads now time out after 5 seconds and
-  fall back to VCS changed files.
+  `moon query affected`) hung indefinitely when stdin was an open pipe that never reached EOF, such
+  as in git hooks, CI steps, or agent shells. Stdin reads now time out after 5 seconds and fall back
+  to VCS changed files.
 - Fixed an issue where setting `MOON_TOOLCHAIN_FORCE_GLOBALS` to a list of toolchains would still
   install proto when the other toolchains don't configure a `version`, though only toolchains with a
   `version` are installed with proto.

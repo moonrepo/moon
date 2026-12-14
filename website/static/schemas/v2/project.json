@@ -673,17 +673,25 @@
           "markdownDescription": "A list of file paths and glob patterns. The owner of these is the project-level `defaultOwner`."
         },
         {
-          "description": "A map of file paths and glob patterns to owners.",
+          "description": "A map of file paths and glob patterns to owners. Passing null will mark the path as having no owners.",
           "type": "object",
           "additionalProperties": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "propertyNames": {
             "type": "string"
-          }
+          },
+          "markdownDescription": "A map of file paths and glob patterns to owners. Passing `null` will mark the path as having no owners."
         }
       ]
     },

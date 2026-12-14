@@ -17,7 +17,7 @@ npm package is itself a moon project.
 
 ## Prerequisites
 
-- Rust >= 1.97 (pinned in `rust-toolchain.toml`, edition 2024)
+- Rust >= 1.100 (pinned in `rust-toolchain.toml`, edition 2024)
 - Cargo — Rust toolchain
 - [Protocol Buffers compiler](https://protobuf.dev/installation/) — `protoc` on `PATH` (or via the
   `PROTOC` env var), required to build `crates/daemon-proto`

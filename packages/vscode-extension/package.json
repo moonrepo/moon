@@ -21,7 +21,7 @@
     "tasks"
   ],
   "engines": {
-    "vscode": "^1.103.0"
+    "vscode": "^1.140.0"
   },
   "categories": [
     "Testing",
@@ -43,18 +43,16 @@
     "publish:vsce": "vsce publish --no-dependencies --no-git-tag-version --message 'Release [ci skip]'",
     "publish:ovsx": "ovsx publish --no-dependencies -p $OPENVSX_TOKEN"
   },
-  "dependencies": {
-    "@moonrepo/report": "workspace:^",
-    "execa": "^5.1.1",
-    "semver": "^7.8.4"
-  },
   "devDependencies": {
+    "@moonrepo/report": "workspace:^",
     "@moonrepo/types": "workspace:^",
     "@types/semver": "^7.7.1",
-    "@types/vscode": "1.103.0",
-    "@vscode/test-electron": "^2.5.2",
-    "@vscode/vsce": "^3.9.2",
-    "ovsx": "^0.10.12"
+    "@types/vscode": "1.140.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "execa": "^5.1.1",
+    "ovsx": "^1.5.0",
+    "semver": "^7.8.4"
   },
   "main": "./cjs/index.cjs",
   "types": "./cjs/index.d.cts",
@@ -74,31 +72,31 @@
     "yamlValidation": [
       {
         "fileMatch": "moon.*",
-        "url": "https://moonrepo.dev/schemas/v2/project.json"
+        "url": "https://moonrepo.dev/schemas/v3/project.json"
       },
       {
         "fileMatch": "template.*",
-        "url": "https://moonrepo.dev/schemas/v2/template.json"
+        "url": "https://moonrepo.dev/schemas/v3/template.json"
       },
       {
         "fileMatch": ".moon/extensions.*",
-        "url": "https://moonrepo.dev/schemas/v2/extensions.json"
+        "url": "https://moonrepo.dev/schemas/v3/extensions.json"
       },
       {
         "fileMatch": ".moon/tasks.*",
-        "url": "https://moonrepo.dev/schemas/v2/tasks.json"
+        "url": "https://moonrepo.dev/schemas/v3/tasks.json"
       },
       {
         "fileMatch": ".moon/tasks/**/*",
-        "url": "https://moonrepo.dev/schemas/v2/tasks.json"
+        "url": "https://moonrepo.dev/schemas/v3/tasks.json"
       },
       {
         "fileMatch": ".moon/toolchains.*",
-        "url": "https://moonrepo.dev/schemas/v2/toolchains.json"
+        "url": "https://moonrepo.dev/schemas/v3/toolchains.json"
       },
       {
         "fileMatch": ".moon/workspace.*",
-        "url": "https://moonrepo.dev/schemas/v2/workspace.json"
+        "url": "https://moonrepo.dev/schemas/v3/workspace.json"
       }
     ],
     "configuration": {
@@ -372,5 +370,24 @@
         "when": "moon.inWorkspaceRoot && !moon.hasBinary"
       }
     ]
+  },
+  "inlinedDependencies": {
+    "cross-spawn": "7.0.6",
+    "execa": "5.1.1",
+    "get-stream": "6.0.1",
+    "human-signals": "2.1.0",
+    "is-stream": "2.0.1",
+    "isexe": "2.0.0",
+    "merge-stream": "2.0.0",
+    "mimic-fn": "2.1.0",
+    "npm-run-path": "4.0.1",
+    "onetime": "5.1.2",
+    "path-key": "3.1.1",
+    "semver": "7.8.4",
+    "shebang-command": "2.0.0",
+    "shebang-regex": "3.0.0",
+    "signal-exit": "3.0.7",
+    "strip-final-newline": "2.0.0",
+    "which": "2.0.2"
   }
 }

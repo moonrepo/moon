@@ -7,6 +7,16 @@ import vscode, { ShellExecution, Task, TaskScope } from 'vscode';
 import { GraphVisualizerView } from './graphVisualizerView';
 import type { Workspace } from './workspace';
 
+const LEGACY_SCHEMAS_DIR = './.moon/cache/schemas/';
+
+function toPosixPath(value: string): string {
+	return value.split(path.sep).join('/');
+}
+
+function yamlFiles(pathWithoutExt: string): string[] {
+	return [`${pathWithoutExt}.yml`, `${pathWithoutExt}.yaml`];
+}
+
 export async function checkProject(
 	project: string,
 	workspace: Workspace,
@@ -124,31 +134,37 @@ export async function appendSchemasConfig(context: vscode.ExtensionContext, work
 		fs.existsSync(settingsPath) ? JSON.parse(fs.readFileSync(settingsPath, 'utf8')) : {}
 	) as Record<string, unknown>;
 
-	const schemas =
-		typeof settings['yaml.schemas'] === 'object' && Boolean(settings['yaml.schemas'])
+	const existingSchemas = (
+		typeof settings['yaml.schemas'] === 'object' && settings['yaml.schemas'] !== null
 			? settings['yaml.schemas']
-			: {};
+			: {}
+	) as Record<string, unknown>;
+
+	// Paths in `yaml.schemas` are relative to the VS Code workspace folder,
+	// and use forward slashes on every platform
+	const configDir = path.posix.join(
+		toPosixPath(workspace.rootPrefix),
+		toPosixPath(workspace.configDirName),
+	);
+	const schemasDir = `./${configDir}/cache/schemas/`;
+
+	// Remove the schemas we previously added, as some no longer exist (like
+	// `toolchain.json`), and older versions always used the `.moon` directory
+	const schemas = Object.fromEntries(
+		Object.entries(existingSchemas).filter(
+			([schemaPath]) =>
+				!schemaPath.startsWith(schemasDir) && !schemaPath.startsWith(LEGACY_SCHEMAS_DIR),
+		),
+	);
 
 	settings['yaml.schemas'] = {
 		...schemas,
-		'./.moon/cache/schemas/extensions.json': [
-			path.join(workspace.rootPrefix, '.moon/extensions.yml'),
-		],
-		'./.moon/cache/schemas/project.json': ['**/moon.yml'],
-		'./.moon/cache/schemas/tasks.json': [
-			path.join(workspace.rootPrefix, '.moon/tasks.yml'),
-			path.join(workspace.rootPrefix, '.moon/tasks/**/*.yml'),
-		],
-		'./.moon/cache/schemas/template.json': ['**/template.yml'],
-		'./.moon/cache/schemas/toolchain.json': [
-			path.join(workspace.rootPrefix, '.moon/toolchain.yml'),
-		],
-		'./.moon/cache/schemas/toolchains.json': [
-			path.join(workspace.rootPrefix, '.moon/toolchains.yml'),
-		],
-		'./.moon/cache/schemas/workspace.json': [
-			path.join(workspace.rootPrefix, '.moon/workspace.yml'),
-		],
+		[`${schemasDir}extensions.json`]: yamlFiles(`${configDir}/extensions`),
+		[`${schemasDir}project.json`]: yamlFiles('**/moon'),
+		[`${schemasDir}tasks.json`]: yamlFiles(`${configDir}/tasks/**/*`),
+		[`${schemasDir}template.json`]: yamlFiles('**/template'),
+		[`${schemasDir}toolchains.json`]: yamlFiles(`${configDir}/toolchains`),
+		[`${schemasDir}workspace.json`]: yamlFiles(`${configDir}/workspace`),
 	};
 
 	if (!fs.existsSync(vscodeDir)) {

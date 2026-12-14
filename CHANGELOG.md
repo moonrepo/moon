@@ -609,6 +609,10 @@
 - Fixed an issue where unquoting a task argument would remove too many characters when its value
   started or ended with the quote character, like an escaped quote (`"say \"hi\""`), or nested
   parentheses (`%(foo(bar))`).
+- Fixed an issue where tasks with `shell: false` were spawned with `fork()` and `exec()` on Unix,
+  instead of `posix_spawn()`, as moon extends a task's `PATH`, which could crash on macOS. The
+  command is now resolved to an absolute path before it's spawned.
+  ([#2834](https://github.com/moonrepo/moon/issues/2834))
 
 #### 🧩 Plugins
 

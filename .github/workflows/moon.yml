@@ -74,7 +74,6 @@ jobs:
         with:
           cache: false
       - run: cargo build
-      # Also copied into the images
       - run: ./target/debug/moon --version
       # Non-staged
       - run: ./target/debug/moon docker scaffold website --log trace

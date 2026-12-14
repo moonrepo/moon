@@ -63,6 +63,10 @@ fn validate_paths<C>(
             for (key, value) in map {
                 validate_path(key, PathSegment::Key(key.to_string()))?;
 
+                let Some(value) = value else {
+                    continue;
+                };
+
                 if value.is_empty() && data.default_owner.is_none() {
                     return Err(ValidateError::with_segment(
                         "a default owner is required when defining an empty list of owners",

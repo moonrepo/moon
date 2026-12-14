@@ -1202,6 +1202,19 @@
   when moon receives a signal.
 - Updated dependencies.
 
+## 2.6.10
+
+#### 🚀 Updates
+
+- Added support for `null` as a value in the `owners.paths` map of `moon.yml`. The path is written
+  to `CODEOWNERS` without owners, which removes ownership that a broader path would otherwise grant.
+
+#### 🐞 Fixes
+
+- Fixed an issue where `moon mcp` rejected MCP clients that use protocol `2025-11-25` or earlier,
+  like VS Code, with "No handler is implemented for custom requests". The server now supports these
+  clients and their `initialize` handshake again, alongside clients that use protocol `2026-07-28`.
+
 ## 2.6.9
 
 #### 🐞 Fixes

@@ -414,6 +414,37 @@ owners:
                 |path| load_config_from_root(path, "."),
             );
         }
+
+        #[test]
+        #[should_panic(expected = "parent traversal globs (...) are not supported for code owners")]
+        fn errors_on_paths_map_null_owner_parent_traversal() {
+            test_load_config(
+                "moon.yml",
+                r"
+owners:
+  paths:
+    '.../file.txt': null
+",
+                |path| load_config_from_root(path, "."),
+            );
+        }
+
+        #[test]
+        #[should_panic(
+            expected = "a default owner is required when defining an empty list of owners"
+        )]
+        fn errors_on_paths_map_empty_owner_after_null_owner() {
+            test_load_config(
+                "moon.yml",
+                r"
+owners:
+  paths:
+    'dir/': null
+    'file.txt': []
+",
+                |path| load_config_from_root(path, "."),
+            );
+        }
     }
 
     mod project {

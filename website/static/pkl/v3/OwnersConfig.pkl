@@ -25,4 +25,4 @@ paths: OwnersPaths?
 requiredApprovals: UInt8?
 
 /// A mapping of file paths and file globs to owners.
-typealias OwnersPaths = *Listing<String> | Mapping<String, Listing<String>>
+typealias OwnersPaths = *Listing<String> | Mapping<String, Listing<String>?>

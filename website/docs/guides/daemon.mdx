@@ -17,28 +17,25 @@ also processes heavy cache operations (task output archiving and hydration) in t
 This eliminates redundant work and significantly improves CLI response times, especially in larger
 workspaces with hundreds or thousands of projects/tasks.
 
-:::caution
+## Enabling the daemon<VersionLabel version="3.0.0" />
 
-This feature is currently **unstable** and must be explicitly enabled. Its behavior and
-configuration may change in future releases.
-
-:::
-
-## Enabling the daemon
-
-To enable the daemon, set the [`unstable_daemon`](../config/workspace#unstable_daemon) setting in
-[`.moon/workspace.yml`](../config/workspace).
+As of v3, the daemon is stable and enabled by default, so no configuration is required. If you run
+into any issues, you can disable it by setting the [`daemon`](../config/workspace#daemon) setting to
+`false` in [`.moon/workspace.yml`](../config/workspace).
 
 ```yaml title=".moon/workspace.yml"
-unstable_daemon: true
+daemon: false
 ```
 
-Alternatively, you can enable it via the `MOON_DAEMON` environment variable without modifying your
-configuration. This is useful for trying it out before committing to the change.
+Alternatively, you can toggle it via the `MOON_DAEMON` environment variable without modifying your
+configuration. This is useful for comparing behavior with and without the daemon.
 
 ```shell
-MOON_DAEMON=true moon run :build
+MOON_DAEMON=false moon run :build
 ```
+
+> In v2, the daemon was unstable, disabled by default, and enabled with the `unstable_daemon`
+> setting. The [`moon migrate v3`](../commands/migrate/v3) command will rename it to `daemon`.
 
 ### Unsupported environments
 
@@ -132,7 +129,7 @@ $ moon daemon start
 
 Starts the daemon if it's not already running. If a daemon is already running for this workspace,
 the existing process is reused. You typically don't need to run this manually, as the daemon
-auto-starts with any `moon` command when enabled. See
+auto-starts with any `moon` command. See
 [`moon daemon start`](../commands/daemon/start).
 
 ### Stopping
@@ -180,9 +177,9 @@ of v2.4, log files are rotated up to 7 times, with older files automatically del
 
 ### The daemon won't start
 
-- Verify the daemon is enabled: check that `unstable_daemon: true` is set in
-  [`.moon/workspace.yml`](../config/workspace), or that the `MOON_DAEMON` environment variable is
-  set.
+- Verify the daemon is enabled: check that `daemon: false` is not set in
+  [`.moon/workspace.yml`](../config/workspace), and that the `MOON_DAEMON` environment variable is
+  not set to `false`.
 - Verify you're not in an [unsupported environment](#unsupported-environments), by running the
   command with `--log debug`.
 - Check if a daemon is already running with [`moon daemon status`](../commands/daemon/status).
@@ -213,16 +210,14 @@ to force it, restart the daemon manually with
 The daemon is designed for local development where a persistent background process can be reused
 across multiple CLI invocations. In CI environments, where each run starts fresh, the daemon
 provides no benefit since there's no long-lived process to connect to. Because of this, the daemon
-is [never used in CI](#unsupported-environments), even when enabled, so it's safe to enable in a
-configuration that's shared between local development and CI.
+is [never used in CI](#unsupported-environments), even when enabled, so it's safe to keep enabled in
+a configuration that's shared between local development and CI.
 
 If you start a daemon manually with [`moon daemon start`](../commands/daemon/start) in CI, it will
 not be used by other commands.
 
 ## Limitations
 
-- This feature is **unstable** and may change in future releases. Behavior, configuration, and CLI
-  commands are subject to change.
 - Each workspace runs its own daemon process. If you work across multiple workspaces, each will have
   a separate daemon.
 - On Windows, the daemon uses named pipes instead of Unix domain sockets. The behavior is

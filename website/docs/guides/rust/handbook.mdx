@@ -81,6 +81,14 @@ environments.
 
 :::
 
+As of v3, when `version` is a fully-qualified version or a channel (like `stable`), tasks run with
+that toolchain by setting the `RUSTUP_TOOLCHAIN` environment variable, as `rustup` does not read
+moon's `PROTO_RUST_VERSION`. This overrides `rust-toolchain.toml` and `rustup override` for moon
+tasks, so we suggest enabling `syncToolchainConfig` to keep editors and ad-hoc `cargo` commands in
+sync. A `RUSTUP_TOOLCHAIN` set in your shell still takes precedence, but one set in a task's `env`
+is overwritten. When `syncToolchainConfig` is enabled, the `components` and `targets` settings are
+also merged into `rust-toolchain.toml`.
+
 ## Repository structure
 
 Rust/Cargo repositories come in two flavors: a single crate with one `Cargo.toml`, or multiple
@@ -288,7 +296,8 @@ With moon, this is no longer an issue with the [`rust.bins`](../../config/toolch
 This setting requires a list of crates (with optional versions) to install, and moon will install
 them as part of the task runner install dependencies action. Furthermore, binaries will be installed
 with [`cargo-binstall`](https://crates.io/crates/cargo-binstall) in an effort to reduce build and
-compilation times.
+compilation times. As of v3, `cargo-binstall` itself is installed from its prebuilt GitHub release
+(when available for the host), instead of being compiled with `cargo install`.
 
 ```yaml title=".moon/toolchains.yml" {2-4}
 rust:
@@ -298,7 +307,9 @@ rust:
 ```
 
 At this point, tasks can be configured to run this binary as a command. The `cargo` prefix is
-optional, as we'll inject it when necessary.
+optional, as we'll inject it when necessary. As of v3, a command is only rewritten when it doesn't
+exist on its own, so `nextest` becomes `cargo nextest`, while `make` stays `make`, even when
+`cargo-make` is installed.
 
 ```yaml title="<project>/moon.yml"
 tasks:

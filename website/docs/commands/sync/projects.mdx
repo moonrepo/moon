@@ -23,6 +23,10 @@ $ moon sync projects
 > This command should rarely be ran, as [`moon run`](../run) will sync affected projects
 > automatically! However, when migrating or refactoring, manual syncing may be necessary.
 
+As of v3, this command respects the [`pipeline.syncProjects`](../../config/workspace#syncprojects)
+setting, so projects that have syncing disabled are skipped, instead of being synced regardless.
+
 ### Configuration
 
 - [`projects`](../../config/workspace#projects) in `.moon/workspace.*`
+- [`pipeline.syncProjects`](../../config/workspace#syncprojects) in `.moon/workspace.*`

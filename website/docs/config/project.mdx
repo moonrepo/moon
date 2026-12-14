@@ -11,6 +11,14 @@ The `moon.*` configuration file _is not required_ but can be used to define addi
 a project, override inherited tasks, and more at the project-level. When used, this file must exist
 in a project's root, as configured in [`projects`](./workspace#projects).
 
+:::info
+
+A project supports a single `moon.*` file. As of v3, moon stops at the first file that exists, in
+the order of `yml`, `yaml`, `jsonc`, `json`, `pkl`, `hcl`, and `toml`, and only loads that file,
+instead of merging every `moon.*` file that exists in the project.
+
+:::
+
 ## `dependsOn`
 
 <HeadingApiLink to="/api/types/interface/ProjectConfig#dependsOn" />
@@ -190,17 +198,17 @@ owners:
 > The syntax for owners is dependent on the provider you are using for version control (GitHub,
 > GitLab, Bitbucket). moon provides no validation or guarantees that these are correct.
 
-### `requiredApprovals`<RequiredLabel text="Bitbucket / GitLab" />
+### `requiredApprovals`<RequiredLabel text="GitLab" />
 
 <HeadingApiLink to="/api/types/interface/OwnersConfig#requiredApprovals" />
 
-Requires a specific number of approvals for a pull/merge request to be satisfied. Defaults to `1`.
+Requires a specific number of approvals for a merge request to be satisfied, by defining a
+requirement on the GitLab
+[code owners section](https://docs.gitlab.com/ee/user/project/codeowners/reference.html#sections-requiring-multiple-approvals).
+Defaults to `1`.
 
-- For Bitbucket, defines the
-  [`Check()` condition](https://docs.mibexsoftware.com/codeowners/merge-checks#MergeChecks-2.MergeChecks:HowmanyoftheseCodeOwnersneedtoapprovebeforeapullrequestcanbemerged?)
-  when using a [`defaultOwner`](#defaultowner).
-- For GitLab, defines a requirement on the
-  [code owners section](https://docs.gitlab.com/ee/user/project/codeowners/reference.html#sections-requiring-multiple-approvals).
+> In v2, this setting also defined the `Check()` condition for the `bitbucket-legacy` provider,
+> which has been removed in v3.
 
 ```yaml title="moon.yml" {2}
 owners:
@@ -1897,9 +1905,10 @@ tasks:
 
 <HeadingApiLink to="/api/types/interface/TaskOptionsConfig#outputStyle" />
 
-Controls how stdout/stderr is displayed when the task is run as a _transitive (non-primary) target_.
-Primary targets always display their output and ignore this setting. By default, this setting is not
-defined and defers to the action pipeline, but can be overridden with one of the following values:
+Controls how stdout/stderr is displayed when the task is run, both as a primary target (explicitly
+requested on the command line) and as a transitive target (ran as a dependency of another task). By
+default, this setting is not defined and defers to the action pipeline, but can be overridden with
+one of the following values:
 
 - `buffer` - Buffers output and displays after the task has exited (either success or failure).
 - `buffer-only-failure` - Like `buffer`, but only displays on failures.
@@ -1916,10 +1925,20 @@ tasks:
       outputStyle: 'stream'
 ```
 
-> To apply this setting to primary targets as well, enable the
-> [`experiments.explicitTaskOutputStyle`](./workspace#explicittaskoutputstyle) setting. To override
-> this setting for all tasks in a single run, pass
+> To override this setting for all tasks in a single run, pass
 > [`--output-style`](../commands/exec#options) on the command line.
+> [Interactive tasks](#interactive) always stream their output, as they remain attached to the
+> terminal.
+
+:::info
+
+In v2, this setting only applied to transitive targets, while primary targets ignored it and always
+displayed their output (unless the `explicitTaskOutputStyle` experiment was enabled). As of v3, it
+applies to all targets, so a task with `buffer-only-failure` no longer displays any output when it
+passes, even when run directly. Persistent tasks that configure a style other than `stream` have
+their output captured, and only displayed once they exit.
+
+:::
 
 #### `persistent`<VersionLabel version="1.6.0" />
 
@@ -1955,7 +1974,7 @@ tasks that depend on them.
 
 <HeadingApiLink to="/api/types/interface/TaskOptionsConfig#priority" />
 
-In moon v2, the dispatcher considers higher-priority tasks first and can dispatch their dependencies
+As of moon v2, the dispatcher considers higher-priority tasks first and can dispatch their dependencies
 early. Tasks that need a concurrency slot acquire one in the order they begin waiting. A high-priority
 task can wait behind lower-priority tasks already queued for a slot, even if its result is cached.
 

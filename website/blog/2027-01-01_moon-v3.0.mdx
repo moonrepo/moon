@@ -21,7 +21,7 @@ faster.
 
 As a major release, v3 includes breaking changes. Most configuration changes can be migrated
 automatically with the new [`moon migrate v3`](/docs/commands/migrate/v3) command, and the rest are
-covered in this post and the
+covered in this post, the [migration guide](/docs/migrate/3.0), and the
 [official release](https://github.com/moonrepo/moon/releases/tag/v3.0.0).
 
 <!--truncate-->
@@ -377,9 +377,9 @@ changes to toolchains since they became plugins.
 
 ### Stabilized toolchains
 
-The Python ([`python`](/docs/config/toolchain#python), [`pip`](/docs/config/toolchain#python),
-[`poetry`](/docs/config/toolchain#python), and [`uv`](/docs/config/toolchain#python)), Ruby
-([`ruby`](/docs/config/toolchain#ruby)), and Nub ([`nub`](/docs/config/toolchain#unstable_nub))
+The Python ([`python`](/docs/config/toolchain#python), [`pip`](/docs/config/toolchain#pip),
+[`poetry`](/docs/config/toolchain#poetry), and [`uv`](/docs/config/toolchain#uv)), Ruby
+([`ruby`](/docs/config/toolchain#ruby)), and Nub ([`nub`](/docs/config/toolchain#nub))
 toolchains are now stable. They must be configured with their stable identifier, as the `unstable_`
 identifiers no longer resolve to a built-in plugin, and fail to load without a
 [`plugin`](/docs/config/toolchain#plugin) locator.

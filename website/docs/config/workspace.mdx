@@ -180,24 +180,33 @@ cache:
 
 Can also be enabled with the `MOON_CACHE_CAS_VERIFY_INTEGRITY` environment variable.
 
-### `unstable_sharedWorktreeCache`<VersionLabel version="2.5.0" />
+:::info
+
+In v3, this setting replaces the `remote.cache.verifyIntegrity` setting, which has been removed.
+Blobs downloaded from a remote cache are stored in the local cache, and are verified when read.
+
+:::
+
+### `sharedWorktreeCache`<VersionLabel version="3.0.0" />
 
 <HeadingApiLink to="/api/types/interface/CacheConfig#sharedWorktreeCache" />
 
 Shares the content-addressable storage (CAS) cache between all VCS worktrees on the same machine,
-instead of each worktree maintaining its own isolated cache. Only blobs (which includes hash
-manifests as of v2.6) and manifests are shared, as they are portable, while locks, states, and more
-remain worktree-specific.
+instead of each worktree maintaining its own isolated cache. Only blobs (task outputs and the cached
+workspace graph) and manifests are shared, as they are portable, while hash fingerprints, locks,
+states, and more remain worktree-specific.
 
 The shared cache is stored in the base checkout's `.moon/cache` directory, or in
 `~/.moon/cache/shared` when the repository root has no checkout (bare clones).
 
 ```yaml title=".moon/workspace.yml" {2}
 cache:
-  unstable_sharedWorktreeCache: true
+  sharedWorktreeCache: true
 ```
 
 Can also be enabled with the `MOON_CACHE_SHARED_WORKTREE_CACHE` environment variable.
+
+> This setting was named `unstable_sharedWorktreeCache` in v2.5 and v2.6.
 
 ## `codegen`
 
@@ -346,28 +355,24 @@ dependsOn: ['components']
 tags: ['react']
 ```
 
-## `unstable_daemon`<VersionLabel version="2.2.0" />
+## `daemon`<VersionLabel version="3.0.0" />
 
 <HeadingApiLink to="/api/types/interface/WorkspaceConfig#daemon" />
 
 Enables the background [daemon](../guides/daemon), a server process that keeps the workspace graph
 hot in memory, watches for file changes, and processes heavy operations (like task output archiving
-and hydration) in the background. Defaults to `false`.
+and hydration) in the background. Defaults to `true`.
 
 ```yaml title=".moon/workspace.yml"
-unstable_daemon: true
+daemon: false
 ```
 
-Can also be enabled with the `MOON_DAEMON` environment variable. Even when enabled, the daemon is
-not used in CI environments or in Docker containers (except development containers), as explained
-in the [guide](../guides/daemon#unsupported-environments).
+Can also be toggled with the `MOON_DAEMON` environment variable. Even when enabled, the daemon is not
+used in CI environments or in Docker containers (except development containers), as explained in the
+[guide](../guides/daemon#unsupported-environments).
 
-:::caution
-
-The daemon is currently **unstable**, and its behavior and configuration may change in future
-releases. Learn more about it in the [official guide](../guides/daemon).
-
-:::
+> This setting was named `unstable_daemon` in v2, and was disabled by default. Learn more about the
+> daemon in the [official guide](../guides/daemon).
 
 ## `docker`<VersionLabel version="1.27.0" />
 
@@ -446,20 +451,19 @@ Experiments are a work in progress and may be buggy. Please report any issues yo
 
 :::
 
-### `explicitTaskOutputStyle`<VersionLabel version="2.6.0" />
+There are currently no active experiments. The following experiments have been resolved in v3, as
+their implementation is now the only implementation, and must be removed from your configuration, as
+unknown settings fail validation:
 
-<HeadingApiLink to="/api/types/interface/ExperimentsConfig#explicitTaskOutputStyle" />
+- `asyncAffectedTracking` - Affected projects and tasks are always tracked asynchronously.
+- `asyncGraphBuilding` - The project and task graphs are always built asynchronously.
+- `casOutputsCache` - Task outputs are always stored in the local
+  [content-addressable cache](../concepts/cache#archiving--hydration).
+- `explicitTaskOutputStyle` - A task's [`outputStyle`](./project#outputstyle) option is always
+  applied, including to primary targets.
+- `nativeFileHashing` - Files are always hashed natively within moon's task pool.
 
-Applies a task's [`outputStyle`](./project#outputstyle) option to _all_ targets, instead of only
-transitive (non-primary) ones. By default, a primary target (one you explicitly requested on the
-command line) always displays its output and ignores the configured style. Defaults to `false`.
-
-```yaml title=".moon/workspace.yml" {2}
-experiments:
-  explicitTaskOutputStyle: true
-```
-
-Can also be enabled with the `MOON_EXPERIMENT_EXPLICIT_TASK_OUTPUT_STYLE` environment variable.
+> The [`moon migrate v3`](../commands/migrate/v3) command will remove these settings automatically.
 
 ## `hasher`
 
@@ -649,9 +653,9 @@ pipeline:
 <HeadingApiLink to="/api/types/interface/PipelineConfig#installDependencies" />
 
 When enabled, runs the
-[`InstallWorkspaceDeps` and `InstallProjectDeps` actions](../how-it-works/action-graph#install-dependencies)
-within the pipeline before running an applicable task. Installation is determined based on changed
-manifests and lockfiles. Defaults to `true`.
+[`InstallDependencies` actions](../how-it-works/action-graph#install-dependencies) within the
+pipeline before running an applicable task. Installation is determined based on changed manifests
+and lockfiles. Defaults to `true`.
 
 ```yaml title=".moon/workspace.yml" {2}
 pipeline:
@@ -665,6 +669,11 @@ install dependencies.
 pipeline:
   installDependencies: ['node']
 ```
+
+> As of v3, the `InstallDependencies` actions are always in the action graph, and are skipped when
+> disabled, instead of being left out of it. When disabled, toolchains are still setup, and still
+> locate their dependencies root, so that tasks are hashed with it, and their environment is setup
+> within it.
 
 ### `killProcessThreshold`<VersionLabel version="1.32.1" />
 
@@ -710,8 +719,10 @@ pipeline:
   syncProjects: ['app']
 ```
 
-> The [`moon sync projects`](../commands/sync/projects) command can be executed to manually sync
-> projects.
+> As of v3, this setting also applies to the [`moon sync`](../commands/sync) and
+> [`moon sync projects`](../commands/sync/projects) commands, which previously synced projects
+> regardless. The `SyncProject` actions are always in the action graph, and are skipped when
+> disabled.
 
 ### `syncWorkspace`<VersionLabel version="1.34.0" />
 
@@ -726,7 +737,11 @@ pipeline:
   syncWorkspace: false
 ```
 
-> The [`moon sync ...`](../commands/sync) sub-commands can be executed to manually sync features.
+> As of v3, this setting also applies to the [`moon sync`](../commands/sync) command, which
+> previously synced the workspace regardless. The `SyncWorkspace` action is always in the action
+> graph, and is skipped when disabled. The individual `moon sync ...` sub-commands, like
+> [`moon sync code-owners`](../commands/sync/code-owners), can still be executed to manually sync
+> features.
 
 ## `remote`<VersionLabel version="1.30.0" />
 
@@ -862,19 +877,8 @@ Retries are only applied to HTTP based APIs, not gRPC.
 
 :::
 
-#### `verifyIntegrity`<VersionLabel version="1.36.0" />
-
-<HeadingApiLink to="/api/types/interface/RemoteCacheConfig#verifyIntegrity" />
-
-When downloading blobs, verify the digests/hashes in the response match the associated blob
-contents. This will reduce performance but ensure partial or corrupted blobs won't cause failures.
-Defaults to `false`.
-
-```yaml title=".moon/workspace.yml" {3}
-remote:
-  cache:
-    verifyIntegrity: true
-```
+> The `verifyIntegrity` setting has been removed in v3. Use
+> [`cache.cas.verifyIntegrity`](#verifyintegrity) instead.
 
 ### `host`
 

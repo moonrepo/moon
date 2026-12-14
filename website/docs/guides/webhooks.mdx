@@ -160,25 +160,20 @@ Triggered when an action within the pipeline has started to run.
   "environment": "...",
   "event": {
     "action": {
-      "attempts": null,
       "createdAt": "...",
-      "duration": {
-        "secs": 0,
-        "nanos": 3591693
-      },
-      "error": null,
-      "label": "InstallWorkspaceDeps(node:18.0.0)",
+      "label": "InstallDependencies(javascript)",
       "nodeIndex": 5,
-      "status": "passed"
+      "operations": [],
+      "startedAt": "...",
+      "status": "running"
+      // ...
     },
     "node": {
-      "action": "InstallDeps",
-      "params": [
-        {
-          "toolchain": "Node",
-          "version": "18.0.0"
-        }
-      ]
+      "action": "install-dependencies",
+      "params": {
+        "root": "",
+        "toolchainId": "javascript"
+      }
     }
   },
   "uuid": "..."
@@ -199,23 +194,25 @@ If the action failed, the `error` field will be set with the error message.
   "environment": "...",
   "event": {
     "action": {
-      "attempts": null,
       "createdAt": "...",
       "duration": {
         "secs": 0,
         "nanos": 3591693
       },
-      "error": null,
-      "label": "InstallWorkspaceDeps(node:18.0.0)",
+      "finishedAt": "...",
+      "label": "InstallDependencies(javascript)",
       "nodeIndex": 5,
+      "operations": [],
+      "startedAt": "...",
       "status": "passed"
+      // ...
     },
     "error": null,
     "node": {
-      "action": "InstallDeps",
+      "action": "install-dependencies",
       "params": {
-        "toolchain": "Node",
-        "version": "18.0.0"
+        "root": "",
+        "toolchainId": "javascript"
       }
     }
   },

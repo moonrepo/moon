@@ -48,13 +48,16 @@ The following output is an example of the graph in DOT format.
 
 ```dot
 digraph {
-    0 [ label="SetupToolchain(node)" style=filled, shape=oval, fillcolor=black, fontcolor=white]
-    1 [ label="InstallWorkspaceDeps(node)" style=filled, shape=oval, fillcolor=gray, fontcolor=black]
-    2 [ label="SyncProject(node, node)" style=filled, shape=oval, fillcolor=gray, fontcolor=black]
-    3 [ label="RunTask(node:standard)" style=filled, shape=oval, fillcolor=gray, fontcolor=black]
-    1 -> 0 [ arrowhead=box, arrowtail=box]
-    2 -> 0 [ arrowhead=box, arrowtail=box]
-    3 -> 1 [ arrowhead=box, arrowtail=box]
-    3 -> 2 [ arrowhead=box, arrowtail=box]
+    0 [ label="SyncWorkspace"]
+    1 [ label="SyncProject(app)"]
+    2 [ label="SetupProto(0.65.0)"]
+    3 [ label="SetupToolchain(node:24.0.0)"]
+    4 [ label="RunTask(app:build)"]
+    1 -> 0 [ label="required"]
+    2 -> 0 [ label="required"]
+    3 -> 0 [ label="required"]
+    3 -> 2 [ label="required"]
+    4 -> 1 [ label="required"]
+    4 -> 3 [ label="required"]
 }
 ```

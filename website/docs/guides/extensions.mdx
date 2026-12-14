@@ -78,8 +78,13 @@ will convert the root `nx.json` and `workspace.json` files, and any `project.jso
   Target to task conversion assumes the following:
   - Target `executor` will be removed, and we'll attempt to extract the appropriate npm package
     command. For example, `@nx/webpack:build` -> `webpack build`.
-  - Target `options` will be converted to task `args`.
+  - Target `options` will be converted to task `args`, sorted by option name.
   - The `{projectRoot}` and `{workspaceRoot}` interpolations will be replaced with moon tokens.
+  - Dependencies on continuous targets, and `dependsOn[].waitFor`, are migrated as
+    [`wait` dependencies](../config/project#type), and continuous targets enable `runInCI`.
+- Supports `targetDefaults` as an array (unfiltered entries only), or keyed by executor (applied to
+  project targets with that executor), `targets.*.metadata.description`, `json` and
+  `workingDirectory` inputs, and the `...` spread token.
 
 ```shell
 $ moon ext migrate-nx
@@ -119,8 +124,13 @@ repository. The following changes are made:
   [`.moon/tasks/node.yml`](../config/tasks#tasks) (or `bun.yml`) and project scoped tasks to
   [`moon.*`](../config/project#tasks). Task commands will execute `package.json` scripts through a
   package manager.
-- Migrates root `global*` settings to [`.moon/tasks/node.yml`](../config/tasks#implicitinputs) (or
-  `bun.yml`) as `implicitInputs`.
+- Migrates root `global*` settings (including `futureFlags.globalConfiguration`) to
+  [`.moon/tasks/node.yml`](../config/tasks#implicitinputs) (or `bun.yml`) as workspace relative
+  `implicitInputs`.
+- Supports `turbo.jsonc` files, `tasks.*.description`, `tasks.*.tags`, `tasks.*.extends: false`
+  (excludes the inherited task), structured `tasks.*.inputs` objects, `tasks.*.with` (migrated as
+  [`wait` dependencies](../config/project#type)), and the `$TURBO_ROOT$`, `$TURBO_EXTENDS$`, and
+  `$TURBO_DEFAULT$` microsyntax.
 
 ```shell
 $ moon ext migrate-turborepo
@@ -137,14 +147,17 @@ The `unpack` extension can be used to unpack an archive (zip/tar) from a file pa
 destination folder.
 
 ```shell
-$ moon ext unpack -- --src ./path/to/archive.zip --dest ./output --prefix path/to/strip
+$ moon ext unpack -- --src ./path/to/archive.zip --dest ./output --components 1
 ```
 
 #### Arguments
 
 - `--src` (required) - Path or URL of a file to unpack.
 - `--dest` - Destination folder to unpack into. Defaults to the current working directory.
-- `--prefix` - A prefix path to strip from unpacked files.
+- `--components` - Strip the provided number of leading directories from unpacked files, like
+  `tar --strip-components`. Defaults to `0`. <VersionLabel inline version="3.0.0" />
+
+> The `--prefix` argument, which was ignored, has been replaced by `--components` in v3.
 
 ## Creating an extension
 

@@ -19,6 +19,9 @@ removing the settings that have changed in v3, within the following configuratio
 $ moon migrate v3
 ```
 
+For a complete list of breaking changes, including those that can't be migrated automatically,
+view the [v3 migration guide](../../migrate/3.0).
+
 Before migrating, the command will prompt for confirmation, as the files that are changed will be
 re-written, which strips their comments and re-formats them. Files that don't have any settings to
 migrate are not re-written.
@@ -62,12 +65,12 @@ In `.moon/workspace.*`:
 In `.moon/toolchains.*`, the `unstable_` identifiers of the toolchains that have been stabilized are
 renamed to their stable identifier:
 
-- `unstable_nub` to [`nub`](../../config/toolchain#unstable_nub)
-- `unstable_pip` to [`pip`](../../config/toolchain#python)
-- `unstable_poetry` to [`poetry`](../../config/toolchain#python)
+- `unstable_nub` to [`nub`](../../config/toolchain#nub)
+- `unstable_pip` to [`pip`](../../config/toolchain#pip)
+- `unstable_poetry` to [`poetry`](../../config/toolchain#poetry)
 - `unstable_python` to [`python`](../../config/toolchain#python)
 - `unstable_ruby` to [`ruby`](../../config/toolchain#ruby)
-- `unstable_uv` to [`uv`](../../config/toolchain#python)
+- `unstable_uv` to [`uv`](../../config/toolchain#uv)
 
 The `unstable_` identifiers of third-party toolchains are not renamed.
 

@@ -4,7 +4,7 @@ Contributions are always welcome, no matter how large or small!
 
 ## Prerequisites
 
-- Node.js >= v22.18
+- Node.js >= v24.24
 - Rust >= 1.100
 - Protocol Buffers compiler (`protoc`)
 - Git >= 2.28 (for `test-coverage`)

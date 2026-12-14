@@ -15,10 +15,10 @@
     "website"
   ],
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=24.24.0"
   },
   "devDependencies": {
-    "@types/node": "^22.20.8",
+    "@types/node": "^24.19.5",
     "globals": "^17.15.0",
     "tsconfig-moon": "^1.4.2",
     "typescript": "^7.0.2",

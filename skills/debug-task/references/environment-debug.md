@@ -57,16 +57,17 @@ says. When "the config says X but moon does Y", check for these first:
 env | grep '^MOON_'
 ```
 
-| Variable                                            | Overrides                                                                                                                                                                |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `MOON_DAEMON`                                       | `unstable_daemon` — enables/disables the background daemon                                                                                                               |
-| `MOON_EXPERIMENT_*`                                 | Any `experiments.*` flag (async graph/affected, hashing, CAS, output style)                                                                                              |
-| `MOON_TOOLCHAIN_FORCE_GLOBALS`                      | Uses tools from `PATH` instead of the toolchain (`true`, or a list of tool IDs) — their paths aren't prepended, and <sup>v2.6+</sup> their environments aren't activated |
-| `MOON_CACHE`                                        | The `--cache` mode (`read`, `read-write`, `write`, `off`)                                                                                                                |
-| `MOON_CACHE_CAS_MAX_SIZE` <sup>v2.5+</sup>          | `cache.cas.maxSize` — CAS eviction limit                                                                                                                                 |
-| `MOON_CACHE_CAS_VERIFY_INTEGRITY` <sup>v2.5+</sup>  | `cache.cas.verifyIntegrity`                                                                                                                                              |
-| `MOON_CACHE_SHARED_WORKTREE_CACHE` <sup>v2.5+</sup> | `cache.unstable_sharedWorktreeCache`                                                                                                                                     |
-| `MOON_BASE` / `MOON_HEAD`                           | Base/head revisions for affected detection                                                                                                                               |
+| Variable                           | Overrides                                                                                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MOON_DAEMON`                      | `daemon` — enables/disables the background daemon (enabled by default)                                                                                  |
+| `MOON_AFFECTED_DEPTH`              | The `--affected-depth` option — how far affected state propagates to dependents                                                                         |
+| `MOON_TOOLCHAIN_FORCE_GLOBALS`     | Uses tools from `PATH` instead of the toolchain (`true`, or a list of tool IDs) — their paths aren't prepended, and their environments aren't activated |
+| `MOON_CACHE`                       | The `--cache` mode (`read`, `read-write`, `write`, `off`)                                                                                               |
+| `MOON_CACHE_CAS_MAX_SIZE`          | `cache.cas.maxSize` — CAS eviction limit                                                                                                                |
+| `MOON_CACHE_CAS_VERIFY_INTEGRITY`  | `cache.cas.verifyIntegrity`                                                                                                                             |
+| `MOON_CACHE_SHARED_WORKTREE_CACHE` | `cache.sharedWorktreeCache`                                                                                                                             |
+| `MOON_PIPELINE_CACHE_LIFETIME`     | `pipeline.cacheLifetime` — the lifetime used by the post-pipeline cache clean                                                                           |
+| `MOON_BASE` / `MOON_HEAD`          | Base/head revisions for affected detection                                                                                                              |
 
 ### Environment variables in task config
 
@@ -89,30 +90,31 @@ exported shell value wins at runtime, while the hash still uses the configured v
 hash. So neither way makes a different shell `NODE_ENV` cause a cache miss. To hash the **actual**
 value from the environment, add it to `inputs` with the `$` prefix (`inputs: ['$NODE_ENV']`).
 
-**A variable set in the shell or CI wins over the task's `env` (and <sup>v2.6+</sup> `deps.*.env`,
-which previously overrode it).** Task values are only applied when the system doesn't define the
-variable, so a task with `NODE_ENV: 'test'` still runs with `NODE_ENV=production` if CI exports it,
-while its hash uses `test`. When a task "ignores" its `env`, check the shell (`env | grep <KEY>`),
-then either:
+**A variable set in the shell or CI wins over the task's `env` (and `deps.*.env`).** Task values are
+only applied when the system doesn't define the variable, so a task with `NODE_ENV: 'test'` still
+runs with `NODE_ENV=production` if CI exports it, while its hash uses `test`. When a task "ignores"
+its `env`, check the shell (`env | grep <KEY>`), then either:
 
-- <sup>v2.6+</sup> enable `options.envOverride: true` (or a list of names, like `['NODE_ENV']`), so
-  the task's values override the system (never `PATH`, and not `envFile` values), or
+- enable `options.envOverride: true` (or a list of names, like `['NODE_ENV']`), so the task's values
+  override the system (never `PATH`, and not `envFile` values), or
 - set the variable to `null` to not inherit it from the system, and provide it with `envFile`.
 
-<sup>v2.5+</sup> A task's resolved `env` can also include variables inherited from a
-**workspace-level `env`** in `.moon/tasks/**/*` files, merged beneath the project's own `env`
-(project wins on conflict, unless `workspace.mergeStrategies.env` changes the strategy). If a
-variable has a value that appears nowhere in the project config, check the global task files. See
-`config-mistakes.md` § Workspace-inherited env.
+A task's resolved `env` can also include variables inherited from a **workspace-level `env`** in
+`.moon/tasks/**/*` files, merged beneath the project's own `env` (project wins on conflict, unless
+`workspace.mergeStrategies.env` changes the strategy). If a variable has a value that appears
+nowhere in the project config, check the global task files. See `config-mistakes.md` §
+Workspace-inherited env.
 
-<sup>v2.6+</sup> Toolchains can also **activate their environment** when moon builds a command (for
-tasks and toolchain operations), via proto's `activate_environment` plugin function — the same one
-behind `proto activate`. This may set variables (like `JAVA_HOME`) and prepend paths to `PATH`, so a
+Toolchains can also **activate their environment** when moon builds a command (for tasks and
+toolchain operations), via proto's `activate_environment` plugin function — the same one behind
+`proto activate`. This may set variables (like `JAVA_HOME`) and prepend paths to `PATH`, so a
 variable can appear in the process without being configured anywhere:
 
 - Only toolchains with a configured `version` that have been setup are activated.
 - Variables already configured for the command (task `env`, or those injected by toolchain plugins)
-  are never overridden. When a task has multiple toolchains, the **first** one wins.
+  are never overridden. When a task has multiple toolchains, a toolchain's paths and variables come
+  before those of the toolchains it requires (so a configured `npm` wins over the one bundled with
+  Node.js), and otherwise the first one in the task's `toolchains` wins.
 - Activated variables **do** override the same variable exported in the shell (like a `JAVA_HOME`
   set by CI), and they take precedence over `options.envFile` values for the same key (env files are
   loaded afterwards, and only fill missing keys).
@@ -146,12 +148,11 @@ Control verbosity with the `--log` global option or `MOON_LOG` environment varia
 
 ### Recommendations
 
-- **Start with `debug`** for most issues. As of v2.4 this is the recommended level for day-to-day
-  debugging — it includes the majority of useful diagnostic information without drowning you in
-  noise.
-- **Escalate to `trace`** only if `debug` doesn't reveal the problem. <sup>v2.4+</sup> `trace` was
-  made _significantly_ more verbose and is now primarily intended for agents and deep diagnostics —
-  it may be too spammy for normal debugging, so pipe it to a file.
+- **Start with `debug`** for most issues. This is the recommended level for day-to-day debugging —
+  it includes the majority of useful diagnostic information without drowning you in noise.
+- **Escalate to `trace`** only if `debug` doesn't reveal the problem. `trace` is _significantly_
+  more verbose and primarily intended for agents and deep diagnostics — it may be too spammy for
+  normal debugging, so pipe it to a file.
 - **Use `verbose`** when you need logs from third-party crates, or to see which span a log line is
   nested in. It doesn't show timing — for performance, use `--dump` (trace profile) or `--otel`.
 
@@ -189,8 +190,11 @@ Shows the fully resolved task configuration after inheritance, merging, and toke
 is the single most useful debugging command — always start here.
 
 **Tip:** Running `moon task <project>:<task>` without `--json` also displays all available `PATH`s
-for the resolved toolchain. <sup>v2.6+</sup> It also labels deps that don't run before the task with
-their type, like `db:stop (cleanup)` or `web:serve (wait)`.
+for the resolved toolchain. It also labels deps that don't run before the task with their type, like
+`db:stop (cleanup)` or `web:serve (wait)`.
+
+JSON output omits every field that is its default value, including most task `options` (like
+`cache`, `persistent`, and `runInCI`). A missing field means the default, not "unset".
 
 ### `moon project` — inspect project metadata
 
@@ -203,7 +207,34 @@ moon project <project> --json
 ```
 
 Shows project metadata: language, toolchain, stack, layer, tags, dependencies, file groups, and all
-configured tasks.
+configured tasks. It also lists the dependencies roots that the project belongs to, for each of its
+toolchains, with its role (like `node @ . (workspace member)`), in a `dependenciesRoots` field with
+`--json`. Only `moon project --json` includes `inherited` (`configs`, the `.moon/tasks/**/*` configs
+the project inherited from, and `layers`, which of them each task came from); other output only
+lists their paths in `inheritedFrom`.
+
+### `moon layout-graph` — inspect dependencies roots
+
+```bash
+# Print each root's version, files, and projects, with diagnostics (use this as an agent)
+moon layout-graph --info
+
+# Place a single project, like a run would
+moon layout-graph <project> --info
+
+# Graph output
+moon layout-graph --dot
+moon layout-graph --json
+```
+
+The layout graph shows the dependencies roots (like a package manager workspace, or a Cargo
+workspace) that toolchains located, and the projects that belong to each, with their role. A
+toolchain's environment is setup, and its dependencies installed, in that root, and tasks are hashed
+with its manifests. `--info` flags placements that may be unexpected: a project that isn't a member
+of the workspace that it located, a nested workspace that an enclosing workspace's members also
+match, and a member that overrides the workspace's version. Use it when a task runs with the wrong
+dependencies, virtual environment, or toolchain version. Without `--info`, `--dot`, or `--json`, it
+starts a local web server and blocks until interrupted.
 
 ### `moon task-graph` / `moon project-graph` — visualize graphs
 
@@ -239,16 +270,22 @@ The action graph shows every action moon will take to run a target: toolchain se
 installation, project sync, and task execution. It's the best tool for diagnosing:
 
 - Why a task depends on something unexpected
-- Why a pipeline never finishes (a requested persistent task runs until interrupted, by design; or
-  <sup>v2.6+</sup> a `wait` dep that is never stopped)
-- <sup>v2.6+</sup> Where cleanups run — a `cleanup` dep is linked as a _dependent_ of the task it
-  cleans up after (the edge is reversed)
+- Why a pipeline never finishes (a requested persistent task runs until interrupted, by design; or a
+  `wait` dep that is never stopped)
+- Where cleanups run — a `cleanup` dep is linked as a _dependent_ of the task it cleans up after
+  (the edge is reversed)
 - Whether tasks are running in parallel or serial
+
+The `SyncWorkspace`, `SyncProject`, and `InstallDependencies` actions are always in the graph, even
+when disabled by the `pipeline` settings — they're skipped when they run. A task depends on the
+`InstallDependencies` action of each of its toolchains (labeled like
+`InstallDependencies(node, packages/app)` when its root isn't the workspace root), or the
+`SetupEnvironment` or `SetupToolchain` action when the toolchain doesn't install dependencies.
 
 ### `moon hash` — inspect and compare hashes
 
 ```bash
-# Show hash manifest (all sources that generated the hash)
+# Show hash fingerprint (all sources that generated the hash)
 moon hash <hash>
 
 # Compare two hashes
@@ -258,14 +295,14 @@ moon hash <hash1> <hash2>
 moon hash <hash> --json
 ```
 
-<sup>v2.6+</sup> Hash manifests are stored as blobs in the local content-addressable cache
-(`.moon/cache/blobs/`) instead of `.moon/cache/hashes/<hash>.json`, so `moon hash` is the way to
-read them. "Unable to find a hash manifest" means it was never stored, or was garbage collected:
-hash manifests are removed once they're older than the cache lifetime (`moon clean --lifetime`, or
-`pipeline.cacheLifetime` for the post-pipeline clean; both default to 7 days), counted from when
-they were first written — later runs with the same hash don't refresh them. GC runs on `moon clean`,
-and after a successful pipeline when the daemon is connected and `pipeline.autoCleanCache` is
-enabled (the default). Re-running the task regenerates the manifest.
+Hash fingerprints are stored in the local objects store (`.moon/cache/objects/`), so `moon hash` is
+the way to read them. They're never shared with a remote cache or other worktrees, so a hash from CI
+logs (or another worktree) has no fingerprint locally. "Unable to find a hash fingerprint" means it
+was never stored here, or was cleaned: fingerprints are removed once they're older than the cache
+lifetime (`moon clean --lifetime`, or `pipeline.cacheLifetime` for the post-pipeline clean; both
+default to 7 days). The clean runs on `moon clean`, and after a successful pipeline when the daemon
+is connected and `pipeline.autoCleanCache` is enabled (the default). Re-running the task regenerates
+the fingerprint.
 
 > For interpreting hash diffs in cache investigations, see `cache-issues.md`.
 
@@ -280,17 +317,24 @@ moon query projects --stack frontend
 moon query tasks
 moon query tasks --project <project>
 
-# v2.3+: filter tasks by tag
+# Filter tasks by tag
 moon query tasks --tags quality
+
+# Affected tasks, and the dependencies they were affected through
+moon query affected
 ```
 
 The MQL query is a **positional** argument — `moon query` has no `--query` flag (only `moon run` and
-`moon exec` do).
+`moon exec` do). With `--affected`, the task and project queries also include the dependencies and
+dependents of affected results with `--dependencies <DEPTH>` and `--dependents <DEPTH>` (both
+require `--affected`). In `moon query affected` JSON, each affected task and project has a
+`dependencies` field (the affected dependencies it was reached through) and a `distance` (`0` when
+directly affected).
 
-**MQL `tag` vs `taskTag`** (v2.3+): MQL's `tag` field is a legacy alias for `projectTag` (project
-tags), while `taskTag` matches task tags. On task queries, only `taskTag` works — `projectTag`/`tag`
-(like other project fields, except `project`) silently match **nothing**. To filter by project tags,
-query projects instead, or use `--project <regex>` on task queries.
+**MQL `tag` vs `taskTag`**: MQL's `tag` field is an alias for `projectTag` (project tags), while
+`taskTag` matches task tags. On task queries, only `taskTag` works — `projectTag`/`tag` (like other
+project fields, except `project`) silently match **nothing**. To filter by project tags, query
+projects instead, or use `--project <regex>` on task queries.
 
 ```bash
 moon query tasks --tags quality              # by task tag (regex flag)
@@ -298,9 +342,6 @@ moon query tasks "taskTag=quality"           # by task tag (MQL)
 moon query projects "projectTag=frontend"    # by project tag
 moon query projects "taskTag=quality"        # projects containing a task tagged quality
 ```
-
-> In v2.3–v2.4, no tag field worked on task queries — they silently matched nothing. v2.5 fixed
-> `taskTag` only; use the `--tags` flag on older versions.
 
 ---
 
@@ -329,7 +370,7 @@ The trace shows:
 This is the most granular debugging tool. Use it when you know something is slow but can't tell what
 from the logs alone.
 
-### OpenTelemetry export <sup>v2.5+</sup>
+### OpenTelemetry export
 
 The same span data can be exported over OTLP to an observability backend (Grafana, Honeycomb,
 Jaeger, etc), which is useful for comparing runs over time or debugging CI performance where you
@@ -343,13 +384,13 @@ moon --otel run <project>:<task>
 moon --otel --otel-logs run <project>:<task> --log debug
 ```
 
-<sup>v2.6+</sup> `--otel` also exports **metrics**, which are useful for spotting trends across many
-runs rather than debugging a single one:
+`--otel` also exports **metrics**, which are useful for spotting trends across many runs rather than
+debugging a single one:
 
 - `moon.task.runs` / `moon.task.duration` — labeled with `target`, `project`, `task`, `toolchains`,
-  `status` (`passed`, `failed`, `cached`, `cached-from-remote`, `skipped`), and `flaky` (passed only
-  after a retry). Group by `target` to find slow or flaky tasks, or compare cached statuses against
-  the total for a cache hit rate.
+  `status` (like `passed`, `failed`, `cached`, `cached-from-remote`, `skipped`, `timed-out`, or
+  `aborted`), and `flaky` (passed only after a retry). Group by `target` to find slow or flaky
+  tasks, or compare cached statuses against the total for a cache hit rate.
 - `moon.action.*` and `moon.operation.*` — per action (sync, setup, install, run) and per operation
   within an action (hash generation, hydration, execution), for finding where time goes.
 
@@ -367,11 +408,14 @@ Quick reference for where moon stores internal state:
 
 ```
 .moon/cache/
-  blobs/<ab>/<cdef…>              # First 2 hash chars / rest of the hash; hash manifests (v2.6+)
-                                  # and CAS outputs (when enabled)
-  daemon/                         # Daemon server state and logs
-  hashes/<hash>.json              # Hash manifest — before v2.6 only (now in blobs/)
-  outputs/<hash>.tar.gz           # Archived task outputs (legacy / default)
+  blobs/<ab>/<cdef…>              # First 2 hash chars / rest of the hash; task output files and
+                                  # the cached workspace graph
+  manifests/<ab>/<cdef…>          # Manifests that list the blobs (and stdout/stderr) of a cached run
+  objects/<ab>/<cdef…>            # Hash fingerprints (read with `moon hash`), and the workspace
+                                  # graph, VCS hooks, and version check states (local only)
+  daemon/                         # Daemon server state and logs (server.log)
+  locks/                          # Lock files, like task-<name>.lock for `file` task locks
+  runReport.json                  # Report of the last pipeline run (actions, operations, timing)
   states/<project>/
     snapshot.json                 # Project snapshot (resolved tasks, config)
     <task>/
@@ -381,21 +425,16 @@ Quick reference for where moon stores internal state:
 ```
 
 All paths are relative to the workspace root. The `.moon/cache/` directory should be git-ignored.
+Task outputs are stored in the content-addressable store (`manifests/` and `blobs/`), not as
+archives. See `cache-issues.md` § Local cache layout.
 
-> When `experiments.casOutputsCache` is enabled (v2.3+), new task outputs are stored in a
-> content-addressable store at `.moon/cache/manifests/` and `.moon/cache/blobs/` (prefix-sharded by
-> hash; renamed in v2.4 from `ac/` and `cas/`) — per-hash `.tar.gz` files stop being created in
-> `outputs/`. See `cache-issues.md` § Experimental caching layers. <sup>v2.6+</sup> The local CAS is
-> always enabled, as it stores hash manifests, so `blobs/` exists even with the experiment off.
-
-> <sup>v2.5+</sup> Two additions change where to look. With `cache.sharedWorktreeCache` (alias
-> `unstable_sharedWorktreeCache`) enabled, and moon running inside a git worktree, `blobs/` and
+> With `cache.sharedWorktreeCache` enabled, and moon running inside a git worktree, `blobs/` and
 > `manifests/` move to the **base checkout's** `.moon/cache` (or `~/.moon/cache/shared` when the
-> repository root has no moon config) — the worktree's own copies may be empty. In v2.6+, this
-> includes hash manifests, since they're blobs. And with the daemon enabled (and outputs going to
-> the local CAS or a remote cache), archive/hydrate storage errors are recorded only in
-> `.moon/cache/daemon/server.log` (`moon daemon logs`), not in the main process output — a failed
-> hydrate surfaces as a plain cache miss (the task re-runs).
+> repository root has no `.moon` directory, like a bare clone) — the worktree's own copies may be
+> empty. Hash fingerprints (`objects/`) stay in each worktree. And when the daemon is running,
+> archive/hydrate storage errors are recorded only in `.moon/cache/daemon/server.log`
+> (`moon daemon logs`), not in the main process output — a failed hydrate surfaces as a plain cache
+> miss (the task re-runs).
 
 ---
 
@@ -417,7 +456,7 @@ MOON_DEBUG_PROCESS_ENV=true moon run <project>:<task> --log trace --force
 cat .moon/cache/states/<project>/<task>/stderr.log
 ```
 
-### "My task fails, skips, or re-runs because of a check" <sup>v2.4+</sup>
+### "My task fails, skips, or re-runs because of a check"
 
 `checks` run before the task and emit debug logs. Grep for them to see which check fired:
 
@@ -473,14 +512,16 @@ moon action-graph <project>:<task> --dot
 
 # 2. Is a persistent task part of the run? It runs until interrupted, by design.
 #    (A non-persistent task with a required dep on one is a build error, not a hang.)
-# 3. v2.6+: look for `wait` deps without a `cleanup` dep that stops them
+# 3. Look for `wait` deps without a `cleanup` dep that stops them
 moon task <project>:<task>   # deps labeled "(wait)" / "(cleanup)"
 
 # 4. Look for long-running commands that aren't marked `persistent`, and for a
-#    persistent/wait task holding a `mutex` that another task needs
+#    persistent/wait task holding a `lock` that another task needs (or a `file`
+#    lock held by another moon process)
+moon run <project>:<task> --log debug 2>&1 | grep -i "task lock"
 ```
 
-### "My cleanup dependency didn't run" <sup>v2.6+</sup>
+### "My cleanup dependency didn't run"
 
 ```bash
 # 1. Confirm the dep type

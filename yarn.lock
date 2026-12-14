@@ -3292,19 +3292,17 @@ __metadata:
   resolution: "@moonrepo/visualizer@workspace:packages/visualizer"
   dependencies:
     "@moonrepo/types": "workspace:^"
-    "@preact/preset-vite": "npm:^2.10.5"
-    "@types/cytoscape": "npm:^3.31.0"
-    "@types/cytoscape-dagre": "npm:^2.3.4"
+    "@preact/preset-vite": "npm:^2.10.6"
     "@types/cytoscape-klay": "npm:^3.1.5"
-    autoprefixer: "npm:^10.4.24"
-    cytoscape: "npm:^3.31.1"
-    cytoscape-dagre: "npm:^2.5.0"
+    autoprefixer: "npm:^10.7.1"
+    cytoscape: "npm:^3.35.1"
+    cytoscape-dagre: "npm:^4.1.0"
     cytoscape-klay: "npm:^3.1.4"
-    postcss: "npm:^8.5.6"
-    preact: "npm:^10.29.2"
+    postcss: "npm:^8.5.35"
+    preact: "npm:^11.3.0"
     tailwindcss: "npm:^3.4.19"
     vite: "catalog:"
-    vite-plugin-css-injected-by-js: "npm:^5.0.1"
+    vite-plugin-css-injected-by-js: "npm:^5.0.3"
     vite-plus: "catalog:"
   languageName: unknown
   linkType: soft
@@ -3846,9 +3844,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@preact/preset-vite@npm:^2.10.5":
-  version: 2.10.5
-  resolution: "@preact/preset-vite@npm:2.10.5"
+"@preact/preset-vite@npm:^2.10.6":
+  version: 2.10.6
+  resolution: "@preact/preset-vite@npm:2.10.6"
   dependencies:
     "@babel/plugin-transform-react-jsx": "npm:^7.27.1"
     "@babel/plugin-transform-react-jsx-development": "npm:^7.27.1"
@@ -3863,7 +3861,7 @@ __metadata:
   peerDependencies:
     "@babel/core": 7.x
     vite: 2.x || 3.x || 4.x || 5.x || 6.x || 7.x || 8.x
-  checksum: 10/29d38f823bf414400dea70d2247656e8e15bb1526af6079aa891c5d32afa32c42c548182ca47bd314b21b1b203dd4fff5699201bd672709bd0645fd83d8e9c96
+  checksum: 10/4ae58fd0f570625b4ae8e71b9e1ef1dae0640d13baa011a0f569045ad4b1d81d9f3045de5e87ea5504babe0a34e039b79f5f376082caeacf7405306be1837259
   languageName: node
   linkType: hard
 
@@ -6039,12 +6037,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"autoprefixer@npm:^10.4.19, autoprefixer@npm:^10.4.23, autoprefixer@npm:^10.4.24":
-  version: 10.4.24
-  resolution: "autoprefixer@npm:10.4.24"
+"autoprefixer@npm:^10.4.19, autoprefixer@npm:^10.4.23, autoprefixer@npm:^10.7.1":
+  version: 10.7.1
+  resolution: "autoprefixer@npm:10.7.1"
   dependencies:
-    browserslist: "npm:^4.28.1"
-    caniuse-lite: "npm:^1.0.30001766"
+    browserslist: "npm:^4.29.6"
+    caniuse-lite: "npm:^1.0.30001828"
     fraction.js: "npm:^5.3.4"
     picocolors: "npm:^1.1.1"
     postcss-value-parser: "npm:^4.2.0"
@@ -6052,7 +6050,7 @@ __metadata:
     postcss: ^8.1.0
   bin:
     autoprefixer: bin/autoprefixer
-  checksum: 10/d09c4259a96001256e3150c2734aa0c5f7a53d98cc69ec42ef5fa167aadd804e857040dc3c732f62d80602212ebfd7d8783c9d27f1766a413f637eeac4fefa53
+  checksum: 10/b9a84ea0a9a3fd10beca28834ced9980b8911c407bacfb7c4fa7945916d4b7e62eb24924ae323981c42d62084df8083d665c37b6c12eb5df388b451fa352c36b
   languageName: node
   linkType: hard
 
@@ -6173,12 +6171,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"baseline-browser-mapping@npm:^2.9.0":
-  version: 2.9.11
-  resolution: "baseline-browser-mapping@npm:2.9.11"
+"baseline-browser-mapping@npm:^2.11.37":
+  version: 2.11.44
+  resolution: "baseline-browser-mapping@npm:2.11.44"
   bin:
-    baseline-browser-mapping: dist/cli.js
-  checksum: 10/d71fe6693f999ee0bf1fcd72b31c01390f2bfac40d179175817f24cdb11b19d14a102227a8fa28e0a4733a17c780458c17384c75f2227e45b0e8a0080caf6532
+    baseline-browser-mapping: dist/cli.cjs
+  checksum: 10/8bce8656b4c25e32ee6deaa830a5ab12aa2b08815843ff410f6900e7848d4c9b05e3dfd7606917f39a9d8fc1342266270ac1a63a390dae62e1f767090b4a1ecd
   languageName: node
   linkType: hard
 
@@ -6343,18 +6341,18 @@ __metadata:
   languageName: node
   linkType: hard
 
-"browserslist@npm:^4.0.0, browserslist@npm:^4.23.0, browserslist@npm:^4.24.0, browserslist@npm:^4.28.1":
-  version: 4.28.1
-  resolution: "browserslist@npm:4.28.1"
+"browserslist@npm:^4.0.0, browserslist@npm:^4.23.0, browserslist@npm:^4.24.0, browserslist@npm:^4.28.1, browserslist@npm:^4.29.6":
+  version: 4.29.6
+  resolution: "browserslist@npm:4.29.6"
   dependencies:
-    baseline-browser-mapping: "npm:^2.9.0"
-    caniuse-lite: "npm:^1.0.30001759"
-    electron-to-chromium: "npm:^1.5.263"
-    node-releases: "npm:^2.0.27"
-    update-browserslist-db: "npm:^1.2.0"
+    baseline-browser-mapping: "npm:^2.11.37"
+    caniuse-lite: "npm:^1.0.30001826"
+    electron-to-chromium: "npm:^1.5.486"
+    node-releases: "npm:^2.0.64"
+    update-browserslist-db: "npm:^1.4.0"
   bin:
     browserslist: cli.js
-  checksum: 10/64f2a97de4bce8473c0e5ae0af8d76d1ead07a5b05fc6bc87b848678bb9c3a91ae787b27aa98cdd33fc00779607e6c156000bed58fefb9cf8e4c5a183b994cdb
+  checksum: 10/4c3e198b6dc6a3660f6e92dbe6db9391d7d8d768a88c7c0520c7598421fdcb197afdb61b6e9e440ad155c5985b0937808aaa95b9a7a3486bc46b65edba0e9848
   languageName: node
   linkType: hard
 
@@ -6542,10 +6540,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"caniuse-lite@npm:^1.0.0, caniuse-lite@npm:^1.0.30001759, caniuse-lite@npm:^1.0.30001766":
-  version: 1.0.30001770
-  resolution: "caniuse-lite@npm:1.0.30001770"
-  checksum: 10/a85fb0895881d31f0b7ae246725a8b67ab8590601a08027439be1d53418352b58896418145b4da2eaae7130d59877b487eeef9e4434fa1069225b9e50d00f79b
+"caniuse-lite@npm:^1.0.0, caniuse-lite@npm:^1.0.30001826, caniuse-lite@npm:^1.0.30001828":
+  version: 1.0.30001833
+  resolution: "caniuse-lite@npm:1.0.30001833"
+  checksum: 10/b53a628d8202ff1fabbf445661badf13af2adcd24f256a552966cebfe644705d7f5a041cd2191a20deb2ad15fe640bdf7ce492fea72a4e9297d77fd2bbe83560
   languageName: node
   linkType: hard
 
@@ -7404,6 +7402,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"cytoscape-dagre@npm:^4.1.0":
+  version: 4.1.0
+  resolution: "cytoscape-dagre@npm:4.1.0"
+  peerDependencies:
+    cytoscape: ^3.2.22
+  checksum: 10/165cad40742976f6587e8fefb17d079882c9fda9c43210e97b3381562fbbda6571f89d123f5cf48db843d11b686b92efde4e9dd9cfcc119f44308ddfde2a013a
+  languageName: node
+  linkType: hard
+
 "cytoscape-klay@npm:^3.1.4":
   version: 3.1.4
   resolution: "cytoscape-klay@npm:3.1.4"
@@ -7415,10 +7422,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cytoscape@npm:*, cytoscape@npm:^3.31, cytoscape@npm:^3.31.1":
-  version: 3.33.1
-  resolution: "cytoscape@npm:3.33.1"
-  checksum: 10/0e8d3ea87eb624899341d6a765cfb732199af8a871beedeb94971061632ce814c2c39e8257d6628c5611ca9dadc1a723a00377d04f149e0d24f6c133a6ab8647
+"cytoscape@npm:*, cytoscape@npm:^3.31, cytoscape@npm:^3.31.1, cytoscape@npm:^3.35.1":
+  version: 3.35.1
+  resolution: "cytoscape@npm:3.35.1"
+  checksum: 10/d5b27a9a599d72d654e2a91c84916a7ba6cd011f771cfa0e6343c51704093a3e1adcf83dc257d18531b74fbb01465e35b280dffb65568fd8bf8e5178d73656fc
   languageName: node
   linkType: hard
 
@@ -7858,10 +7865,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"electron-to-chromium@npm:^1.5.263":
-  version: 1.5.267
-  resolution: "electron-to-chromium@npm:1.5.267"
-  checksum: 10/05e55e810cb6a3cda8d29dfdeec7ac0e59727a77a796a157f1a1d65edac16d45eed69ed5c99e354872ab16c48967c2d0a0600653051ae380a3b7a4d6210b1e60
+"electron-to-chromium@npm:^1.5.486":
+  version: 1.5.507
+  resolution: "electron-to-chromium@npm:1.5.507"
+  checksum: 10/b61cb40ceac835ebc2b9a5f8ff33767e59093bb0c2f38b5f9d567f04fda4b5b348c0a03c72c578e83085c5e090ac9de9b92d601d327a4a0f29c8489a4d5fc494
   languageName: node
   linkType: hard
 
@@ -12163,10 +12170,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"node-releases@npm:^2.0.27":
-  version: 2.0.27
-  resolution: "node-releases@npm:2.0.27"
-  checksum: 10/f6c78ddb392ae500719644afcbe68a9ea533242c02312eb6a34e8478506eb7482a3fb709c70235b01c32fe65625b68dfa9665113f816d87f163bc3819b62b106
+"node-releases@npm:^2.0.64":
+  version: 2.0.69
+  resolution: "node-releases@npm:2.0.69"
+  checksum: 10/ea4bd895c18bc2f622b05542a70d6bbe450de724e1f9173e93b2e6a7edb03240d83156e5cc3ccbbcdb69d8f0b49f99a00aee7f290449caf6f5c2d29b9dca5b1e
   languageName: node
   linkType: hard
 
@@ -13864,7 +13871,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"postcss@npm:^8.4.21, postcss@npm:^8.4.24, postcss@npm:^8.4.33, postcss@npm:^8.4.47, postcss@npm:^8.5.34, postcss@npm:^8.5.4, postcss@npm:^8.5.6":
+"postcss@npm:^8.4.21, postcss@npm:^8.4.24, postcss@npm:^8.4.33, postcss@npm:^8.4.47, postcss@npm:^8.5.34, postcss@npm:^8.5.35, postcss@npm:^8.5.4":
   version: 8.5.35
   resolution: "postcss@npm:8.5.35"
   dependencies:
@@ -13875,10 +13882,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"preact@npm:^10.29.2":
-  version: 10.29.2
-  resolution: "preact@npm:10.29.2"
-  checksum: 10/933ab114157448fbb60ab92a4e3d1394c6cc8a29ce77cc454b061797fa1e689929ca5b8cda55cf74a042c929351302f8d8db0456e0ab01fd0ebb1d204ba29192
+"preact@npm:^11.3.0":
+  version: 11.3.0
+  resolution: "preact@npm:11.3.0"
+  peerDependencies:
+    preact-render-to-string: ">=6.7.0"
+  peerDependenciesMeta:
+    preact-render-to-string:
+      optional: true
+  checksum: 10/150a83dd8cc68eade953174b059cab0f0b3f31b12b1fb19a1e5dfbbfe3be2fa5660407c3d1e8ea8bda5b2626eeb48c1a27773addca3473c80bd21c8193efdd5d
   languageName: node
   linkType: hard
 
@@ -16492,9 +16504,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"update-browserslist-db@npm:^1.2.0":
-  version: 1.2.3
-  resolution: "update-browserslist-db@npm:1.2.3"
+"update-browserslist-db@npm:^1.4.0":
+  version: 1.4.0
+  resolution: "update-browserslist-db@npm:1.4.0"
   dependencies:
     escalade: "npm:^3.2.0"
     picocolors: "npm:^1.1.1"
@@ -16502,7 +16514,7 @@ __metadata:
     browserslist: ">= 4.21.0"
   bin:
     update-browserslist-db: cli.js
-  checksum: 10/059f774300efb4b084a49293143c511f3ae946d40397b5c30914e900cd5691a12b8e61b41dd54ed73d3b56c8204165a0333107dd784ccf8f8c81790bcc423175
+  checksum: 10/518f8436a4be3b25c5f2881a70399b9b7315544209ca8af3bf8eaa6d82efc82381249a7bde158c27025a96757e8263244adace3d5dfca619e6c9e29389ffa696
   languageName: node
   linkType: hard
 
@@ -16660,12 +16672,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"vite-plugin-css-injected-by-js@npm:^5.0.1":
-  version: 5.0.1
-  resolution: "vite-plugin-css-injected-by-js@npm:5.0.1"
+"vite-plugin-css-injected-by-js@npm:^5.0.3":
+  version: 5.0.3
+  resolution: "vite-plugin-css-injected-by-js@npm:5.0.3"
   peerDependencies:
     vite: ">8.0.0-0"
-  checksum: 10/4d8bc56b781682a68ce53c559e149a859d767b1f992d8f633e580e9cf42ecf9360c0b816e8fffae46a4af5ff1ee3f13d671cc7a81b0c4b6505f47cdb90be22f6
+  checksum: 10/c6805f5e40dd5cbcd059d843d2f39f1d4932be38c5dc308f3cf1ff3896939c25dea0ebb37e6b5b6932dc9f3b39506ee5bbdc3131151c153f56f41f6a60296d9a
   languageName: node
   linkType: hard
 

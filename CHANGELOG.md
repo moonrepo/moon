@@ -610,6 +610,579 @@
   started or ended with the quote character, like an escaped quote (`"say \"hi\""`), or nested
   parentheses (`%(foo(bar))`).
 
+#### 🧩 Plugins
+
+- Panics now report their message, instead of an `unreachable` WASM trap error.
+
+#### 🧰 Toolchains
+
+- **Bun**
+  - Now inherits the JavaScript toolchain's dependencies root, so `moon toolchain add bun` also adds
+    the JavaScript toolchain, which installs Bun's dependencies.
+  - `.bumrc` and `.bun-version` are now config files, so they're copied into the Docker configs
+    skeleton.
+  - Fixed the default Docker image for a version bound being the oldest allowed version, like
+    `oven/bun:1.2.0` for `>=1.2.0`, or one that doesn't exist, like `oven/bun:2` for `<2`. It's now
+    `oven/bun:latest`.
+- **Deno**
+  - A `deno.json` that can't be parsed is now skipped with a warning, instead of failing every task
+    that hashes it.
+  - `dx`, which `deno x --install-alias` creates, is now a Deno executable.
+  - `deno.bins` installs now always pass `--force`, as `deno install --global` fails on an existing
+    install.
+  - Now inherits the JavaScript toolchain's dependencies root, so `moon toolchain add deno` also
+    adds the JavaScript toolchain, which installs Deno's dependencies. The `bins` are now installed
+    for every project that uses both toolchains, not only when Deno is JavaScript's
+    `packageManager`.
+  - Fixed the default Docker image not existing for a partial version, like `2.9` or `~2.9.0`, an
+    alias, `canary`, or a version bound, as Deno only publishes full versions, like `2.9.8`. It's
+    now `denoland/deno:latest`.
+  - Fixed Deno's bin directory, where `deno install --global` writes, not being on `PATH` for tasks
+    without `version`, and `$DENO_INSTALL_ROOT/bin` being left out when it's set. When
+    `DENO_INSTALL_ROOT` ends with `bin`, Deno v2.2.11+ uses it as-is, and so does the toolchain.
+    `DENO_HOME`, which Deno doesn't read, is no longer used.
+  - Fixed `executeArgs` failing every `deno run` and `deno task` task, as they were placed before
+    the subcommand. They now follow `run`, `test`, `bench`, `serve`, `eval`, `repl`, `compile` and
+    `x`, come before a script, like `deno main.ts`, and are left out for other subcommands, which
+    reject them.
+  - Fixed `docker scaffold` copying `.ts` files at project roots, like `main.ts`, into the configs
+    skeleton, so every source edit rebuilt the dependency layer.
+  - Fixed a version that can't be parsed in `deno.json` failing every task hash. The version is now
+    skipped.
+- **Go**
+  - Removed the `vendor` vendor directory. moon treated a missing `vendor` as a first install, so in
+    repos that don't commit `go mod vendor` output, dependencies were installed on every run, the
+    `tidyOnChange` step never ran, and `moon docker scaffold` dropped a committed `vendor`. As a
+    result, `tidyOnChange` now runs `go mod tidy` after `go.mod` or `go.sum` changes outside of CI.
+  - Go workspaces are now installed with `go mod download` instead of `go work sync`, which rewrote
+    the `go.mod` and `go.sum` of each workspace member.
+  - Each `bins` entry is now installed with its own `go install`, with `GOBIN` set to the globals
+    directory. Entries were previously grouped by their first 3 path segments, but Go requires every
+    package in a command to come from the same module, so pairs like `golang.org/x/tools/gopls` and
+    `golang.org/x/tools/cmd/goimports` failed.
+  - Task hashes now include indirect requires from `go.mod`, as they're part of the build.
+  - Tasks of projects without their own `go.mod`, as in single-module monorepos, now hash the `go`,
+    `toolchain`, `require` and `replace` lines of the module they belong to. moon only hashes a
+    manifest in the project's own directory, so a dependency bump didn't change their hashes.
+  - When `version` is configured, tasks and the plugin's `go` commands now run with
+    `GOTOOLCHAIN=local`, unless the host sets `GOTOOLCHAIN`. Go would otherwise download and run a
+    newer toolchain when `go.mod` requires one, so tasks ran a Go that moon didn't install. A
+    `go.mod` that needs a newer Go than `version` now fails with Go's error, and `version` should be
+    bumped.
+  - Inferred relationships are now direct imports only. With `go list -deps`, a project that
+    imported `b`, which imported `c`, also depended on `c`. A project's packages are now matched by
+    directory, so a parent project no longer picks up the imports of projects nested in it, and a
+    project outside every Go module gets no inferred relationships.
+  - `moon docker prune` no longer deletes the `vendor` directory, and the `vendorDir` setting is
+    deprecated. It's committed source that Go builds from, and deleting it made the production
+    install download every module into the image.
+  - A `go.sum` that can't be parsed, or a `go.mod` that can't be read, is now skipped with a
+    warning, instead of failing every task that hashes it. An invalid `go.mod`, like one in
+    `testdata`, is still only logged at the debug level.
+  - `GOPATH` is now used as-is for the globals directory when it already is a `bin` directory,
+    instead of appending another `bin`.
+  - Projects below a `go.mod` without their own, as in single-module monorepos, now get the module's
+    install and setup actions. moon only scheduled them for the module root, so `bins` were only
+    installed by `moon setup`. The root now reports every directory below it as a member.
+  - An invalid `go.mod`, like one in `testdata`, is now skipped with a warning when moon reads
+    manifests, instead of failing.
+  - Relationships are now inferred with a single `go list -json` per module, instead of one or two
+    per project.
+  - Installs are skipped when `vendor/modules.txt` exists, as Go builds from `vendor`.
+  - `GOWORK=off` now disables workspace support, as it does for Go.
+  - Added `scaffold_docker` support. The configs phase now copies the `go.mod` and `go.sum` of
+    `go.work` members and local `replace` targets that aren't projects, which `go mod download`
+    requires.
+  - `go list` now runs with `-e`, so a single import that can't be resolved no longer drops all of a
+    project's inferred relationships. Other failures are logged as a warning.
+  - `go.sum`, `go.work.sum` and `go.work` are now parsed with [winnow](https://docs.rs/winnow)
+    grammars. A line that can't be parsed is skipped instead of failing the file.
+  - Panics now report their message, instead of an `unreachable` WASM trap error.
+  - A `go.mod` that can't be parsed is now logged at the debug level, instead of with a warning.
+  - Tasks that run `golangci-lint`, `gotestsum`, `govulncheck` or `staticcheck` are now detected as
+    Go tasks.
+  - Fixed the default Docker image for a version bound being the oldest allowed version, like
+    `golang:1.22.0` for `>=1.22.0`, or one outside the range, like `golang:1.25` for `<1.25`. It's
+    now `golang:latest`.
+  - Fixed inferred relationships going stale when imports changed. moon caches the project graph by
+    its configs, manifests and the plugin's input files, which were only `go.mod` and `go.sum`, so a
+    new import between projects in one module wasn't seen until `go.mod` changed. The Go files that
+    `go list` read are now input files too, so editing one rebuilds the graph. A new file isn't seen
+    until another input changes.
+  - Fixed the default Docker image for partial versions and requirements, like `1.24` or `^1.22.0`,
+    which became invalid tags like `golang:~1.24`.
+  - Fixed the default Docker image for pre-releases, like `1.26.0-rc1`, which became tags that don't
+    exist, like `golang:1.26.0-rc1`. It now uses Go's form, like `golang:1.26rc1`.
+  - Fixed the globals directory not being on `PATH` for tasks when no `version` is configured, so
+    binaries from `bins` weren't found.
+  - Fixed task hashes ignoring Go's target variables set on the host, like `GOOS=linux` for a cross
+    build, so a build for another platform could be restored from the cache. `GOOS`, `GOARCH`,
+    `CGO_ENABLED`, `GOFLAGS`, `GOEXPERIMENT` and the per-architecture variables, like `GOAMD64`, are
+    now hashed when set. moon already hashed them when set on the task.
+  - Fixed a nested module without a `go.sum` resolving to its parent module's dependency root.
+  - Fixed `go.work` parsing for quoted paths, `use(`, and indentation other than tabs or 4 spaces.
+  - Fixed `go.sum` parsing keeping only the last version of a module.
+  - Fixed `go.sum` checksums that contain `//`, like `golang.org/x/net v0.10.0`, being cut off as if
+    the rest were a comment.
+  - Updated `go_tool` with the fixes below, which the toolchain uses for tier 3.
+  - Fixed a version that can't be parsed in `go.sum` or `go.mod` failing every task hash. The
+    version is now skipped.
+- **JavaScript**
+  - A lockfile or `package.json` that can't be parsed, like npm 12's `package-lock.json` without a
+    `name`, is now skipped with a warning that names it, instead of failing every task that hashes
+    it.
+  - Workspace dependencies declared with a version range, like `"b": "^1.0.0"`, are now project
+    dependencies for npm, Yarn and Bun when the workspace package's version satisfies the range, as
+    those package managers link them. These new edges can expose dependency cycles.
+  - `workspace:` ranges like `workspace:^1`, `workspace:>=1.0.0` and `workspace:>=1 <2` are now
+    supported.
+  - Local path dependencies without a protocol, like `"b": "../b"`, are now project dependencies,
+    hashed by their path, like `file:` ones.
+  - `syncProjectWorkspaceDependencies` now replaces a synced `version`, `version-caret`,
+    `version-tilde` or peer range once the workspace package's version no longer satisfies it.
+  - `syncProjectWorkspaceDependencies` now syncs packages without a `version` for the formats that
+    don't need one, and syncs their peers as `*`.
+  - `rootPackageDependenciesOnly` now allows local workspace dependencies in projects, like the ones
+    that `syncProjectWorkspaceDependencies` writes.
+  - `docker prune` now also deletes the `node_modules` of the focused projects and their
+    dependencies, as moon v1 did, when `deleteVendorDirectories` is enabled.
+  - Inferred npm tasks now end with `--`, so passthrough arguments reach the script instead of npm.
+    This changes their task hashes once.
+  - `npm:` and `jsr:` alias dependencies are now hashed by their range, and dist tags like `latest`
+    by the first locked version.
+  - Package manager detection now also reads `devEngines.packageManager`.
+  - Bun installs in CI now run `bun install --frozen-lockfile` whenever `bun.lock` or `bun.lockb`
+    exists, so a stale lockfile now fails CI installs when `bun.version` is unset, an alias, or
+    below 1.2.20. Before, only Bun 1.2.20 or later with `bun.lock` ran `bun ci`.
+  - For Bun, `syncProjectWorkspaceDependencies` now keeps the `workspace-caret` and
+    `workspace-tilde` formats, instead of writing `workspace:*`, and writes `link` as `file:`, as
+    Bun before 1.4.4 can't install `link:` paths. Synced specs change once.
+  - `docker scaffold` now copies `patches/`, where `bun patch`, `npm patch`, `pnpm patch` and
+    patch-package write patches, into the configs skeleton.
+  - Deno installs in CI now run `deno install --frozen` whenever `deno.lock` exists, so a stale
+    lockfile now fails CI installs when `deno.version` is unset or an alias. Before, Deno 2.8 or
+    later ran `deno ci`, which rejected `installArgs` like `--allow-scripts`. Production installs in
+    CI now also pass `--prod` on 2.8 or later.
+  - With Deno, projects with only a `deno.json` or `deno.jsonc` are now in the project graph,
+    aliased by its `name`, with edges from `jsr:` and `npm:` imports that name another project.
+    Their tasks are inferred too, and so are `package.json` scripts, as `deno task <name>`, unless
+    `deno.json` has a task with the same name.
+  - Deno workspaces now use the members of both `deno.json` and the root `package.json`, and
+    `package.json`'s catalogs when both define them, as Deno does.
+  - Package manager detection now picks Deno from a `deno.json` or `deno.jsonc`, after every
+    lockfile.
+  - Version-gated behavior now treats a `latest` or `stable` version as the newest release, and a
+    prerelease, like `6.0.0-rc.1`, like its release.
+  - npm production installs now pass `--omit=dev` instead of `--production`, which is deprecated and
+    warns on npm 12.
+  - Focused npm installs, like `docker prune`'s, now pass `--include-workspace-root`, so the root
+    package's own dependencies are installed too.
+  - For pnpm, `syncProjectWorkspaceDependencies` now writes the `star` and `version` formats as
+    `workspace:*`, `version-caret` as `workspace:^` and `version-tilde` as `workspace:~`, as pnpm 9+
+    only links workspace packages through `workspace:`, and installed others from the registry.
+    Synced specs change once.
+  - `syncPackageManagerField` now updates the version in `devEngines.packageManager` when it names
+    the package manager, and only updates `packageManager` beside it when it already exists, as pnpm
+    11+ prefers `devEngines.packageManager` and warns when they differ. Yarn still gets
+    `packageManager`, which is all Yarn Switch reads.
+  - pnpm and Nub patches are now part of a locked dependency's hash, so editing a patch changes task
+    hashes.
+  - Nub installs in CI now run `nub install --frozen-lockfile` whenever a lockfile exists,
+    production installs included, instead of `nub ci`, which rejected most `installArgs`, like
+    `--prefer-offline`. The flag is left out when `installArgs` has one, like
+    `--no-frozen-lockfile`.
+  - Nub production installs, like `docker prune`'s, now use a store inside `node_modules`, instead
+    of one shared by the machine, which a Docker image's later stages don't have.
+  - `syncPackageManagerField` no longer pins Nub in a repo that another package manager owns,
+    through `packageManager`, `devEngines.packageManager` or its lockfile. nub then switched to its
+    own format, which ignores that manager's config, like `pnpm-workspace.yaml`.
+  - Inferred Nub tasks now also list the `node` toolchain, so they run on its Node.js version when
+    it's enabled, and their task hashes change once. Tasks you write that run `nub` need
+    `toolchains: ['node']` for that.
+  - For Nub in a repo that npm owns, `syncProjectWorkspaceDependencies` now writes the formats npm
+    supports, like `file:` instead of `workspace:*`, as nub writes them into `package-lock.json`,
+    which npm can't read. Synced specs change once.
+  - Nub workspaces now read `pnpm-workspace.yaml` only in repos that pnpm owns, and `.yarnrc.yml`
+    catalogs in repos that Yarn owns, as nub does.
+  - `nubr` is now a Nub executable.
+  - Yarn installs in CI now freeze `yarn.lock` on Yarn 1 (`--frozen-lockfile`) and Yarn 6
+    (`--immutable`), which don't do it themselves, unlike Yarn 2–4. CI installs with a stale
+    `yarn.lock` now fail on Yarn 1 and 6. The flag is left out when `installArgs` has one, like
+    `--no-immutable`.
+  - For Yarn 1, which has no `workspace:` protocol, `syncProjectWorkspaceDependencies` now writes
+    the `workspace` format as `*`, `workspace-caret` as `version-caret` and `workspace-tilde` as
+    `version-tilde`. Yarn 1 couldn't install the synced `workspace:` dependencies, and the sync only
+    adds missing ones, so remove those by hand.
+  - Yarn's commands now follow its major version from `yarn.lock` when `yarn.version` is unset or a
+    range, instead of taking Yarn 1's commands for Berry and Yarn 2+'s for Yarn 1.
+  - Focused and production installs on Yarn 2 and 3 now fail with the command to run when the
+    workspace-tools plugin, which `yarn workspaces focus` needs, isn't in `.yarn/plugins`.
+  - `docker scaffold` no longer copies Yarn's install state (`.yarn/install-state.gz`,
+    `.yarn/build-state.yml` and Yarn 6's `.yarn/ignore`) or `.yarn/unplugged`, which holds packages
+    built on the host, over what `docker setup` installed.
+  - Fixed Yarn Plug'n'Play repos, and Deno workspaces without a `package.json`, installing
+    dependencies on every run. moon took the missing `node_modules` as a first install, which skips
+    the change check and dedupe, and installs in `--affected` runs. They're now reported as
+    installed once `.pnp.cjs` exists, and outside CI for Deno, which caches dependencies globally.
+  - Fixed `package.json` fields that npm accepts but the toolchain couldn't parse failing every moon
+    command, like `"version": "1.0"`, `"bundleDependencies": true` or an `engines` array. Those
+    fields are now skipped.
+  - Fixed `sync_project` rewriting every dependency in a field it changed, which could turn a range
+    like `>=1.0.0 <2.0.0` into `>=1.0.0, <2.0.0`, which npm rejects. Only the synced entries are now
+    written.
+  - Fixed `sync_project` failing every task in a JavaScript project without a `package.json`.
+  - Fixed synced peer ranges for 0.x packages being `^0.0.0`. They're now `^<version>`.
+  - Fixed `rootPackageDependenciesOnly` failing on empty dependency fields.
+  - Fixed inferred tasks failing the project graph for a script that can't be a task ID, like a
+    `"//"` comment, or that a shell couldn't split. They're now skipped, or split on whitespace.
+  - Fixed inferred tasks being disabled in CI when the script contained `-w` anywhere, like in
+    `--max-warnings`, `--write` or `build-web.js`. Watch, help and version options are now matched
+    as whole arguments, and `-w` is ignored for package managers, where it selects a workspace.
+  - Fixed scripts named like lifecycle hooks, such as `prettier`, `preview` and `postcss`, not being
+    inferred. Only `pre<name>` and `post<name>` scripts with a `<name>` script are skipped, and
+    `deno.json` tasks, which have no hooks, are no longer filtered by prefix.
+  - Fixed root scripts that run `moon` being inferred, which made moon run itself recursively.
+  - Fixed scripts whose names clean to the same task ID, like `build:js` and `build-js`, replacing
+    each other. The first one is kept.
+  - Fixed projects that share a package name, like examples, being left out of the project graph
+    except for one. The first one is still the target for dependencies.
+  - Fixed a full plugin cache failing `locate_dependencies_root`.
+  - Fixed `initialize_toolchain` failing on an unknown `packageManager`, and linking to a page that
+    doesn't exist.
+  - Fixed lockfile parse errors showing a virtual path instead of the real one.
+  - Fixed an empty workspace entry in `bun.lock` panicking while parsing the lockfile.
+  - Fixed a `bun.lockb` that `bun` can't read, or a missing `bun`, failing every task hash. It's now
+    skipped with a warning.
+  - Fixed a version that can't be parsed in `bun.lock`, `deno.lock`, `package-lock.json`,
+    `pnpm-lock.yaml`, `yarn.lock` or `package.json` failing every task hash. The version is now
+    skipped.
+  - Fixed `bun.lock` entries with an unknown shape failing to parse the lockfile. They're now
+    skipped.
+  - Fixed `bun.lock` packages without an integrity being hashed by an empty string, so their
+    upgrades never changed a task hash.
+  - Fixed `package-lock.json` files with a `lockfileVersion` above 3 returning no dependencies.
+    They're now parsed like version 3.
+  - Fixed `bun dedupe` failing every run after an install on Bun 1.4.0 with `bun.lockb`. It now
+    requires Bun 1.4.1.
+  - Fixed inferred `deno.json` tasks with `dependencies` running them twice, once as moon tasks and
+    again in `deno task`. They now run `deno task --eval "<command>"`, and tasks with only
+    `dependencies` are `noop`.
+  - Fixed `deno.json` tasks named like npm lifecycle scripts, like `install`, not being inferred.
+  - Fixed `deno.lock` npm packages being keyed as `npm:<name>`, so task hashes recorded the
+    `package.json` requirement instead of the locked version. Deno task hashes change once.
+  - Fixed `deno.lock` packages with a `_` in their name, like `string_decoder`, being dropped.
+  - Fixed `docker prune` failing with npm for a project at the workspace root, like in a
+    single-package repo, as `--workspace` only accepts members. The root package is now left out.
+  - Fixed `npm dedupe` failing with `ERESOLVE` when the install needs `installArgs`, like
+    `--legacy-peer-deps`. It now gets the npm toolchain's `installArgs` too.
+  - Fixed pnpm production installs, like `docker prune`'s, aborting without a TTY when
+    `node_modules` has dev dependencies. They now pass `--config.confirmModulesPurge=false`.
+  - Fixed pnpm's default catalog being left out of task hashes when it's defined as
+    `catalogs.default`, or referenced as `catalog:default`.
+  - Fixed pnpm 8 lockfiles (v6), whose keys start with `/`, giving task hashes no locked versions.
+    Task hashes change once for them.
+  - Fixed pnpm 12's experimental v13 lockfiles giving task hashes versions instead of integrities.
+  - Fixed moon setting up Nub twice, as `nub` and `unstable_nub`, which could fail runs with
+    `proto::store::shim::create_failed`. The toolchain now requires and loads `unstable_nub`, the ID
+    that moon configures.
+  - Fixed `nub dedupe` failing installs in Yarn repos, as nub won't write `yarn.lock`. It's now
+    skipped there.
+  - Fixed Yarn 6's JSON `yarn.lock`, and an empty `yarn.lock`, failing every task hash.
+  - Fixed `yarn dedupe` failing every install after the first on Yarn 1 when `yarn.version` is unset
+    or an alias like `classic`. Yarn 1 now gets `yarn-deduplicate`.
+  - Fixed production installs, like `docker prune`'s, failing on Yarn 2 and later with
+    `yarn install --production`, which they removed, when `yarn.version` was unset or an alias, for
+    any Yarn 6, and without focused packages. They now run `yarn workspaces focus --production`,
+    with `--all` when no packages are focused.
+  - Fixed Berry `yarn.lock` entries that merge an alias, like
+    `alias@npm:is-number@7.0.0, is-number@npm:^7.0.0`, only being recorded under the alias, so the
+    real package's locked version never reached task hashes. Task hashes change once for them.
+  - Fixed packages with `root-workspace` in their name being left out of task hashes.
+  - Fixed dependencies being installed before Node.js and the package manager were set up, as moon
+    v3 no longer waits for them implicitly. They're now required before installing.
+- **Node**
+  - Brought back the `syncVersionManagerConfig` setting, which writes `version` to `.nvmrc` or
+    `.node-version` in the JavaScript toolchain's dependencies root, only when it changes.
+  - The default Docker image when `version` isn't set is now `node:lts` instead of `node:latest`,
+    which follows Node.js's Current release.
+  - `.nvmrc` and `.node-version` are now config files, so `docker scaffold` copies them into the
+    configs skeleton.
+  - Fixed the default Docker image for a version bound being the oldest allowed version, like
+    `node:20` for `>=20`, or one outside the range, like `node:22` for `<22`. It's now
+    `node:latest`.
+  - Fixed the default Docker image not existing for the `stable`, `lts-<codename>` and
+    `lts/<codename>` aliases. They now use `node:lts` and `node:<codename>`. `canary` and
+    pre-releases, which have no images, now use `node:latest`.
+  - Fixed an entry in nodejs.org's index that can't be parsed failing version loading. It's now
+    skipped.
+- **npm, pnpm, yarn, nub**
+  - Stabilized the `nub` plugin and no longer requires the `unstable_` prefix.
+  - `pn` and `pnx`, which pnpm 11 and 12 ship, are now pnpm executables.
+  - `nubr`, which nub ships since v0.9.3, is now a Nub executable.
+  - Nub now requires the `node` toolchain, like the other package managers.
+  - `.yarnrc`, Yarn 1's config file, is now a Yarn config file.
+  - Deprecated the Yarn `plugins` setting, which never ran in moon v2. Yarn 4 and later bundle the
+    official plugins. For Yarn 2 and 3, commit `.yarn/plugins` and `.yarnrc.yml`.
+  - Yarn's `installArgs` now documents that `yarn workspaces focus` doesn't get them.
+  - Includes `node_depman_tool`'s Yarn changes: `yarn.version` wins over `yarnPath`, Yarn 1–5 come
+    ahead of `~/.yarn/bin` on `PATH`, and Yarn 6 no longer runs Yarn Switch.
+  - Fixed `initialize_toolchain` linking to a page that doesn't exist.
+  - Fixed the Nub config's docs link.
+- **Python**
+  - Stabilized the plugin and no longer requires the `unstable_` prefix.
+  - `uv sync` at a uv workspace root now passes `--all-packages`. A plain `uv sync` at a root with
+    its own `[project]` only synced the root package, and uninstalled the other members.
+  - A venv is now recreated when its Python doesn't match `version`, so a version bump takes effect.
+    Before, tasks kept running the venv's old Python.
+  - Commands and tasks now get `VIRTUAL_ENV` for the venv, so Poetry and `uv pip` use a custom
+    `venvName`. uv also gets `UV_PROJECT_ENVIRONMENT` when `venvName` isn't `.venv`, as `uv sync`
+    otherwise creates and fills `.venv`.
+  - uv commands now always get `--no-progress`, and `--no-managed-python --no-python-downloads` when
+    `version` is set, after any configured `syncArgs` or `venvArgs`. Configuring any arg used to
+    drop them, so uv could download its own Python. Pass `--managed-python` to use uv's Python.
+  - Production installs from `docker prune` now remove what they exclude: uv uses
+    `--no-default-groups` instead of `--no-dev`, so every default group is dropped, and Poetry runs
+    `poetry sync --only main` (`poetry install --sync --only main` for Poetry 1.x).
+  - uv commands and tasks now get `UV_PYTHON` when `version` is a version, or a partial version like
+    `3.14`, with `uv` and `uv-pip`. uv used to pick a `.python-version` or `requires-python` over
+    moon's Python, so it failed to find it, downloaded its own, or recreated the venv on every
+    `uv run`. Requirements with a range, like `^3.12` or `>=3.11`, still leave the choice to uv.
+  - `uv sync` now passes `--locked` in CI when `uv.lock` exists, so a stale lockfile fails the
+    install, instead of being silently re-locked. It's skipped when `syncArgs` has `--locked` or
+    `--frozen`, or `UV_LOCKED` or `UV_FROZEN` is set.
+  - pip and `uv pip` now install a project with only a `pyproject.toml`. A project with a
+    `[build-system]` is installed with `-e .`, and one without only gets its dependencies, as with
+    uv. Nothing is installed when there's nothing to install.
+  - `uv.lock` and `poetry.lock` now come first in the toolchain's lockfiles, followed by
+    `pylock.toml`, `requirements.txt`, `Pipfile.lock` and `constraints.txt`. moon only hashes the
+    first lockfile that exists, so editing `requirements.txt` next to a `constraints.txt`, or
+    `uv.lock` next to an exported `requirements.txt`, never re-ran the install. Dependencies are
+    reinstalled once.
+  - The project graph now includes `[dependency-groups]` and `tool.uv.dev-dependencies` as
+    development dependencies, uv sources inherited from the workspace root, uv `path` sources, and
+    Poetry `path` dependencies. Poetry 1.x projects, with only `[tool.poetry]`, now get an alias.
+  - `moon docker scaffold` no longer copies venvs into the sources skeleton.
+  - `moon docker setup` with uv or Poetry now installs only third-party packages, with
+    `uv sync --no-install-local` (uv 0.8.14+) or `poetry install --no-root --no-directory` (Poetry
+    1.8+), as the configs skeleton has no sources to build local packages from. The next install,
+    once the sources are copied, installs them. Requires moon to write the phase to
+    `dockerManifest.json`.
+  - `moon docker scaffold` now stubs each project's `__init__.py` files, and the readme and license
+    files that its `pyproject.toml` points to, in the configs skeleton for pip and `uv pip`, and
+    copies `setup.py` and `setup.cfg`. `docker setup` failed to build local packages without them.
+  - Task hashes now include every declared dependency, by scope: optional dependencies,
+    `[dependency-groups]`, `tool.uv.dev-dependencies`, `[build-system].requires` and the Poetry
+    tables. A requirement without a version, or with one that can't be parsed like `~=1.4.2`, now
+    uses its locked version, where before it was skipped. Every Python task hash changes once.
+  - Package manager detection now checks for `[tool.uv]` and `[tool.poetry]` in `pyproject.toml`,
+    and no longer picks pip for a `Pipfile`, which pip can't install.
+  - `uv-pip` now installs from `pylock.toml` when it exists, ahead of `requirements.txt`. pip still
+    ignores it, as its support is experimental.
+  - pip and `uv pip` now install the `dev` dependency group outside production, when there's no
+    requirements file, as uv does. pip needs 25.1 or later in the venv, so older pips skip the
+    group.
+  - Task commands `pip3` and `uvx` are now detected, and so is the `.python-versions` file.
+  - Panics now report their message, instead of an `unreachable` WASM trap error.
+  - A lockfile or manifest that can't be parsed, like `uv.lock` or `pyproject.toml`, is now skipped
+    with a warning that names it, instead of failing every task that hashes it.
+  - Dependencies are now reported as installed once the venv has packages besides pip, setuptools
+    and wheel. In CI, moon skips the install when they are, like when the venv is restored from a
+    cache.
+  - Fixed the default Docker image for a version bound being the oldest allowed version, like
+    `python:3.10` for `>=3.10`, or one outside the range, like `python:3.13` for `<3.13`. It's now
+    `python:latest`.
+  - Fixed `uv-pip` requiring a toolchain named `unstable_uv-pip`, so it could never be used. It now
+    requires `unstable_uv` for the venv and `unstable_pip` for its install args.
+  - Fixed `requirements.txt` files with hashes, continuation lines or comments, like those from
+    `uv export` and `pip-compile`, being parsed as empty.
+  - Fixed a requirement or field in `pyproject.toml` that can't be parsed failing the whole file,
+    which failed the project graph. The requirement is now skipped.
+  - Fixed the default Docker image for pre-release versions, like `python:3.15.0rc2`, and aliases.
+  - Fixed the config link shown by `moon toolchain add`.
+  - Fixed a version that can't be parsed in `poetry.lock`, `uv.lock` or `pylock.toml` failing every
+    task hash. The version is now skipped.
+  - Fixed commands and tasks activating the closest venv to their directory, like one in a nested
+    package, instead of the venv of their dependencies root. The root that moon passes (since moon
+    v3) is now used, and only without one is a venv located upwards.
+  - Fixed the venv being created, and dependencies installed, before the package manager was set up,
+    as moon v3 no longer waits for it implicitly. It's now required before both.
+- **Pip**
+  - Stabilized the plugin and no longer requires the `unstable_` prefix.
+  - `installArgs` now documents that it also applies to `uv pip install`, when the Python
+    toolchain's `packageManager` is `uv-pip`.
+  - Task commands that run `pip3` are now detected.
+  - Deprecated the `version` setting, which never did anything, as the venv uses the pip that ships
+    with Python.
+- **Poetry**
+  - Stabilized the plugin and no longer requires the `unstable_` prefix.
+- **uv**
+  - Stabilized the plugin and no longer requires the `unstable_` prefix.
+  - Task commands that run `uvx` are now detected.
+- **Ruby**
+  - Stabilized the plugin and no longer requires the `unstable_` prefix.
+  - Commands now run `bundle` instead of `bundler`. proto only shims `bundle`, so `bundler` could
+    resolve to the system Ruby's Bundler, like `/usr/bin/bundler` on macOS.
+  - `frozen` is now applied with `BUNDLE_FROZEN` on the install command, instead of being persisted
+    into `.bundle/config`, so it no longer blocks `bundle add` and `bundle update` outside of moon.
+    Bundler's local config takes precedence over environment variables, so checkouts set up by 0.1.x
+    stay frozen until you run `bundle config unset --local frozen`.
+  - The `bin/` binstubs directory is now only added to `PATH` for tasks, and only when it exists. It
+    was previously added for all commands, including other toolchains' commands, where binstubs like
+    `bin/yarn` or `bin/vite` could shadow their tools.
+  - Task hashes no longer include `version` (moon already hashes it), `bundlePath` or `frozen`.
+  - Installs in CI are now frozen when a lockfile exists, as Bundler would otherwise rewrite an
+    out-of-date lockfile. A lockfile that doesn't list the CI platform now fails the install, which
+    `bundle lock --add-platform <platform>` fixes.
+  - Task hashes now include the locked version of every gem in the Gemfile, so they change once, and
+    then after each `bundle update`.
+  - `bundlePath` is now only read from the workspace's toolchain config. moon checks for installed
+    gems in it, so a project's override reinstalled them on every run. A project's value is now
+    ignored with a warning.
+  - A `Gemfile.lock` that can't be parsed is now skipped with a warning, instead of silently, and a
+    `Gemfile` or `Gemfile.lock` that can't be read no longer fails every task that hashes it.
+  - Local gems in subdirectories of a Gemfile, like `gem "billing", path: "libs/billing"`, are now
+    reported as members of its dependency root, so their projects get the root's install. Commands
+    also set `PROTO_RUBY_VERSION` when `version` is configured, as moon doesn't set it for a shared
+    root's commands.
+  - Tasks that run a gem executable which is only installed in the bundle, like `rspec`, now run it
+    with `bundle exec`. A binstub of the same name in `bin/` takes precedence.
+  - Project graph inference now adds edges from gemspec dependencies, sets the gem name as the
+    project alias, and finds `path` block gems by name.
+  - Lockfile versions with RubyGems segments, like `7.1.3.4` or `1.0.0.pre`, are now parsed, and git
+    gems are hashed by their revision.
+  - Task detection now includes `rails`, `rspec` and `rubocop`, and project detection includes
+    `Rakefile` and `.rspec`.
+  - Added `prune_docker` support. `moon docker prune` now persists the skipped groups with
+    `bundle config set --local without`, as `bundle exec` fails on the missing gems otherwise, and
+    runs `bundle clean` to remove their gems when `deleteVendorDirectories` is enabled.
+  - Docker scaffolding now copies `lib/**/version.rb`, which gemspecs created by `bundle gem`
+    require, so `bundle install` no longer fails in the configs phase.
+  - Project graph inference now supports `gems.rb`, `path "<dir>" do` blocks, `gem` calls that span
+    multiple lines, and `gemspec path:`.
+  - Fixed the default Docker image for a version bound being the oldest allowed version, like
+    `ruby:3.3` for `>=3.3`, or one outside the range, like `ruby:3.4` for `<3.4`. It's now
+    `ruby:latest`.
+  - Fixed `bundlePath` changes never being applied once `.bundle/config` exists. The `path` setting
+    is now compared against the local config, and updated when it differs.
+  - Fixed `moon init` pre-filling an invalid `version` from a `.ruby-version` for another engine,
+    like `jruby-9.4.5.0`.
+- **Rust**
+  - `CARGO_INSTALL_ROOT` and `CARGO_HOME` are now used as-is for the globals directories when they
+    already are a `bin` directory, instead of appending another `bin`.
+  - **Behavior change:** When `version` is a fully-qualified version or channel, tasks now run with
+    that toolchain by setting `RUSTUP_TOOLCHAIN`, as rustup ignores moon's `PROTO_RUST_VERSION`.
+    This overrides `rust-toolchain.toml` and `rustup override` for moon tasks; enable
+    `syncToolchainConfig` to keep editors and ad-hoc `cargo` in step. A `RUSTUP_TOOLCHAIN` set in
+    your shell still takes precedence, but one set in a task's `env` is overwritten.
+  - **Behavior change:** Bare task commands are no longer rewritten to `cargo <command>` when the
+    command exists on its own. For example, `make` stays `make` when `cargo-make` is installed,
+    while `nextest` still becomes `cargo nextest`.
+  - `components` and `targets` are now installed for the configured toolchain with `--toolchain`.
+  - `syncToolchainConfig` now also merges `components` and `targets` into `rust-toolchain.toml`, so
+    rustup installs them for editors and ad-hoc `cargo` too. Existing entries are kept.
+  - `cargo-binstall` is now installed from its prebuilt GitHub release instead of being compiled
+    with `cargo install`, which took minutes on cold CI runners. It falls back to `cargo install`
+    when the download or unpacking (with `tar`) fails, or on hosts other than x64 and arm64 Linux,
+    macOS, and Windows. The failure is logged as a warning, and its `install-cargo-binstall`
+    operation fails without an error, as moon fails the environment setup for an operation's error.
+  - Panics now report their message, instead of an `unreachable` WASM trap error.
+  - A `Cargo.lock` or `Cargo.toml` that can't be parsed is now skipped with a warning that names it,
+    instead of failing every task that hashes it.
+  - Dependencies are now reported as installed when `Cargo.lock` exists, instead of moon checking
+    for `target`. With `CARGO_TARGET_DIR` set elsewhere, every run was a first install.
+  - Fixed the default Docker image for a version bound being the oldest allowed version, like
+    `rust:1.69` for `>=1.69`, or one outside the range, like `rust:2` for `<2`. It's now
+    `rust:latest`.
+  - Fixed `addMsrvConstraint` and `syncToolchainConfig` writing values that Cargo and rustup reject,
+    like `rust-version = "stable"` or `channel = "~1.80"`. Versions that can't be written are now
+    skipped with a warning, including partial versions like `1.80` for `syncToolchainConfig`, as
+    rustup treats them as a separate toolchain.
+  - Fixed `addMsrvConstraint` only setting `package.rust-version` when the root `Cargo.toml` has
+    both `[workspace]` and `[package]`.
+  - Fixed project relationships not being inferred from `workspace = true`, renamed
+    (`package = "..."`), and `[target.*]` path dependencies.
+  - Fixed `docker prune` deleting binaries in target triple and custom profile directories, and
+    ignoring `CARGO_TARGET_DIR` and `build.target-dir`. A separate `build-dir` is now removed too.
+  - Fixed the default Docker image for channels, as `rust:stable` and others don't exist. Stable and
+    beta now use `rust:latest`, and nightly uses `rustlang/rust:nightly`.
+  - Fixed `.cargo/config` (without an extension) not being detected as a config file.
+  - Fixed `CARGO_HOME/bin` not being added to `PATH` when `CARGO_INSTALL_ROOT` is set.
+  - Fixed bare dependency requirements (`1.2.3`) being parsed as exact versions instead of caret
+    requirements, so task hashes with `hasher.optimization: accuracy` now track the resolved version
+    from `Cargo.lock`. `[target.*]` dependencies are now included as well.
+  - Fixed `workspace = true` dependencies being hashed with the wrong version, or none, when the
+    workspace root is also a package that declares or inherits the same dependency.
+    `[workspace.dependencies]` are now returned as `inheritable_dependencies` instead of being
+    merged into the root package's `dependencies`, so its tasks no longer hash every workspace
+    dependency.
+  - Includes `rust_tool` fixes for toolchain file precedence, Windows ARM64, and failed `rustup`
+    commands.
+  - Fixed a failed `cargo metadata` while pruning for Docker showing a JSON parse error, instead of
+    cargo's error.
+  - Fixed a package version that can't be parsed in `Cargo.toml` failing every task hash. The
+    version is now skipped.
+
+#### 🔌 Extensions
+
+- **Download**
+  - Files are now downloaded directly to disk, instead of being loaded into memory.
+  - Fixed the URL's query string and fragment being included in the file name.
+  - Fixed absolute `--dest` paths failing.
+  - Fixed values starting with `http` (without `://`), like `http:file.zip`, being accepted as URLs,
+    and crashing.
+- **Migrate Nx**
+  - Added support for the latest Nx features:
+    - `targetDefaults` array entries (unfiltered entries only).
+    - `targetDefaults` keyed by executor (applied to project targets with that executor).
+    - `targets.*.metadata.description`.
+    - `targets.*.dependsOn[].waitFor` (maps to `wait` dependencies).
+    - `json` and `workingDirectory` inputs.
+    - The `...` spread token.
+  - Dependencies on continuous targets are now `wait` dependencies, and continuous targets enable
+    `runInCI`, so that they're valid in moon.
+  - Fixed `dependsOn[].projects` being mapped to `^` when set to a project name, `{self}`, or
+    `{dependencies}`.
+  - Fixed `dependsOn` wildcards (`build-*`) and `targetDefaults` globs failing or creating invalid
+    tasks.
+  - Fixed `dependsOn` not cleaning project and target names (`@scope/name`, `build:prod`) like other
+    identifiers.
+  - Fixed `cache: false` not disabling the cache.
+  - Fixed `fileset` inputs with `dependencies: true` being migrated as project inputs.
+  - Fixed input kinds from newer Nx versions failing the migration. They're now skipped.
+  - Fixed task `args` from `options` being in a different order on each update of the plugin's
+    dependencies. They're now sorted by option name.
+- **Migrate Turborepo**
+  - Added support for the latest Turborepo v2 features:
+    - `turbo.jsonc` files.
+    - `global` settings (`futureFlags.globalConfiguration`).
+    - `tasks.*.description` and `tasks.*.tags`.
+    - `tasks.*.extends: false` (excludes the inherited task).
+    - `tasks.*.inputs` structured objects (`startup`, `jit`, `dependencyOutputs` modes).
+    - `tasks.*.with` (maps to `wait` dependencies).
+    - `$TURBO_ROOT$` and `$TURBO_EXTENDS$` microsyntax.
+  - Fixed `globalDependencies` being migrated as project relative inputs, instead of workspace
+    relative.
+  - Fixed `$TURBO_DEFAULT$` inputs being dropped, instead of mapping to `**/*`.
+  - Fixed wildcard and negated `globalEnv` variables not being migrated as env globs.
+  - Fixed values from newer Turborepo versions in `inputs`, `outputLogs`, `envMode` and `ui` failing
+    the migration. They're now ignored.
+  - Fixed tasks being migrated in a different order on each update of the plugin's dependencies,
+    like the `inheritedTasks.exclude` list. They're now migrated in name order.
+- **Unpack**
+  - Replaced `--prefix` (which was ignored) with `--components`, which strips the provided number of
+    leading directories from unpacked files.
+  - Archives are now downloaded directly to disk, instead of being loaded into memory.
+  - Downloaded archives are now removed after unpacking.
+  - Fixed failed unpacks (invalid archives, etc) being reported as successful.
+  - Fixed existing files not being overwritten when unpacking zip archives.
+  - Fixed zip archives not being detected when the URL has a query string, or the extension is
+    uppercase.
+  - Fixed zip archives requiring `unzip` on Windows. Will now use the built-in `tar` when `unzip` is
+    not available.
+  - Fixed absolute `--src` and `--dest` paths failing.
+  - Fixed local files starting with `http` being treated as URLs.
+  - Fixed the source being downloaded before the destination was validated.
+
 #### ⚙️ Internal
 
 - Updated proto to [v0.65.0](https://github.com/moonrepo/proto/releases/tag/v0.65.0).

@@ -1,3 +1,4 @@
+use crate::legacy;
 use crate::tools::action_tools::{SyncProjectsTool, SyncWorkspaceTool};
 use crate::tools::codegen_tools::{GenerateTool, GetTemplateTool, GetTemplatesTool};
 use crate::tools::project_tools::{GetProjectTool, GetProjectsTool};
@@ -9,9 +10,10 @@ use moon_workspace_graph::WorkspaceGraph;
 use rust_mcp_sdk::error::SdkResult;
 use rust_mcp_sdk::mcp_server::{McpServerOptions, ServerHandler, server_runtime};
 use rust_mcp_sdk::schema::{
-    CallToolRequestParams, Implementation, ListToolsResult, ListToolsResultCacheScope,
-    PaginatedRequestParams, RpcError, ServerCapabilities, ServerCapabilitiesTools, ServerResult,
-    schema_utils::CallToolError,
+    CallToolRequestParams, CallToolResult, GenericResult, Implementation, ListToolsResult,
+    ListToolsResultCacheScope, PaginatedRequestParams, RpcError, ServerCapabilities,
+    ServerCapabilitiesTools, ServerResult,
+    schema_utils::{CallToolError, CustomRequest},
 };
 use rust_mcp_sdk::{
     McpServer, RequestContext, ServerDetails, StdioTransport, ToMcpServerHandler, TransportOptions,
@@ -19,39 +21,35 @@ use rust_mcp_sdk::{
 };
 use std::env;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct MoonMcpHandler {
     app_context: Arc<AppContext>,
     workspace_graph: Arc<WorkspaceGraph>,
+
+    /// Whether a legacy client has sent an `initialize` request.
+    legacy_initialized: AtomicBool,
 }
 
-#[async_trait]
-impl ServerHandler for MoonMcpHandler {
-    async fn handle_list_tools_request(
-        &self,
-        _request: Option<PaginatedRequestParams>,
-        _context: &RequestContext,
-        _runtime: Arc<dyn McpServer>,
-    ) -> Result<ListToolsResult, RpcError> {
-        Ok(ListToolsResult {
+impl MoonMcpHandler {
+    fn list_tools() -> ListToolsResult {
+        ListToolsResult {
             cache_scope: ListToolsResultCacheScope::Private,
             meta: None,
             next_cursor: None,
             result_type: "complete".into(),
             tools: MoonTools::tools(),
             ttl_ms: 0,
-        })
+        }
     }
 
-    async fn handle_call_tool_request(
+    async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: &RequestContext,
-        _runtime: Arc<dyn McpServer>,
-    ) -> std::result::Result<ServerResult, CallToolError> {
+    ) -> std::result::Result<CallToolResult, CallToolError> {
         let tool_params: MoonTools = MoonTools::try_from(request).map_err(CallToolError::new)?;
 
-        let result = match tool_params {
+        match tool_params {
             MoonTools::GenerateTool(inner) => inner.call_tool(&self.app_context).await,
             MoonTools::GetChangedFilesTool(inner) => inner.call_tool(&self.app_context).await,
             MoonTools::GetProjectTool(inner) => inner.call_tool(&self.workspace_graph),
@@ -70,9 +68,66 @@ impl ServerHandler for MoonMcpHandler {
                     .call_tool(&self.app_context, &self.workspace_graph)
                     .await
             }
-        }?;
+        }
+    }
+}
 
-        Ok(ServerResult::from(result))
+#[async_trait]
+impl ServerHandler for MoonMcpHandler {
+    async fn handle_list_tools_request(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: &RequestContext,
+        _runtime: Arc<dyn McpServer>,
+    ) -> Result<ListToolsResult, RpcError> {
+        Ok(Self::list_tools())
+    }
+
+    async fn handle_call_tool_request(
+        &self,
+        request: CallToolRequestParams,
+        _context: &RequestContext,
+        _runtime: Arc<dyn McpServer>,
+    ) -> std::result::Result<ServerResult, CallToolError> {
+        Ok(ServerResult::from(self.call_tool(request).await?))
+    }
+
+    // The SDK only implements the modern (2026-07-28) protocol, and passes
+    // every request that doesn't parse as a modern request here, which is
+    // where we serve legacy (2025-11-25 and earlier) clients.
+    async fn handle_custom_request(
+        &self,
+        request: CustomRequest,
+        _context: &RequestContext,
+        runtime: Arc<dyn McpServer>,
+    ) -> std::result::Result<GenericResult, RpcError> {
+        let CustomRequest { method, params } = request;
+
+        match method.as_str() {
+            "initialize" => {
+                let result =
+                    legacy::create_initialize_result(params.as_ref(), runtime.server_details())?;
+
+                self.legacy_initialized.store(true, Ordering::Relaxed);
+
+                Ok(result)
+            }
+            "ping" => Ok(legacy::create_empty_result()),
+            "tools/list" | "tools/call" if !self.legacy_initialized.load(Ordering::Relaxed) => {
+                Err(legacy::missing_meta_error(&method))
+            }
+            "tools/list" => legacy::create_legacy_result(Self::list_tools()),
+            "tools/call" => {
+                let result = self
+                    .call_tool(legacy::parse_call_tool_params(params)?)
+                    .await
+                    .unwrap_or_else(CallToolResult::from);
+
+                legacy::create_legacy_result(result)
+            }
+            "server/discover" => Err(legacy::missing_meta_error(&method)),
+            _ => Err(legacy::method_not_found_error(&method)),
+        }
     }
 }
 
@@ -106,6 +161,7 @@ pub async fn run_mcp(
     let handler = MoonMcpHandler {
         app_context,
         workspace_graph,
+        legacy_initialized: AtomicBool::new(false),
     };
 
     // STEP 4: Create the MCP runtime

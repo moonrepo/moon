@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+#### 🐞 Fixes
+
+- Fixed an issue where `moon mcp` rejected MCP clients that use protocol `2025-11-25` or earlier,
+  like VS Code, with "No handler is implemented for custom requests". The server now supports these
+  clients and their `initialize` handshake again, alongside clients that use protocol `2026-07-28`.
+
 ## 2.6.9
 
 #### 🐞 Fixes

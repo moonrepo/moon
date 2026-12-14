@@ -1,3 +1,4 @@
+pub mod legacy;
 mod mcp;
 pub mod tools;
 

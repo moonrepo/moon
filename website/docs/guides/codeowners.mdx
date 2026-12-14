@@ -94,6 +94,22 @@ The configuration above would generate the following:
 </TabItem>
 </Tabs>
 
+To remove ownership from a path that a broader path would otherwise grant, like generated files
+within an owned folder, set its owners to `null`, and the path is written without any owners. <VersionLabel version="2.6.10" />
+
+```yaml title="packages/components/moon.yml" {4}
+owners:
+  paths:
+    'src/': ['@frontend', '@design-system']
+    'src/generated/': null
+```
+
+```shell title=".github/CODEOWNERS"
+# components
+/packages/components/src/ @frontend @design-system
+/packages/components/src/generated/
+```
+
 ### Workspace-level
 
 Project scoped owners are great but sometimes you need to define owners for files that span across

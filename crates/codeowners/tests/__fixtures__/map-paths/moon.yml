@@ -4,3 +4,4 @@ owners:
   paths:
     '*.rs': ['@rust-dev', '@api-team']
     'config/': []
+    'config/generated/': null

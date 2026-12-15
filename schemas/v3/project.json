@@ -1825,6 +1825,44 @@
       "type": "string",
       "enum": ["allow", "expect"]
     },
+    "TaskOptionOnFailureConfig": {
+      "description": "Expanded information about how a failure of the task affects the action pipeline.",
+      "type": "object",
+      "properties": {
+        "exitCodes": {
+          "title": "exitCodes",
+          "description": "When the type is allow, only allow the task to fail with one of these exit codes (1-255). Any other failure, including a timeout, fails the action pipeline. When not defined, all failures are allowed.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "markdownDescription": "When the type is `allow`, only allow the task to fail with one of these exit codes (1-255). Any other failure, including a timeout, fails the action pipeline. When not defined, all failures are allowed."
+        },
+        "type": {
+          "title": "type",
+          "description": "How a failure of the task affects the action pipeline.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/TaskOptionOnFailure"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "TaskOptionOnFailureEntry": {
+      "description": "How a failure of the task affects the action pipeline, optionally limited to specific exit codes.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/TaskOptionOnFailure"
+        },
+        {
+          "$ref": "#/definitions/TaskOptionOnFailureConfig"
+        }
+      ]
+    },
     "TaskOptionRunInCI": {
       "description": "The pattern in which to run the task automatically in CI.",
       "default": true,
@@ -2099,16 +2137,16 @@
         },
         "onFailure": {
           "title": "onFailure",
-          "description": "How a failure of the task affects the action pipeline. When allow, the task can fail without failing the pipeline. When expect, the task must fail, and fails the pipeline if it passes, which is useful for checks that are known to be broken, and should be re-enabled once fixed. An expected failure is never cached. @since 3.0.0",
+          "description": "How a failure of the task affects the action pipeline. When allow, the task can fail without failing the pipeline, optionally only when it fails with one of the configured exitCodes. When expect, the task must fail, and fails the pipeline if it passes, which is useful for checks that are known to be broken, and should be re-enabled once fixed. An expected failure is never cached. @since 3.0.0",
           "anyOf": [
             {
-              "$ref": "#/definitions/TaskOptionOnFailure"
+              "$ref": "#/definitions/TaskOptionOnFailureEntry"
             },
             {
               "type": "null"
             }
           ],
-          "markdownDescription": "How a failure of the task affects the action pipeline. When `allow`, the task can fail without failing the pipeline. When `expect`, the task must fail, and fails the pipeline if it passes, which is useful for checks that are known to be broken, and should be re-enabled once fixed. An expected failure is never cached. @since 3.0.0"
+          "markdownDescription": "How a failure of the task affects the action pipeline. When `allow`, the task can fail without failing the pipeline, optionally only when it fails with one of the configured `exitCodes`. When `expect`, the task must fail, and fails the pipeline if it passes, which is useful for checks that are known to be broken, and should be re-enabled once fixed. An expected failure is never cached. @since 3.0.0"
         },
         "os": {
           "title": "os",

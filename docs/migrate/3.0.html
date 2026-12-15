@@ -14,7 +14,7 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.62dc6cb0.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.d5fd0034.js" defer="defer"></script>
 <script src="/assets/js/main.abac6459.js" defer="defer"></script>
 </head>
 <body>
@@ -219,7 +219,8 @@ inherit in this field.</li>
 <ul>
 <li class="">Replaced the <code>allowFailure</code> and <code>expectFailure</code> task options with a single
 <a class="" href="/docs/config/project#onfailure"><code>onFailure</code></a> option, that accepts <code>allow</code> or <code>expect</code>. A task&#x27;s
-<code>onFailure</code> overrides an inherited value, instead of conflicting with it.</li>
+<code>onFailure</code> overrides an inherited value, instead of conflicting with it. <code>allow</code> can also be
+limited to specific exit codes.</li>
 <li class="">Replaced the <code>mutex</code> task option with a <a class="" href="/docs/config/project#lock"><code>lock</code></a> option, that accepts an
 object with a <code>type</code> (<code>file</code>, <code>mutex</code>, or <code>semaphore</code>) and <code>name</code>. The <code>mutex-acquisition</code>
 operation in run reports has been renamed to <code>lock-acquisition</code>.</li>

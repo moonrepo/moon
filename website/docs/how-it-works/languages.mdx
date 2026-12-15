@@ -4,10 +4,10 @@ title: Languages
 
 import LangGraph from '@site/src/components/Docs/LangGraph';
 
-Although moon is currently focusing on the JavaScript ecosystem, our long-term vision is to be a
-multi-language task runner and monorepo management tool. To that end, our languages (known as
-toolchains) are implemented as WASM plugins, where their functionality is implemented in isolation,
-and is _opt-in_.
+moon is a multi-language task runner and monorepo management tool, with built-in support for .NET,
+Go, JavaScript (Bun, Deno, and Node.js), Python, Ruby, Rust, and TypeScript. To that end, our
+languages (known as toolchains) are implemented as WASM plugins, where their functionality is
+implemented in isolation, and is _opt-in_.
 
 ## Enabling a language
 
@@ -37,7 +37,9 @@ belong to any of the supported languages. For example, you may have a task that 
 `docker` commands, or common commands like `rm`, `cp`, `mv`, etc.
 
 For these cases, moon provides a special language/toolchain called `system`, that is always enabled.
-This toolchain is a catch-all, an escape-hatch, a fallback, and provides the following:
+As of v3, this toolchain is built into moon, instead of being a WASM plugin, so a
+[`plugin`](../config/toolchain#plugin) setting for it is ignored. This toolchain is a catch-all, an
+escape-hatch, a fallback, and provides the following:
 
 - Runs a system command or a binary found on `PATH`.
 - Wraps the execution in a shell.

@@ -1,0 +1,35 @@
+body {
+	padding: 0;
+	margin: 0;
+}
+
+.body {
+	padding: 14px 20px;
+}
+
+table {
+	border: 1px solid transparent;
+	border-collapse: collapse;
+	width: 100%;
+}
+
+td {
+	padding: 6px;
+	padding-left: 0;
+	border: 1px solid transparent;
+	border-bottom: 1px solid var(--divider-background);
+	vertical-align: top;
+}
+
+td:last-child {
+	padding-right: 0;
+}
+
+.action-label {
+	font-weight: bold;
+	color: var(--list-active-selection-foreground);
+}
+
+.action-icon {
+	padding-top: 3px;
+}

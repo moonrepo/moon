@@ -1,0 +1,421 @@
+---
+title: Migrate to moon v3.0
+sidebar_label: v3.0
+toc_max_heading_level: 6
+---
+
+To ease the migration process from moon v2 to v3, we've compiled a list of all breaking changes and
+important changes that you should be aware of. Please read through these carefully before upgrading
+your workspace. For a high-level overview of everything new in v3, check out the
+[release announcement](/blog/moon-v3.0).
+
+To automate some of the migration process, we've created the [`moon migrate v3`](../commands/migrate/v3)
+command that will migrate all applicable settings in configuration files.
+
+```shell
+$ moon migrate v3
+```
+
+:::caution
+
+Pkl configuration files, [execution plans](#execution-plans), and
+[template files](#template-engine) can't be migrated automatically, and must be migrated manually.
+
+:::
+
+## CLI
+
+### Graph depth
+
+The `--upstream` and `--downstream` options of [`moon run`](../commands/run),
+[`moon exec`](../commands/exec), [`moon ci`](../commands/ci), and [`moon check`](../commands/check)
+have been split into 3 independent concepts.
+[Learn more about graph depth](../concepts/affected#graph-depth).
+
+- Added an [`--affected-depth <DEPTH>`](../concepts/affected#affected-depth) option (`-d`,
+  `MOON_AFFECTED_DEPTH`), that controls how far affected state propagates from an affected task to
+  its dependents. Defaults to `deep`. This only changes which tasks count as affected, and never adds
+  tasks.
+- Added a [`--dependents <DEPTH>`](../concepts/affected#dependents) option, that adds the dependents
+  of every selected target as primary targets. Defaults to `none`.
+- Added a [`--no-dependencies`](../concepts/affected#dependencies) option, that does not insert
+  dependency tasks that were not selected themselves, while still ordering the tasks that are in the
+  graph.
+- Removed the `--upstream` (`--dependencies`) option, as dependencies are now always ran.
+- Removed the `--downstream` option. Use `--dependents` instead.
+- Removed the `-g`/`--include-relations` option (and `MOON_INCLUDE_RELATIONS`), as affected state
+  now always propagates through relations. Use `--affected-depth` to limit it.
+
+Every depth option now accepts `none`, `direct`, `deep`, or a number of hops, like `2`.
+
+```shell
+# Before
+$ moon run :build --affected --include-relations --downstream direct
+$ moon ci :deploy --upstream none
+
+# After
+$ moon run :build --affected --dependents direct
+$ moon ci :deploy --no-dependencies
+```
+
+#### `moon ci`
+
+- No longer runs the direct dependents of affected tasks by default, as affected dependents that
+  match the requested targets are already selected through `--affected-depth`. Pass
+  `--dependents direct` to restore the previous behavior.
+
+#### `moon action-graph`, `moon project-graph`, `moon task-graph`
+
+- The `--dependents` option now requires a depth, like `--dependents deep`. For the project and task
+  graphs, the previous flag included all dependents (`deep`).
+
+#### `moon query affected`, `moon query projects`, `moon query tasks`
+
+- Replaced the `--downstream` option with `--dependents <DEPTH>`.
+- For `moon query projects` and `moon query tasks`, replaced the `--upstream` option with
+  `--dependencies <DEPTH>`. `moon query affected` no longer supports it.
+- In the JSON output of `moon query affected` (and the `affected` state in the options of
+  `moon query projects|tasks`), the `upstream`, `downstream`, and `projects` fields of an affected
+  task, and the `upstream` and `downstream` fields of an affected project, have been replaced with a
+  single `dependencies` field, the affected dependencies that it was reached through. Affected
+  projects and tasks also include a `distance` field, which is `0` when directly affected.
+
+#### `moon sync`, `moon sync projects`
+
+- Now respect the [`pipeline.syncProjects`](../config/workspace#syncprojects) and
+  [`pipeline.syncWorkspace`](../config/workspace#syncworkspace) settings, instead of syncing
+  regardless.
+
+### JSON output
+
+- Fields that are the default value are now omitted when projects and tasks are serialized to JSON,
+  like in `moon project --json`, `moon task --json`, and `moon query projects|tasks`. This includes
+  most task `options` (like `cache`, `persistent`, and `runInCI`), a project's `language`, `layer`,
+  and `stack` when they're `unknown`, and empty file group lists. A missing field is its default
+  value, and the `@moonrepo/types` types have been updated to match.
+- A project's `inherited` field is now only included in [`moon project --json`](../commands/project).
+  Other output, like `moon projects --json`, `moon query projects`, and `moon project-graph --json`,
+  includes the paths of the inherited configs in a new `inheritedFrom` field instead.
+
+## Workspace
+
+### Configuration: `.moon/workspace.*`
+
+- Renamed `generator` to [`codegen`](../config/workspace#codegen).
+- Renamed `unstable_daemon` to [`daemon`](../config/workspace#daemon), which is now enabled by
+  default. Set it to `false` if you run into any issues.
+- Renamed `cache.unstable_sharedWorktreeCache` to
+  [`cache.sharedWorktreeCache`](../config/workspace#sharedworktreecache).
+- Removed `remote.cache.verifyIntegrity`. Use
+  [`cache.cas.verifyIntegrity`](../config/workspace#verifyintegrity) instead.
+- Removed the `bitbucket-legacy` value of [`vcs.provider`](../config/workspace#provider). Use
+  `bitbucket` instead.
+- Removed the resolved [`experiments`](../config/workspace#experiments): `asyncAffectedTracking`,
+  `asyncGraphBuilding`, `casOutputsCache`, `explicitTaskOutputStyle`, and `nativeFileHashing`. Their
+  `MOON_EXPERIMENT_*` environment variables no longer have any effect.
+
+```yaml title=".moon/workspace.yml"
+# Before
+generator:
+  templates: ['./templates']
+unstable_daemon: true
+cache:
+  unstable_sharedWorktreeCache: true
+experiments:
+  casOutputsCache: true
+
+# After
+codegen:
+  templates: ['./templates']
+daemon: true
+cache:
+  sharedWorktreeCache: true
+```
+
+Since configuration is strictly validated, a workspace that still configures a removed setting will
+fail to load.
+
+### Resolved experiments
+
+The following experiments are now the _only_ implementation, and can no longer be disabled.
+
+- `asyncAffectedTracking` - Affected projects and tasks are always tracked asynchronously.
+- `asyncGraphBuilding` - The project and task graphs are always built asynchronously. If you had
+  disabled this experiment to work around a dependency cycle error, the cycle must now be broken, or
+  one of its edges moved to a different dependency scope, so that it crosses the production and
+  development [scope partitions](../how-it-works/project-graph#scope-partitions).
+- `casOutputsCache` - Task outputs are always stored in the local
+  [content-addressable cache](../concepts/cache#archiving--hydration). See [Cache](#cache) below.
+- `explicitTaskOutputStyle` - A task's [`outputStyle`](../config/project#outputstyle) is always
+  applied. See [Output styles](#output-styles) below.
+- `nativeFileHashing` - Files are always hashed natively within moon's task pool, instead of through
+  the VCS.
+
+## Toolchains
+
+### Configuration: `.moon/toolchains.*`
+
+The Python, Ruby, and Nub toolchains have been stabilized, and must now be configured with their
+stable identifier. The `unstable_` identifiers no longer resolve to a built-in plugin, and fail to
+load without a [`plugin`](../config/toolchain#plugin) locator.
+
+| Before            | After                                  |
+| :---------------- | :------------------------------------- |
+| `unstable_nub`    | [`nub`](../config/toolchain#nub)       |
+| `unstable_pip`    | [`pip`](../config/toolchain#pip)       |
+| `unstable_poetry` | [`poetry`](../config/toolchain#poetry) |
+| `unstable_python` | [`python`](../config/toolchain#python) |
+| `unstable_ruby`   | [`ruby`](../config/toolchain#ruby)     |
+| `unstable_uv`     | [`uv`](../config/toolchain#uv)         |
+
+```yaml title=".moon/toolchains.yml"
+# Before
+unstable_python:
+  version: '3.14.0'
+  packageManager: 'uv'
+unstable_uv: {}
+
+# After
+python:
+  version: '3.14.0'
+  packageManager: 'uv'
+uv: {}
+```
+
+These identifiers must also be renamed in the [`toolchains`](../config/project#toolchains-1)
+settings of projects, the [`toolchains`](../config/project#toolchains) option of tasks, and
+[`inheritedBy`](../config/tasks#inheritedby) conditions. The `moon migrate v3` command will rename
+them all. The `unstable_` identifiers of third-party toolchains are left as-is.
+
+Additionally, an invalid toolchain, like one without a value (`pnpm:`), an invalid version, or an
+invalid identifier, now fails to load the configuration file, instead of silently loading no
+toolchains at all.
+
+### Toolchain requirements
+
+- Installing dependencies no longer implicitly waits for the toolchains (and their environments)
+  that a toolchain requires, but are setup after it. A toolchain whose install runs another toolchain
+  must now require it with an `install_dependencies` phase of `before`. The built-in toolchains have
+  been updated accordingly.
+- A project's and task's toolchains now include the toolchains that their toolchains require,
+  recursively, and a task's are resolved with its project's toolchain settings. Tasks whose
+  toolchains change will have a new hash.
+- [`moon toolchain add`](../commands/toolchain/add#needed-toolchains) now also adds the toolchains
+  that a toolchain needs, like `javascript` for `bun`, `deno`, or `node`.
+- The [`nub`](../config/toolchain#nub) toolchain now requires the `node` toolchain, like the other
+  package managers.
+
+### Hashing and installing dependencies
+
+When upgrading, some tasks will have a new hash, and dependencies will be installed once more in
+every dependencies root.
+
+- A task is now hashed with the version that its toolchain resolved to while being setup (like
+  `22.22.3`), instead of the version that was configured (like `~22`).
+- Dependencies are now installed again when any of a toolchain's lockfiles change, instead of only
+  the first that exists, and when the configuration (or config files) of the toolchains that it
+  requires change.
+- Dependencies that inherit their version from the workspace (like Cargo's `workspace = true`) are
+  now hashed with the workspace's version, from any scope.
+- The `InstallDependencies` actions are now always in the action graph, and are skipped when
+  disabled with [`pipeline.installDependencies`](../config/workspace#installdependencies). Disabling
+  installs no longer stops the toolchain from being setup.
+
+### Dependencies workspaces
+
+A dependencies workspace's environment setup and dependency install (like a Cargo or pnpm workspace)
+now always run with the workspace's toolchain version (or its root project's, when the workspace
+root is also a project). A member project that
+[overrides the version](../config/project#overriding-versions) only sets up its own version for
+running its own tasks. [Learn more about the layout graph](../how-it-works/layout-graph).
+
+### Behavior changes
+
+- **Rust** - When `version` is a fully-qualified version or channel, tasks now run with that
+  toolchain by setting `RUSTUP_TOOLCHAIN`, which overrides `rust-toolchain.toml`. Bare task commands
+  are also no longer rewritten to `cargo <command>` when the command exists on its own. View the
+  [Rust handbook](../guides/rust/handbook) for more information.
+- **Go** - The toolchain no longer treats `vendor` as its vendor directory, so a missing `vendor` is
+  no longer considered a first install, and the `vendorDir` setting is deprecated. When `version` is configured, tasks run with `GOTOOLCHAIN=local` (unless set on the
+  host), so a `go.mod` that requires a newer Go fails with Go's error.
+- **Node.js** - Tasks now find a toolchain's executables before those of the toolchains it requires,
+  so a task that runs `npm` finds the configured npm, instead of the npm that Node.js bundles. The
+  default Docker image when `version` isn't set is now `node:lts`.
+- **Yarn** - The `plugins` setting has been deprecated, as it never ran in moon v2. Yarn 4 and later
+  bundle the official plugins. For Yarn 2 and 3, commit `.yarn/plugins` and `.yarnrc.yml`.
+- **Python** - The venv is now recreated when its Python doesn't match `version`. The pip `version`
+  setting has been deprecated, as it never did anything.
+- **Ruby** - `frozen` is now applied with `BUNDLE_FROZEN` on the install command, instead of being
+  persisted into `.bundle/config`. Checkouts that were setup by a previous version stay frozen until
+  you run `bundle config unset --local frozen`. `bundlePath` is now only read from the workspace's
+  toolchain config.
+
+### Plugin API
+
+The toolchain plugin API has changed, and plugins built against v2 must be updated and rebuilt.
+
+- The `define_requirements` function now returns a list of `ToolchainRequirement`s, each with an
+  `id`, and a `setup_toolchain`, `setup_environment`, and `install_dependencies` phase (`before` or
+  `after`), and an optional `inherits_root_from`. The `for_setup_environment` and
+  `for_setup_toolchain` fields have been removed.
+- Removed the `installed` field from `SetupToolchainOutput`, and the `toolchain_workspace_config`
+  field from `SyncProjectInput`. Use the PDK's `load_toolchain_config` function for the
+  workspace-level configuration instead.
+- Every toolchain function now receives the toolchain's configuration in `toolchain_config`.
+- The PDK's `MoonContext::get_absolute_path` method now resolves a relative path from the workspace
+  root, instead of the current working directory.
+- Inherited dependencies are now only resolved from the `inheritable_dependencies` field of
+  `ParseManifestOutput`, so plugins that return inherited dependencies must return the versions they
+  inherit in this field.
+- An operation that's returned with an `error` now fails the action, instead of being discarded.
+
+## Tasks
+
+### Configuration: `moon.*`, `.moon/tasks/**/*`
+
+- Replaced the `allowFailure` and `expectFailure` task options with a single
+  [`onFailure`](../config/project#onfailure) option, that accepts `allow` or `expect`. A task's
+  `onFailure` overrides an inherited value, instead of conflicting with it.
+- Replaced the `mutex` task option with a [`lock`](../config/project#lock) option, that accepts an
+  object with a `type` (`file`, `mutex`, or `semaphore`) and `name`. The `mutex-acquisition`
+  operation in run reports has been renamed to `lock-acquisition`.
+
+```yaml title="moon.yml"
+# Before
+tasks:
+  test:
+    command: 'vitest'
+    options:
+      allowFailure: true
+      mutex: 'database'
+
+# After
+tasks:
+  test:
+    command: 'vitest'
+    options:
+      onFailure: 'allow'
+      lock:
+        type: 'mutex'
+        name: 'database'
+```
+
+The previous options have been removed, and fail validation. The `moon migrate v3` command will
+replace them with their equivalent.
+
+### Output styles
+
+A task's [`outputStyle`](../config/project#outputstyle) option is now always applied, including to
+primary targets (those explicitly requested on the command line), which previously ignored it and
+always displayed their output. For example, a task with `buffer-only-failure` no longer displays any
+output when it passes, even when run directly. The `--output-style` option still overrides it for
+every task in a single run.
+
+### Affected by manifests and lockfiles
+
+Tasks are now [affected](../concepts/affected#files) by changes to the manifests and lockfiles of
+their toolchains (like `package.json` and `yarn.lock`), in the project root, or in any parent
+directory up to the workspace root. They're inherited as an
+[`affectedOnly`](../config/project#inputs) [parent traversal glob](../concepts/file-pattern#parent-traversal)
+input, like `.../{Cargo.lock,Cargo.toml}`, so they don't change the task's hash. Tasks that disable
+their inputs (`inputs: []`) don't inherit them.
+
+As a result, more tasks may be considered affected in [`moon ci`](../commands/ci) and `--affected`
+runs, when only a manifest or lockfile changed.
+
+### Process containment
+
+Tasks (and their checks) now run in a process group (Unix) or job object (Windows) of their own, so
+that terminating a task, when the pipeline is aborted, a signal is received, or it times out, also
+terminates the processes that it started. Interactive tasks are not contained on Unix, as they read
+from the terminal.
+
+## Projects
+
+- A project now only loads a single `moon.*` file, the first that exists in the order of `yml`,
+  `yaml`, `jsonc`, `json`, `pkl`, `hcl`, and `toml`, instead of merging every `moon.*` file that
+  exists in the project.
+- Project [constraints](../config/workspace#constraints) are now enforced for every relationship
+  between 2 projects. Previously, when a project depended on another more than once (like by its ID
+  and an alias) with different scopes, only one of those relationships was checked, so a violation
+  could go unreported, and will now fail.
+- The [`owners.requiredApprovals`](../config/project#requiredapprovals) setting now only applies to
+  GitLab, as the `bitbucket-legacy` provider has been removed.
+
+## Cache
+
+- Task outputs are now always stored in the local content-addressable cache (`.moon/cache/blobs`),
+  and the `.tar.gz` archive cache has been removed. The legacy `.moon/cache/hashes` and
+  `.moon/cache/outputs` directories are automatically removed, and previously archived outputs are
+  not migrated, so the first run of each task after upgrading will miss the local cache, unless its
+  outputs are in your remote cache.
+- Hash fingerprints (previously known as hash manifests) are now stored in a local objects store,
+  `.moon/cache/objects`, along with the VCS hooks, version check, and workspace graph states, which
+  were in `.moon/cache/states`. These are never shared between worktrees.
+- The cached workspace graph has moved into `.moon/cache/blobs`, alongside task outputs.
+
+[Learn more about the cache file structure](../concepts/cache#file-structure).
+
+## Code generation
+
+### Template engine
+
+The template engine, [Tera](https://keats.github.io/tera/), has been updated to v2, which includes
+breaking syntax changes for template files. Template files must be migrated manually.
+[Learn more about Tera v2](../guides/codegen#tera-v2).
+
+- Macros have been replaced with components. A `{% macro %}` must be rewritten as a
+  `{% component %}`, which no longer requires an `{% import %}`, and is called like
+  `{{ <name arg="value" /> }}`.
+- Array items must be accessed with brackets, like `list[0]`, instead of `list.0`.
+- Some built-in filters and functions have been renamed, like `as_str` to `str`, or removed, like
+  `date`, `now`, `slugify`, `get_env`, `map`, and `filter`.
+- Includes, parent templates, filters, and functions must now exist when a template is loaded,
+  instead of when it's rendered.
+- Objects are now rendered as maps, like `{"key": "value"}`, instead of `[object]`, and strings
+  within arrays are now quoted.
+
+## Execution plans
+
+[Execution plans](../guides/exec-plan) have been updated to match the new
+[graph depth](#graph-depth) options, and plans that use the previous fields fail to parse.
+
+- Replaced `affected.includeRelations` with [`affected.depth`](../guides/exec-plan#affected).
+- Replaced `graph.downstream` with [`graph.dependents`](../guides/exec-plan#graph).
+- Replaced `graph.upstream` with [`graph.noDependencies`](../guides/exec-plan#graph).
+
+```diff title="plan.json"
+ {
+   "affected": {
+-    "includeRelations": true
++    "depth": "deep"
+   },
+   "graph": {
+-    "upstream": "deep",
+-    "downstream": "direct"
++    "dependents": "direct"
+   },
+   "targets": [":build"]
+ }
+```
+
+## Other changes
+
+### Configuration formats
+
+- HCL configuration files now fail to parse when a string contains a `\b`, `\f`, or `\/` escape, as
+  they aren't valid HCL escape sequences.
+
+### Extensions
+
+- The `unpack` extension replaced the `--prefix` argument (which was ignored) with `--components`,
+  which strips the provided number of leading directories from unpacked files.
+
+### proto
+
+- moon now uses proto v0.65, which only applies the
+  [security-sensitive settings](../proto/config#security-sensitive-settings) of a local
+  `.prototools`, like `[env]`, `[plugins]`, and `[tools.*]`, once the config has been
+  [trusted](../proto/config#trust). As moon already runs your workspace's tasks, configs within the
+  workspace are always trusted, while other local configs, like one in a parent directory, must be
+  trusted with [`proto trust`](../proto/commands/trust).

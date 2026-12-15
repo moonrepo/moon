@@ -25,6 +25,9 @@ In moon v1, only YAML (`.yml`) and Pkl (`.pkl`) configuration files were support
 
 :::
 
+> As of v3, HCL configuration files fail to parse when a string contains a `\b`, `\f`, or `\/`
+> escape, as they aren't valid HCL escape sequences.
+
 ## Schema validation<VersionLabel version="1.33.0" />
 
 We support schema validation for all configuration files through
@@ -208,7 +211,7 @@ and custom `project` metadata of a `moon.pkl`.
 extends "./cache/schemas/pkl/ToolchainsConfig.pkl"
 
 proto {
-  version = "0.63.1"
+  version = "0.65.0"
 }
 
 node {

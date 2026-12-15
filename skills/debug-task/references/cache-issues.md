@@ -15,13 +15,13 @@ what you think they should.
 2. [Unexpected cache miss](#unexpected-cache-miss) — task re-runs every time
 3. [Outputs not restored](#outputs-not-restored) — cache hit but files missing
 4. [Dependency cache strategies](#dependency-cache-strategies) — controlling how deps invalidate the
-   hash (v2.3+)
+   hash
 5. [Fingerprint checks in the hash](#fingerprint-checks-in-the-hash) — checks that fold script
-   output into the hash (v2.4+)
-6. [Experimental caching layers](#experimental-caching-layers) — native file hashing, local CAS
-   (v2.3+), shared worktree cache (v2.5+)
+   output into the hash
+6. [Local cache layout](#local-cache-layout) — the content-addressable store, hash fingerprints, and
+   the shared worktree cache
 7. [Daemon-offloaded archiving & hydration](#daemon-offloaded-archiving--hydration) — background
-   cache work and where its errors go (v2.5+)
+   cache work and where its errors go
 8. [Debugging tools](#debugging-tools) — commands for any cache issue
 
 ---
@@ -43,13 +43,13 @@ cat .moon/cache/states/<project>/<task>/lastRun.json
 moon hash <hash>
 ```
 
-The hash manifest shows every source that contributed to the hash. If the file you changed isn't
+The hash fingerprint shows every source that contributed to the hash. If the file you changed isn't
 listed, it's not in `inputs`.
 
-> <sup>v2.6+</sup> If `moon hash` reports "Unable to find a hash manifest", the manifest was
-> probably garbage collected (GC removes hash manifests once they're older than the cache lifetime,
-> counted from when they were first written). Re-run the task to regenerate it — on a cache hit,
-> compare against a fresh `--force` run instead.
+> Hash fingerprints are stored locally in `.moon/cache/objects`, and are never shared through a
+> remote cache, so a hash taken from CI logs has no fingerprint on your machine. If `moon hash`
+> reports "Unable to find a hash fingerprint", run the task locally (with `--force` on a cache hit)
+> to generate one. `moon clean` also removes fingerprints older than the cache lifetime.
 
 ### Common causes
 
@@ -66,6 +66,23 @@ inputs:
   - 'shared/**/*'
 ```
 
+**The input is marked `affectedOnly`:**
+
+An `affectedOnly` input only decides whether the task is affected, and is excluded from the task's
+hash and affected files. A change to it makes the task run under `--affected`, but the run can still
+hit the cache. Remove `affectedOnly` from inputs whose contents change the task's results.
+
+```yaml
+inputs:
+  # Only used to determine whether the task is affected, never hashed
+  - file: 'CHANGELOG.md'
+    affectedOnly: true
+```
+
+The manifest and lockfile inputs that tasks inherit from their toolchains (like
+`.../{package.json,package-lock.json}`) are `affectedOnly` too. Dependency changes still reach the
+hash through the toolchain layer (see "Lockfile and dependency changes" below).
+
 **Undeclared task dependency:**
 
 If task A depends on the output of task B, but `deps` doesn't include B, then B's outputs won't be
@@ -80,12 +97,12 @@ tasks:
       - 'shared-lib:build'
 ```
 
-**Dependency declared but `cacheStrategy` is `'ignored'`** <sup>v2.3+</sup>:
+**Dependency declared but `cacheStrategy` is `'ignored'`:**
 
-In v2.3 the default `cacheStrategy` for a dep without outputs is `ignored`, meaning the dep's hash
-no longer contributes to this task. If you have a build task depending on a `lint` or `test` task
-(neither of which declares outputs) and expect the lint/test changes to invalidate the build, the
-v2.3 default will **not** invalidate it. To restore the old behavior:
+When a dep doesn't declare outputs, its `cacheStrategy` defaults to `ignored`, meaning the dep's
+hash doesn't contribute to this task. If you have a build task depending on a `lint` or `test` task
+(neither of which declares outputs) and expect lint/test changes to invalidate the build, they
+**won't**. Opt in explicitly:
 
 ```yaml
 tasks:
@@ -93,12 +110,12 @@ tasks:
     command: 'vite build'
     deps:
       - target: '~:lint'
-        cacheStrategy: 'hash' # was the implicit default before v2.3
+        cacheStrategy: 'hash'
 ```
 
 See [Dependency cache strategies](#dependency-cache-strategies) for the full picture.
 
-**The dep that changed is a `cleanup` or `wait` dep** <sup>v2.6+</sup>:
+**The dep that changed is a `cleanup` or `wait` dep:**
 
 `cleanup` and `wait` deps never contribute to the task's hash, as they don't complete before the
 task runs — their `cacheStrategy` can only be `ignored`. Changing a server that the task waits on
@@ -126,6 +143,12 @@ inputs:
   - 'src/**/*'
   - '$NODE_ENV'
 ```
+
+**No `cacheLifetime` for results that go stale over time:**
+
+Without `options.cacheLifetime`, an entry hits for as long as it exists in the cache. Set it for
+tasks whose results depend on time or external state, and an expired entry is skipped (a debug log
+starting with "Cache skip, a lifetime has been configured"), so the task runs again.
 
 ### Quick fix
 
@@ -169,10 +192,10 @@ cache miss.
 
 **Inputs too broad:**
 
-With the default `hasher.walkStrategy: 'vcs'`, a project's glob inputs only see files that git lists
-(tracked, plus untracked files that aren't ignored). With `walkStrategy: 'glob'` (and always for
-root-level projects), the file system is walked instead, and only `.git`/`.svn` and a project-root
-`node_modules` are excluded. See "Unexpected files in the hash manifest" below.
+With the default `hasher.walkStrategy: 'vcs'`, glob inputs only see files that git lists (tracked,
+plus untracked files that aren't ignored). With `walkStrategy: 'glob'` (or without a VCS), the file
+system is walked instead, and only a few paths are excluded. See "Unexpected files in the hash
+fingerprint" below.
 
 ```yaml
 # PROBLEM: **/* matches too many irrelevant files in the project directory
@@ -197,48 +220,64 @@ Likewise, an upstream dep's volatile outputs propagate when consumed through
 
 **Lockfile and dependency changes:**
 
-If `package-lock.json`, `yarn.lock`, etc, is in `inputs`, any change to it invalidates the cache.
-But even when it's not, the toolchain layer hashes the project's manifest dependencies — with
-versions resolved from the lockfile when `hasher.optimization` is `'accuracy'` (the default) — so a
-dependency bump still invalidates tasks. `hasher.optimization: 'performance'` skips parsing the
-lockfile.
+If `package-lock.json`, `yarn.lock`, etc, is in `inputs` (without `affectedOnly`), any change to it
+invalidates the cache. But even when it's not, the toolchain layer hashes the project's manifest
+dependencies — with versions resolved from the lockfile when `hasher.optimization` is `'accuracy'`
+(the default) — so a dependency bump still invalidates tasks. `hasher.optimization: 'performance'`
+skips parsing the lockfile.
 
-**Tasks re-ran once after upgrading to v2.6:**
+**The hash differs between machines (remote cache misses):**
 
-Expected. A task's resolved `toolchains` list is part of its hash, and was previously ordered by an
-internal hash set. In v2.6 it's ordered by configuration (configured toolchains first, then related
-ones), which changes the hash once for tasks that resolve multiple toolchains (tasks with zero or
-one keep their hash). The next run should hit the cache — if it doesn't, the cause is something
-else.
+A task's hash includes the version that each of its toolchains **resolved** to when it was setup
+(like `22.22.3`), not the configured version (like `~22`). Machines that resolve a partial version
+or an alias differently (like a newer patch on CI) get different hashes, and don't share remote
+cache entries. Pin the toolchain to a full version in `.moon/toolchains.*` or `.prototools`. As
+fingerprints are local, run `moon hash <hash>` on each machine and compare the toolchain versions to
+confirm.
 
-**The task is used as a `cleanup` or `wait` dep** <sup>v2.6+</sup>:
+**Remote cache request failures** (HTTP API):
+
+With an HTTP remote cache, a transient error (like a `503` from a CDN under load) can fail to
+retrieve some blobs. moon then tries the other storage backends (like the local cache), and when the
+outputs still can't be fully retrieved, it treats the run as a **cache miss** and re-runs the task,
+without an error. The debug log shows "Failed to retrieve blobs, will attempt to retrieve remaining
+from other storage backends" (with the HTTP status), followed by "Failed to hydrate task manifest as
+some blobs were missing". Requests that fail with a transient error (connection failure, timeout,
+`5xx`, `408`, or `429`) are retried with exponential backoff, up to `remote.cache.retryCount` times
+(default `3`, `0` disables). If failures persist, raise the count, or check the remote service. A
+host that's unreachable while connecting disables the remote cache for that run, with a warning.
+Retries don't apply to the gRPC API.
+
+**The task is used as a `cleanup` or `wait` dep:**
 
 A task that's ran as a `cleanup` or `wait` dep always runs its command and is never hydrated from
 the cache, since the task depending on it relies on it actually running (like starting a server).
 This is by design, not a cache miss.
 
-**A `fingerprint` check with volatile output** <sup>v2.4+</sup>:
+**A `fingerprint` check with volatile output:**
 
 If the task has a `fingerprint` check, the script's output is folded into the hash on every run. If
 that output changes each time (a timestamp, PID, random value, or a rapidly-changing version), the
 hash changes and the cache always misses. See
 [Fingerprint checks in the hash](#fingerprint-checks-in-the-hash).
 
-**Unexpected files in the hash manifest:**
+**Unexpected files in the hash fingerprint:**
 
 Whether `.gitignore` applies depends on how the inputs were collected:
 
-- **Default (`hasher.walkStrategy: 'vcs'`)** — project-relative glob inputs are collected from git
-  (`git ls-files --cached --modified --others --exclude-standard`), so **untracked ignored files are
-  excluded**. `.gitignore` does _not_ help for tracked files, explicit file inputs,
-  workspace-relative (`/`-prefixed) globs, or root-level projects.
-- **`walkStrategy: 'glob'`** (and always for root-level projects, or without a VCS) — the file
-  system is walked, and `.gitignore` is **not** consulted. Only `.git`/`.svn` (at any depth) and a
-  project-root-anchored `node_modules/**` are excluded (nested `node_modules` deeper in a project
-  are NOT).
+- **Default (`hasher.walkStrategy: 'vcs'`)** — glob inputs are collected from git
+  (`git ls-files --cached --modified --others --exclude-standard`) for the directories they cover,
+  so **untracked ignored files are excluded**. This applies to every glob input: project-relative,
+  workspace-relative (`/`-prefixed), and those of root-level projects. `.gitignore` does _not_ help
+  for tracked files, or for explicitly listed file inputs.
+- **`walkStrategy: 'glob'`** (or without a VCS) — the file system is walked, and `.gitignore` is
+  **not** consulted. Only `.git`/`.svn` directories and `.DS_Store` files (at any depth), and a
+  `node_modules` directory directly in the directory that the glob starts from, are excluded
+  (`node_modules` nested deeper are NOT).
 
 In both cases, task outputs are excluded from their own inputs, and everything else must be handled
-by narrowing `inputs` or adding patterns to the workspace `hasher.ignorePatterns` setting.
+by narrowing `inputs` or adding patterns to the workspace `hasher.ignorePatterns` setting. File
+contents are always hashed by moon itself, never through git.
 
 ### Quick fix
 
@@ -256,7 +295,7 @@ by narrowing `inputs` or adding patterns to the workspace `hasher.ignorePatterns
 project directory.
 
 **Root cause:** The `outputs` configuration doesn't match the actual files the task produces, or the
-archive is missing.
+cached outputs are missing.
 
 ### Diagnosis
 
@@ -265,16 +304,20 @@ archive is missing.
 moon task <project>:<task> --json
 # Check outputFiles and outputGlobs
 
-# 2. Check if the archive exists
-ls .moon/cache/outputs/<hash>.tar.gz
-
-# 3. If the archive exists, inspect its contents
-tar tzf .moon/cache/outputs/<hash>.tar.gz
+# 2. Watch the hydration step
+moon run <project>:<task> --log debug
+# Look for "Hydrating task outputs from local cache" (or remote), "Did not hydrate",
+# or "Hash matches previous run, reusing existing outputs"
 ```
 
-> If `experiments.casOutputsCache` is enabled (v2.3+), outputs are stored in a content-addressable
-> store rather than per-hash tarballs — see
-> [Experimental caching layers](#experimental-caching-layers) for what to look for instead.
+Task outputs are stored in the local content-addressable store (`.moon/cache/manifests` and
+`.moon/cache/blobs`), not as per-hash archives, so they can't be listed or extracted by hash. See
+[Local cache layout](#local-cache-layout).
+
+When the hash matches the task's last (successful) run, and its output files still exist (and match
+the output globs and optional files of that run), moon reuses them as-is instead of hydrating. An
+output that was modified, but still exists, is **not** restored in that case — re-run with
+`--force`.
 
 ### Common causes
 
@@ -289,7 +332,6 @@ to an unexpected location, the paths won't match.
 outputs:
   - 'dist' # relative to project root
 
-
 # FIX: adjust the path or the build tool's output directory
 ```
 
@@ -298,66 +340,50 @@ outputs:
 If `outputs` uses a glob like `dist/**/*`, and the build produces files outside that glob, those
 files won't be archived. On hydration, only the archived files are restored.
 
-**Archive doesn't exist:**
+**Cached outputs don't exist:**
 
-If the task has never completed successfully with caching enabled, there's no archive to restore.
-This happens when:
+If the task has never completed successfully with caching enabled, there's nothing to restore. This
+happens when:
 
 - The task was previously run with `--cache off`
 - The task errored on the run that generated this hash
 - The cache was cleaned (`moon clean`)
-- <sup>v2.4+</sup> `cache.cas.maxSize` evicted it — least-recently-used, when the CAS experiment is
-  enabled. Eviction only runs during garbage collection (`moon clean`, or the post-pipeline cleanup
-  when a daemon is connected and `pipeline.autoCleanCache` is enabled, the default), never at write
-  time.
-- <sup>v2.5+</sup> A daemon-side archive failure (CAS or remote cache only) — archiving through the
-  daemon is fire-and-forget, so a failed archive stores nothing and the only evidence is in the
-  daemon's server logs.
+- `cache.cas.maxSize` evicted it — least-recently-used. Eviction only runs during garbage collection
+  (`moon clean`, or the post-pipeline cleanup when a daemon is connected and
+  `pipeline.autoCleanCache` is enabled, the default), never at write time.
+- A daemon-side archive failure — archiving through the daemon is fire-and-forget, so a failed
+  archive stores nothing and the only evidence is in the daemon's server logs.
 
-**Remote cache request failures** (HTTP API):
+**Daemon errors are swallowed:**
 
-With an HTTP remote cache, a transient error (like a `503` from a CDN under load) on a single blob
-used to drop that blob, so hydration produced a partial set of outputs, and the task failed with
-`task_runner::missing_outputs`. The debug log shows "Failed to retrieve blobs" with the HTTP status.
-<sup>v2.6+</sup> Requests that fail with a transient error (connection failure, timeout, `5xx`,
-`408`, or `429`) are retried with exponential backoff, up to `remote.cache.retryCount` times
-(default `3`, `0` disables). If failures persist, raise the count, or check the remote service. A
-host that's unreachable while connecting disables the remote cache for that run, with a warning.
-Retries don't apply to the gRPC API.
-
-**Daemon errors are swallowed** <sup>v2.5+</sup>:
-
-When the daemon is enabled **and** outputs go to the local CAS (`casOutputsCache`) or a remote
-cache, archiving and hydration go through it. (The default `.tar.gz` archives checked above are
-always packed and unpacked in-process.) Storage failures inside the daemon aren't surfaced: a
-daemon-side hydrate failure is reported back as "nothing cached", so the task silently re-runs (an
-unexpected cache miss) instead of erroring — the real cause only exists in the daemon's server logs.
-See [Daemon-offloaded archiving & hydration](#daemon-offloaded-archiving--hydration).
+When the daemon is running, archiving and hydration go through it. Storage failures inside the
+daemon aren't surfaced: a daemon-side hydrate failure is reported back as "nothing cached", so the
+task silently re-runs (an unexpected cache miss) instead of erroring — the real cause only exists in
+the daemon's server logs. See
+[Daemon-offloaded archiving & hydration](#daemon-offloaded-archiving--hydration).
 
 ### Quick fix
 
 ```bash
-# 1. Clear cache and force a successful run
+# 1. Force a successful run, which writes new cached outputs
 moon run <project>:<task> --force
 
-# 2. Verify the archive was created
-ls .moon/cache/outputs/
+# 2. Remove the outputs, so they can't be reused as-is
+rm -rf <project>/dist  # or whatever the output directory is
 
 # 3. Run again without --force to test hydration
-moon run <project>:<task>
+moon run <project>:<task> --log debug
 
 # 4. Check if output files appeared
-ls <project>/dist/  # or whatever the output directory is
+ls <project>/dist/
 ```
 
 ---
 
 ## Dependency cache strategies
 
-Available in v2.3+.
-
-Each entry in `deps` can declare a `cacheStrategy` that controls how that dep contributes to the
-current task's cache hash:
+Each `required` entry in `deps` can declare a `cacheStrategy` that controls how that dep contributes
+to the current task's cache hash:
 
 | Strategy    | Effect on this task's hash                                                                                           | Use when                                                       |
 | ----------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -365,17 +391,17 @@ current task's cache hash:
 | `'ignored'` | Dep is a sequencing edge only; its changes never invalidate this task.                                               | The dep produces no artifact you care about (e.g. lint, test). |
 | `'outputs'` | Mixes in the dep's output files instead of its hash. This task is only invalidated when upstream **outputs** change. | Build tasks that consume a dep's artifacts but not its source. |
 
-### The v2.3 default change
+### The default
 
 When `cacheStrategy` is omitted, the effective default is chosen based on whether the dep declares
 outputs:
 
-- Dep **with** outputs → defaults to `'hash'` (same as pre-v2.3).
-- Dep **without** outputs → defaults to `'ignored'` (pre-v2.3 was always `'hash'`).
+- Dep **with** outputs → defaults to `'hash'`.
+- Dep **without** outputs → defaults to `'ignored'`.
 
-This means tasks that depend on output-less tasks (lint, test, typecheck, etc.) will see **fewer**
-cache invalidations after upgrading to v2.3 — which is usually correct, but can surprise you if you
-were intentionally relying on lint/test churn to invalidate downstream tasks.
+So tasks that depend on output-less tasks (lint, test, typecheck, etc.) are not invalidated by them,
+which is usually correct, but can surprise you if you expect lint/test churn to invalidate
+downstream tasks.
 
 ### Diagnosis
 
@@ -387,9 +413,9 @@ moon task <project>:<task> --json
 Each entry under `deps` shows its resolved `cacheStrategy`. If you didn't set it, the field reflects
 the default chosen for you.
 
-<sup>v2.6+</sup> Only `required` deps (the default `type`) can use `hash` or `outputs`. `cleanup`
-and `wait` deps don't complete before the task runs, so they're always `ignored`, and configuring
-another strategy is a validation error.
+Only `required` deps (the default `type`) can use `hash` or `outputs`. `cleanup` and `wait` deps
+don't complete before the task runs, so they're always `ignored`, and configuring another strategy
+is a validation error.
 
 Mechanism note for `'outputs'`: the dep's output files and globs are injected into the consuming
 task's **inputs** by the expander (the hash itself only records a marker for the strategy). So in
@@ -400,10 +426,8 @@ config bug.
 
 **A build task no longer rebuilds when upstream source changes**
 
-You used to rely on the implicit `hash` strategy on a `^:build` dep. v2.3 still defaults to `hash`
-for deps that declare outputs, so this should not change — but if the upstream task lost its
-`outputs` declaration, the dep silently flipped to `ignored`. Re-declare outputs on the upstream
-task or explicitly set `cacheStrategy: 'hash'`.
+The upstream task lost its `outputs` declaration, so the dep silently switched from `hash` to
+`ignored`. Re-declare outputs on the upstream task or explicitly set `cacheStrategy: 'hash'`.
 
 **A build task rebuilds even when only an upstream's source comments changed**
 
@@ -419,17 +443,15 @@ tasks:
         cacheStrategy: 'outputs'
 ```
 
-**Build invalidated by a `test` dep**
+**Build not invalidated by a `test` dep**
 
-You declared `deps: ['~:test']` on a build task in pre-v2.3 expecting the lint/test changes to
-invalidate. v2.3 makes this `ignored` by default. Set `cacheStrategy: 'hash'` explicitly if you need
-the old behavior.
+You declared `deps: ['~:test']` on a build task expecting test changes to invalidate it. As `test`
+has no outputs, the dep is `ignored` by default. Set `cacheStrategy: 'hash'` explicitly if you need
+it.
 
 ---
 
 ## Fingerprint checks in the hash
-
-Available in v2.4+.
 
 A task's `checks` can include one or more `fingerprint` entries. Unlike `requirement` and
 `condition` checks (which gate or skip a task), a `fingerprint` check always runs and folds its
@@ -457,7 +479,7 @@ timestamp is not. Anything non-deterministic in the hashed portion changes the h
 **Diagnosis:**
 
 ```bash
-# Diff two consecutive runs — the fingerprint check contributes to the hash manifest
+# Diff two consecutive runs — the fingerprint check contributes to the hash fingerprint
 moon run <project>:<task> --force
 moon hash <hash1> <hash2>
 ```
@@ -488,99 +510,55 @@ that content instead of erroring.
 
 ---
 
-## Experimental caching layers
+## Local cache layout
 
-Available in v2.3+.
+Everything lives under `.moon/cache` in the workspace root. The directories that matter for cache
+debugging:
 
-Two experiments change how the local cache stores and verifies content. If a user reports unexpected
-cache behavior, check the state of both in `.moon/workspace.yml` — and note that
-`nativeFileHashing`'s **default changed in v2.5** (`casOutputsCache` is still opt-in):
+| Path                                          | Contents                                                                                                | Shared with worktrees |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------- |
+| `blobs/`                                      | Content-addressable blobs: task output files, and the cached workspace graph                            | Yes, when enabled     |
+| `manifests/`                                  | Content-addressable manifests that list the blobs (and stdout/stderr) of each cached task run           | Yes, when enabled     |
+| `objects/`                                    | Hash fingerprints (read with `moon hash`), and the workspace graph, VCS hooks, and version check states | No                    |
+| `states/<project>/snapshot.json`              | The project's resolved config and tasks                                                                 | No                    |
+| `states/<project>/<task>/lastRun.json`        | The last run's `hash`, `exitCode`, time, and output globs hash                                          | No                    |
+| `states/<project>/<task>/{stdout,stderr}.log` | The last run's output                                                                                   | No                    |
+| `locks/`                                      | Lock files, including `task-<name>.lock` for `file` task locks                                          | No                    |
 
-```yaml
-experiments:
-  casOutputsCache: true # local content-addressable store for task outputs (opt-in)
-  nativeFileHashing: true # bypass VCS for input hashing (DEFAULT in v2.5+)
-```
+The stores are prefix-sharded by hash (e.g. `blobs/ab/cdef1234…`), and contain raw content-addressed
+files, not archives.
 
-Both can also be toggled from the environment (`MOON_EXPERIMENT_CAS_OUTPUTS_CACHE`,
-`MOON_EXPERIMENT_NATIVE_FILE_HASHING`) — check the shell and CI environment for overrides the config
-doesn't show.
+**What to check:**
 
-### `casOutputsCache`
+- If `cache.cas.maxSize` is set (e.g. `'10gb'`), least-recently-used outputs are **evicted** when
+  the limit is exceeded — a missing entry may simply have been evicted. Eviction only happens during
+  garbage collection (`moon clean`, or the post-pipeline cleanup when a daemon is connected) — never
+  at write time, so the cache can temporarily exceed the limit.
+- The `cache.cas.verifyIntegrity` setting re-verifies blob content when it's read (never for
+  manifests), but local hydration links blobs straight from their paths without reading them through
+  the verifying code path — so turning it on doesn't catch corruption during local hydration. For
+  suspected corruption, run `moon clean --all` (or delete `.moon/cache/blobs` and
+  `.moon/cache/manifests`), then re-run with `--force`.
+- `MOON_CACHE_*` environment variables (like `MOON_CACHE_CAS_VERIFY_INTEGRITY` and
+  `MOON_CACHE_SHARED_WORKTREE_CACHE`) override the `cache` settings — check the shell and CI
+  environment for overrides the config doesn't show.
 
-When enabled, task outputs are stored in a local content-addressable store (CAS) instead of as
-per-hash `.tar.gz` archives under `.moon/cache/outputs/`. The CAS lives in **sibling directories**:
-`.moon/cache/manifests/` and `.moon/cache/blobs/`, each prefix-sharded by hash (e.g.
-`blobs/ab/cdef1234…`). In v2.4 these were renamed from the earlier `ac/` and `cas/` directories
-(migrated automatically).
+### Shared worktree cache
 
-**What to check when this is on:**
-
-- New `.tar.gz` files stop appearing in `.moon/cache/outputs/` — look under `manifests/` and
-  `blobs/` instead.
-- `tar tzf` won't work on individual blobs; they're raw content-addressed files.
-- <sup>v2.4+</sup> If `cache.cas.maxSize` is set (e.g. `'10gb'`), least-recently-used outputs are
-  **evicted** when the limit is exceeded — a missing archive may simply have been evicted. Eviction
-  only happens during garbage collection (`moon clean`, or the post-pipeline cleanup when a daemon
-  is connected) — never at write time, so the cache can temporarily exceed the limit.
-
-<sup>v2.6+</sup> The local CAS is **always enabled**, as it stores the hash manifest of every ran
-task (previously `.moon/cache/hashes/<hash>.json`). The experiment now only controls whether task
-_outputs_ are stored in it — so `blobs/` existing doesn't mean the experiment is on.
-
-**Quick toggle for diagnosis:**
-
-```yaml
-# Temporarily disable to confirm the experiment is the culprit
-experiments:
-  casOutputsCache: false
-```
-
-The `cache.cas.verifyIntegrity` setting is meant to re-verify blob content when it's read (never for
-manifests), but local hydration links blobs straight from their paths without reading them through
-the verifying code path — so turning it on doesn't catch corruption during local hydration. For
-suspected corruption, delete `.moon/cache/blobs` and `.moon/cache/manifests` (or run
-`moon clean --all`), then re-run with `--force`.
-
-### `nativeFileHashing`
-
-When enabled, input hashing runs inside moon's task pool instead of shelling out to Git. This is
-generally faster but produces hashes from a different code path than the VCS implementation.
-<sup>v2.5+</sup> This experiment is **enabled by default** — a workspace upgrading from v2.4
-switches hashing code paths without any config change.
-
-**Symptoms that suggest this experiment is involved:**
-
-- Hashes don't match what they were before enabling the experiment (or before upgrading to v2.5) —
-  expected, but worth confirming.
-- Hash diff (`moon hash <a> <b>`) attributes the change to file content even though Git reports the
-  file as identical.
-
-**Quick toggle for diagnosis:**
-
-```yaml
-experiments:
-  nativeFileHashing: false
-```
-
-### Shared worktree cache <sup>v2.5+</sup>
-
-The `cache.sharedWorktreeCache` setting (alias `unstable_sharedWorktreeCache` — check for both
-names), or the `MOON_CACHE_SHARED_WORKTREE_CACHE` environment variable, shares the CAS between all
-git worktrees of a repository on the same machine. It only takes effect when moon runs inside a git
-worktree, and sharing task outputs requires the `casOutputsCache` experiment.
+The `cache.sharedWorktreeCache` setting, or the `MOON_CACHE_SHARED_WORKTREE_CACHE` environment
+variable, shares the content-addressable store between all git worktrees of a repository on the same
+machine. It only takes effect when moon runs inside a git worktree.
 
 **What changes when it's on:**
 
 - `blobs/` and `manifests/` live in the **base checkout's** `.moon/cache` directory (or
-  `~/.moon/cache/shared` for bare clones) — a worktree's own `.moon/cache/blobs/` being empty or
-  absent is normal, not a corruption sign.
-- Locks and states remain worktree-specific, so `lastRun.json` and `stdout.log` are still local to
-  each worktree. Hash manifests were also local before v2.6; <sup>v2.6+</sup> they're stored as
-  blobs, so they're shared along with everything else in `blobs/`.
+  `~/.moon/cache/shared` when the repository root has no `.moon` directory, like a bare clone) — a
+  worktree's own `.moon/cache/blobs/` being empty or absent is normal, not a corruption sign.
+- Hash fingerprints (`objects/`), locks, and states remain worktree-specific, so `moon hash`,
+  `lastRun.json`, and `stdout.log` only know about runs in the current worktree.
 - A cache hit in a fresh worktree may hydrate from a task that ran in a _different_ worktree. If the
-  restored outputs look wrong, diff the hash manifests from both worktrees before blaming the
-  restore itself.
+  restored outputs look wrong, diff the hash fingerprints from both worktrees (run `moon hash` in
+  each) before blaming the restore itself.
 
 **Quick toggle for diagnosis:**
 
@@ -592,22 +570,23 @@ MOON_CACHE_SHARED_WORKTREE_CACHE=false moon run <project>:<task>
 
 ## Daemon-offloaded archiving & hydration
 
-Available in v2.5+.
-
-When the [daemon](https://moonrepo.dev/docs/guides/daemon) is enabled **and** task outputs go to the
-local CAS (`experiments.casOutputsCache`) or a remote cache, output archiving (after a run) and
-hydration (on a cache hit) are routed through it. The default `.tar.gz` archives are always handled
-in-process. **Storage failures** inside the daemon aren't surfaced by the main process — the daemon
-logs a warning and the pipeline carries on. (Other failures, like an unpack error inside the daemon,
-a missing backend, or an RPC timeout, do propagate and fail the task.) The two paths behave
+The [daemon](https://moonrepo.dev/docs/guides/daemon) is enabled by default (`daemon` in
+`.moon/workspace.*`), but is never used in CI, or in Docker containers other than development
+containers. When it's running, output archiving (after a run) and hydration (on a cache hit) are
+routed through it. **Storage failures** inside the daemon aren't surfaced by the main process — the
+daemon logs a warning and the pipeline carries on. When the request to the daemon itself fails (the
+daemon went away, or an unpack error), moon logs a warning, like "Failed to hydrate task outputs in
+the daemon, hydrating in-process instead", and does the work in-process. The two paths behave
 differently:
 
 - **Archiving is fire-and-forget.** The daemon acknowledges the request, then does the storage work
-  in the background. A failure means nothing was stored — silently — and archives can appear
-  slightly _after_ the run completes, so an immediately-after `ls` of the cache can race the daemon.
-- **Hydration is awaited**, but a daemon-side failure is reported back as "nothing cached", which
-  the runner treats as a plain cache miss — the task re-runs instead of erroring. An unexpected
-  re-run (or a cache that never seems to hit) can therefore be a hydrate failure in disguise.
+  in the background. A failure means nothing was stored — silently — and cached outputs can appear
+  slightly _after_ the run completes, so an immediately-after check of the cache can race the
+  daemon.
+- **Hydration is awaited**, but a daemon-side storage failure is reported back as "nothing cached",
+  which the runner treats as a plain cache miss — the task re-runs instead of erroring. An
+  unexpected re-run (or a cache that never seems to hit) can therefore be a hydrate failure in
+  disguise.
 
 **Debugging implications:**
 
@@ -620,9 +599,9 @@ differently:
   ```
 
 - To take the daemon out of the equation, re-run with the daemon disabled — hydration then runs
-  in-process and surfaces errors directly. (In-process CAS/remote archiving is still queued in the
-  background, so archive failures show up as `warn` log lines, like "Failed to store blobs, will
-  skip caching the manifest", rather than task errors.)
+  in-process and surfaces errors directly. (In-process archiving is still queued in the background,
+  so archive failures show up as `warn` log lines, like "Failed to store blobs, will skip caching
+  the manifest", rather than task errors.)
 
   ```bash
   MOON_DAEMON=false moon run <project>:<task> --force
@@ -635,8 +614,8 @@ differently:
 These commands are useful for any cache investigation:
 
 ```bash
-# Inspect a hash manifest (all sources that generated the hash)
-# v2.6+: manifests are blobs in .moon/cache/blobs/ — read them through this command
+# Inspect a hash fingerprint (all sources that generated the hash)
+# Fingerprints are objects in .moon/cache/objects/ — read them through this command
 moon hash <hash>
 
 # Compare two hashes (see exactly what changed)
@@ -652,16 +631,13 @@ cat .moon/cache/states/<project>/<task>/lastRun.json
 # See full project snapshot (all resolved tasks and config)
 cat .moon/cache/states/<project>/snapshot.json
 
-# List cached output archives
-ls .moon/cache/outputs/
+# Watch hashing, hydration, and archiving decisions
+moon run <project>:<task> --log debug
 
-# Inspect archive contents
-tar tzf .moon/cache/outputs/<hash>.tar.gz
-
-# Tail the daemon's server log — archive/hydrate failures land here (v2.5+)
+# Tail the daemon's server log — archive/hydrate failures land here
 moon daemon logs
 
-# Run with the daemon disabled, so cache errors surface in-process (v2.5+)
+# Run with the daemon disabled, so cache errors surface in-process
 MOON_DAEMON=false moon run <project>:<task> --force
 
 # Force a fresh run (bypasses cache, writes new cache)
@@ -673,16 +649,20 @@ moon run <project>:<task> --cache off
 # Other cache modes
 moon run <project>:<task> --cache read   # read but don't write
 moon run <project>:<task> --cache write  # write but don't read
+
+# Remove stale cache entries, or everything
+moon clean
+moon clean --all
 ```
 
 ### `--force` vs `--cache off`
 
 These are different:
 
-| Flag            | Reads cache | Writes cache | Use when                                                   |
-| --------------- | ----------- | ------------ | ---------------------------------------------------------- |
-| `--force`       | No          | Yes          | You want a fresh run but still want to populate the cache. |
-| `--cache off`   | No          | No           | You want to completely bypass caching (e.g., debugging).   |
-| `--cache read`  | Yes         | No           | You want to use existing cache but not pollute it.         |
-| `--cache write` | No          | Yes          | Like `--force`, but doesn't skip affected checks.          |
-| (default)       | Yes         | Yes          | Normal operation.                                          |
+| Flag            | Reads cache | Writes cache | Use when                                                       |
+| --------------- | ----------- | ------------ | -------------------------------------------------------------- |
+| `--force`       | No          | Yes          | You want a fresh run but still want to populate the cache.     |
+| `--cache off`   | No          | No           | You want to completely bypass caching (e.g., debugging).       |
+| `--cache read`  | Yes         | No           | You want to use existing cache but not pollute it.             |
+| `--cache write` | No          | Yes          | Like `--force`, but `--affected` still skips unaffected tasks. |
+| (default)       | Yes         | Yes          | Normal operation.                                              |

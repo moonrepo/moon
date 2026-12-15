@@ -243,7 +243,7 @@ const sidebars: SidebarsConfig = {
 		{
 			type: 'category',
 			label: 'Migrations',
-			items: ['migrate/2.0'],
+			items: ['migrate/3.0', 'migrate/2.0'],
 		},
 		'cheat-sheet',
 		// 'comparison',

@@ -83,8 +83,13 @@ export class GraphVisualizerView {
 
 		const data = await this.workspace.execMoon([command, '--json']);
 
+		// The JSON is pretty-printed, and may contain quotes, so it can't be embedded
+		// in a quoted string as-is. Encode it as a JS string literal, and escape "<"
+		// so that a "</script>" within it (in a task command) doesn't end the script.
+		const graphData = JSON.stringify(data).replaceAll('<', '\\u003c');
+
 		this.panel.webview.html = this.renderHtml(
-			`<script>window.GRAPH_DATA = '${data}';</script><div id="app"></div>`,
+			`<script>window.GRAPH_DATA = ${graphData};</script><div id="app"></div>`,
 		);
 	}
 }

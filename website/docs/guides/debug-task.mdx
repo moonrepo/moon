@@ -72,10 +72,14 @@ command.
 ### Verify inherited configuration
 
 If the configuration from the previous step looks correct, you can skip this step, otherwise let's
-verify that the inherited configuration is also correct. In the `snapshot.json` file, inspect the
-root `inherited` object, which is structured as follows:
+verify that the inherited configuration is also correct. In the `snapshot.json` file, the root
+`inheritedFrom` list contains the paths of the [`.moon/tasks`](../config/tasks) configuration files
+that the project inherited from, in order.
 
-- `config` - A mapping of configuration files that were loaded, in order. Each config represents a
+For more detail, run [`moon project <id> --json`](../commands/project), and inspect the root
+`inherited` object (as of v3, it's only included in this output), which is structured as follows:
+
+- `configs` - A mapping of configuration files that were loaded, in order. Each config represents a
   partial object (not expanded or resolved). Only files that exist will be mapped here.
 - `layers` - A mapping of task IDs to configuration files that have been inherited.
 
@@ -97,11 +101,12 @@ as follows:
    `git status --porcelain --untracked-files` (from the `moon_process` module).
 2. Secondly, we gather all files from the project directory, using the
    `git ls-files --full-name --cached --modified --others --exclude-standard <path> --deduplicate`
-   command (also from the `moon_process` module). This command can also be ran locally to verify the
-   output.
-3. Lastly, all files from the previous 2 commands will be hashed using the `git hash-object`
-   command. If you passed the `MOON_DEBUG_PROCESS_INPUT` environment variable, you'll see a massive
-   log entry of all files being hashed. This is what we use to generate moon's specific hash.
+   command (also from the `moon_process` module), or by globbing the file system, based on the
+   [`hasher.walkStrategy`](../config/workspace#walkstrategy) setting. This command can also be ran
+   locally to verify the output.
+3. Lastly, all files from the previous 2 steps will be hashed natively by moon (as of v3, files are
+   no longer hashed with the `git hash-object` command). This is what we use to generate moon's
+   specific hash.
 
 If all went well, you should see a log entry that looks like this:
 
@@ -115,23 +120,23 @@ skip re-running a task.
 
 Let's copy the hash and move on to the next step.
 
-## Inspect the hash manifest
+## Inspect the hash fingerprint
 
-With the hash in hand, let's dig deeper into moon's internals, by inspecting the hash manifest with
-the [`moon hash`](../commands/hash) command. As of v2.6, manifests are stored as blobs in the local
-content-addressable cache (`.moon/cache/blobs`), instead of `.moon/cache/hashes/<hash>.json`.
+With the hash in hand, let's dig deeper into moon's internals, by inspecting the hash fingerprint
+with the [`moon hash`](../commands/hash) command. As of v3, fingerprints are stored in the local
+objects store (`.moon/cache/objects`), instead of `.moon/cache/hashes/<hash>.json`.
 
 ```shell
 moon hash <hash>
 ```
 
-The manifest is JSON and its contents are all the information used to generate its unique hash. This
+The fingerprint is JSON and its contents are all the information used to generate its unique hash. This
 information is an array, and breaks down as follows:
 
 - The first item in the array is the task itself. The important fields to diagnose here are `deps`
   and `inputs`.
   - Dependencies are other tasks (and their hash) that this task depends on.
-  - Inputs are all the files (and their hash from `git hash-object`) this task requires to run.
+  - Inputs are all the files (and their hash) this task requires to run.
 - The remaining array items are toolchain/language specific, some examples are:
   - **Node.js** - The current Node.js version and the resolved versions/hashes of all `package.json`
     dependencies.

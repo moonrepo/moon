@@ -16,17 +16,18 @@ describes the mistake, why it happens, how to detect it, and how to fix it.
 7. [No-op tasks](#no-op-tasks)
 8. [`runInCI` variants](#runinci-variants)
 9. [`onFailure: allow` hiding errors](#onfailure-allow-hiding-errors)
-10. [`mutex` contention](#mutex-contention)
+10. [`lock` contention](#lock-contention)
 11. [`timeout` and `retryCount`](#timeout-and-retrycount)
 12. [`os` platform filtering](#os-platform-filtering)
 13. [`outputStyle` and missing output](#outputstyle-and-missing-output)
 14. [Cache lifetime and cache key](#cache-lifetime-and-cache-key)
-15. [Task tags and `#tag` targets](#task-tags-and-tag-targets) — v2.3+
-16. [Task dep `cacheStrategy`](#task-dep-cachestrategy) — v2.3+
-17. [Task dep `type`: `cleanup` and `wait`](#task-dep-type-cleanup-and-wait) — v2.6+
-18. [Task checks](#task-checks) — v2.4+
-19. [Project-level `taskOptions`](#project-level-taskoptions) — v2.4+
-20. [Task builder validation errors](#task-builder-validation-errors)
+15. [Task tags and `#tag` targets](#task-tags-and-tag-targets)
+16. [Task dep `cacheStrategy`](#task-dep-cachestrategy)
+17. [Task dep `type`: `cleanup` and `wait`](#task-dep-type-cleanup-and-wait)
+18. [Task checks](#task-checks)
+19. [Project-level `taskOptions`](#project-level-taskoptions)
+20. [`affectedOnly` inputs](#affectedonly-inputs)
+21. [Task builder validation errors](#task-builder-validation-errors)
 
 ---
 
@@ -68,8 +69,8 @@ tasks:
     command: 'eslint . && prettier --check .'
 ```
 
-In v2 this is an error raised while tasks are **built** (before anything runs), so every command
-that loads the task graph fails with it — including `moon task`:
+This is an error raised while tasks are **built** (before anything runs), so every command that
+loads the task graph fails with it — including `moon task`:
 
 - `UnsupportedCommandSyntax` (`task_builder::unsupported_command_syntax`) — the command parsed, but
   uses pipes, redirects, `&&`/`||`, multiple commands, or other shell-specific syntax.
@@ -139,7 +140,14 @@ Compare `toolchains`, `config.stack`, `config.layer`, `config.language`, and `co
 the `inheritedBy` conditions. Use the **configured** `config.language`, not the top-level
 `language`: inheritance matches against the language set in `moon.*`, so a language that moon only
 _detected_ (the top-level field) doesn't satisfy `inheritedBy.languages`. Tags only appear under
-`config.tags`.
+`config.tags`. JSON output omits fields that are their default value, so a missing `language`,
+`layer`, or `stack` means `unknown`.
+
+**Check that the task is in the loaded config file:**
+
+Only the first `moon.*` file found in a project is loaded, in `yml`, `yaml`, `jsonc`, `json`, `pkl`,
+`hcl`, `toml` order. A project with both a `moon.yml` and a `moon.json` only has the tasks of
+`moon.yml`.
 
 **Check for explicit exclusion:**
 
@@ -164,26 +172,24 @@ workspace:
 When a project overrides an inherited task, moon merges the configs using strategies. The defaults
 are:
 
-| Field                     | Default merge strategy  |
-| ------------------------- | ----------------------- |
-| `args`                    | `append`                |
-| `checks` <sup>v2.4+</sup> | `append`                |
-| `deps`                    | `append`                |
-| `env`                     | `append` (object merge) |
-| `inputs`                  | `append`                |
-| `outputs`                 | `append`                |
-| `tags` <sup>v2.3+</sup>   | `append`                |
-| `toolchains`              | `append`                |
+| Field        | Default merge strategy  |
+| ------------ | ----------------------- |
+| `args`       | `append`                |
+| `checks`     | `append`                |
+| `deps`       | `append`                |
+| `env`        | `append` (object merge) |
+| `inputs`     | `append`                |
+| `outputs`    | `append`                |
+| `tags`       | `append`                |
+| `toolchains` | `append`                |
 
-The corresponding merge-strategy options are `mergeArgs`, `mergeChecks` <sup>v2.4+</sup>,
-`mergeDeps`, `mergeEnv`, `mergeInputs`, `mergeOutputs`, `mergeTags` <sup>v2.3+</sup>, and
-`mergeToolchains` — plus an umbrella `merge` option that sets all eight at once (the specific
-options override it).
+The corresponding merge-strategy options are `mergeArgs`, `mergeChecks`, `mergeDeps`, `mergeEnv`,
+`mergeInputs`, `mergeOutputs`, `mergeTags`, and `mergeToolchains` — plus an umbrella `merge` option
+that sets all eight at once (the specific options override it).
 
-> <sup>v2.6+</sup> Before v2.6, a task's resolved `toolchains` were ordered by an internal hash set,
-> so `append` and `prepend` produced the same (arbitrary) order, and `$taskToolchain` could expand
-> to a required toolchain (like `npm`) instead of the configured one (like `node`). The order is now
-> preserved, and the first toolchain is the primary one.
+> The merged order of `toolchains` is preserved, and the first toolchain is the primary one (what
+> `$taskToolchain` expands to). Related toolchains (those that the configured ones require, like
+> `npm` for `node`) are added after the configured ones.
 
 ```yaml
 # Global: args = ['--check']
@@ -205,9 +211,9 @@ tasks:
 
 ### Workspace-inherited env and file groups
 
-<sup>v2.5+</sup> Beyond tasks, `.moon/tasks/**/*` files can define a top-level `env` that is
-inherited by every matching project and merged into the project's own `env` — with project-level
-variables winning on conflicting keys by default.
+Beyond tasks, `.moon/tasks/**/*` files can define a top-level `env` that is inherited by every
+matching project and merged into the project's own `env` — with project-level variables winning on
+conflicting keys by default.
 
 ```yaml
 # .moon/tasks/node.yml — every matching project inherits this
@@ -215,9 +221,8 @@ env:
   NODE_ENV: 'production'
 ```
 
-<sup>v2.5+</sup> The project controls how this merge happens (for both `env` and the inherited
-`fileGroups`) via `workspace.mergeStrategies` in its `moon.*` config, using the same strategies as
-task merging:
+The project controls how this merge happens (for both `env` and the inherited `fileGroups`) via
+`workspace.mergeStrategies` in its `moon.*` config, using the same strategies as task merging:
 
 ```yaml
 # moon.yml
@@ -244,11 +249,14 @@ workspace:
 
 ```bash
 # See which config files contributed to the task
-cat .moon/cache/states/<project>/snapshot.json
+moon project <project> --json
 ```
 
-The snapshot's `inherited.layers` maps each task ID to the ordered list of global config files that
-contributed to it, and `inherited.configs` maps each config file path to its parsed contents.
+The project's `inherited.layers` maps each task ID to the ordered list of global config files that
+contributed to it, and `inherited.configs` maps each config file path to its parsed contents. Only
+`moon project --json` includes `inherited`; other output (like `moon projects --json`,
+`moon query projects`, and the `.moon/cache/states/<project>/snapshot.json` file) only lists the
+config paths in `inheritedFrom`.
 
 ---
 
@@ -320,9 +328,9 @@ tasks:
       runInCI: 'always' # Override the preset's runInCI: false
 ```
 
-> <sup>v2.6+</sup> A persistent task with `runInCI` enabled is still only ran in CI for the tasks
-> that depend on it, or when explicitly passed as a target — never on its own (like when `moon ci`
-> detects it as affected). See [Persistent tasks](#persistent-tasks-blocking-the-pipeline).
+> A persistent task with `runInCI` enabled is still only ran in CI for the tasks that depend on it,
+> or when explicitly passed as a target — never on its own (like when `moon ci` detects it as
+> affected). See [Persistent tasks](#persistent-tasks-blocking-the-pipeline).
 
 ---
 
@@ -330,13 +338,9 @@ tasks:
 
 A persistent task (`options.persistent: true` or `preset: 'server'`) is one that runs continuously —
 a dev server, a file watcher, a background process. moon handles persistent tasks specially, as they
-never complete:
-
-- **Before v2.6**, they were collected and ran **last** as a single batch, in parallel, once every
-  other action in the pipeline had finished.
-- **In v2.6+**, they run as soon as they're reached in the action graph (once their own deps have
-  completed), alongside other tasks, and they never block the actions that come after them. A
-  persistent task also no longer holds up the persistent tasks that depend on it.
+never complete: they run as soon as they're reached in the action graph (once their own deps have
+completed), alongside other tasks, and they never block the actions that come after them, including
+the persistent tasks that depend on them.
 
 ### The problem
 
@@ -344,7 +348,7 @@ If a non-persistent task lists a persistent task in `deps` as a `required` depen
 moon produces a **hard error** when tasks are built, before execution starts, as the dependent would
 never run. Which error you see depends on `runInCI`, as that's checked first:
 
-- `RunInCiDepRequirement` (`task_builder::dependency::run_in_ci_mismatch`) — the usual one in v2.6+.
+- `RunInCiDepRequirement` (`task_builder::dependency::run_in_ci_mismatch`) — the usual one.
   Persistent tasks (and `server` preset tasks) default to `runInCI: false`, while a build/test task
   defaults to `true`, so the CI mismatch is caught before the persistence problem.
 - `PersistentDepRequirement` (`task_builder::dependency::persistent_requirement`) — once `runInCI`
@@ -370,14 +374,14 @@ tasks:
 moon action-graph <project>:<task> --dot
 
 # Look for a persistent task node with edges pointing to it from other tasks
-# Dependency types are labeled in the human-readable output (v2.6+)
+# Dependency types are labeled in the human-readable output
 moon task <project>:<task>
 ```
 
 ### How to fix
 
-**Option 1 (v2.6+): Wait for it to start, then stop it.** A `wait` dependency only waits for the
-server to _start_, and a `cleanup` dependency stops it once the tests have ran (pass or fail). See
+**Option 1: Wait for it to start, then stop it.** A `wait` dependency only waits for the server to
+_start_, and a `cleanup` dependency stops it once the tests have ran (pass or fail). See
 [Task dep `type`](#task-dep-type-cleanup-and-wait).
 
 ```yaml
@@ -412,8 +416,9 @@ moon run app:dev-server
 moon run app:integration-test
 ```
 
-**Option 3 (before v2.6): Use a script that manages both.** Create a script that starts the server,
-waits for it to be ready, runs tests, then kills the server:
+**Option 3: Use a script that manages both.** Create a script that starts the server, waits for it
+to be ready, runs tests, then kills the server. Unlike a `wait` dep, this also waits for the server
+to be _ready_:
 
 ```yaml
 tasks:
@@ -423,10 +428,10 @@ tasks:
 
 ### Persistent tasks in CI and `moon check`
 
-A task that never completes keeps a CI pipeline running until it times out, so in v2.6+:
+A task that never completes keeps a CI pipeline running until it times out, so:
 
 - Persistent tasks default to `runInCI: false`, even when they define `outputs` or have a `type` of
-  `build` or `test`. Before v2.6, such a task could run in CI by default and hang the pipeline.
+  `build` or `test`.
 - When `runInCI` is explicitly enabled, a persistent task is only ran in CI for the tasks that
   depend on it (like a `wait` dependency), or when explicitly passed as a target — never on its own,
   like when `moon ci` detects it as affected.
@@ -436,10 +441,10 @@ A task that never completes keeps a CI pipeline running until it times out, so i
 
 ### Persistent deps and `runDepsInParallel: false`
 
-<sup>v2.6+</sup> When `runDepsInParallel` is disabled, a persistent dep never completes, so it's
-skipped when ordering the deps that follow it — those are ordered against the previous dep that does
-complete. Only `required` deps are ordered at all; `wait` and `cleanup` deps don't complete before
-the task runs.
+When `runDepsInParallel` is disabled, a persistent dep never completes, so it's skipped when
+ordering the deps that follow it — those are ordered against the previous dep that does complete.
+Only `required` deps are ordered at all; `wait` and `cleanup` deps don't complete before the task
+runs.
 
 Separately, an ordering edge that would form a cycle — because the configured order contradicts a
 dependency between the deps themselves — is skipped, so the dependency wins.
@@ -506,8 +511,7 @@ to pass the task's **resolved input files** instead (globs expanded, limited to 
 `ignoreProjectBoundary` is set, then narrowed by `filter`) — with the default `**/*` inputs, that's
 every file in the project.
 
-> **Note:** The v1 option `affectedPassInputs` was removed in v2. Use
-> `affectedFiles.passInputsWhenNoMatch` instead.
+Files matched only by an `affectedOnly` input are never passed as affected files.
 
 ### Key point
 
@@ -607,15 +611,15 @@ are built (`RunInCiDepRequirement`), on every command and locally too, not just 
 **`'always'`** — the task always runs in CI regardless of affected status. Useful for tasks like
 `deploy` that should run on every merge to main, even if no inputs changed.
 
-**Persistent tasks** <sup>v2.6+</sup> — default to `false` regardless of their type, and when
-enabled, only run for the tasks that depend on them, or when explicitly targeted. See
+**Persistent tasks** — default to `false` regardless of their type, and when enabled, only run for
+the tasks that depend on them, or when explicitly targeted. See
 [Persistent tasks in CI](#persistent-tasks-in-ci-and-moon-check).
 
 **A CI task depending on a non-CI task** — raises `RunInCiDepRequirement`
-(`task_builder::dependency::run_in_ci_mismatch`). In v2.6+, the error lists the three fixes: enable
-`runInCI` for the dependency (both run in CI), set it to `'skip'` for the dependency (the task runs
-in CI without it), or disable it for the task (neither runs in CI). A persistent dependency hits
-this by default, as its `runInCI` defaults to `false`.
+(`task_builder::dependency::run_in_ci_mismatch`). The error lists the three fixes: enable `runInCI`
+for the dependency (both run in CI), set it to `'skip'` for the dependency (the task runs in CI
+without it), or disable it for the task (neither runs in CI). A persistent dependency hits this by
+default, as its `runInCI` defaults to `false`.
 
 ### How to detect
 
@@ -623,17 +627,17 @@ this by default, as its `runInCI` defaults to `false`.
 moon task <project>:<task> --json | grep -i runinci
 # Also check state.setRunInCi — true means runInCI was set explicitly, by a
 # preset, or forced off by `interactive: true`; the key is omitted entirely when
-# it defaulted from the task type (build/test → run in CI), and in v2.6+ also
-# from persistence (persistent → off)
+# it defaulted from the task type (build/test → run in CI), or from persistence
+# (persistent → off). `options.runInCI` itself is omitted when it's the default
 ```
 
 ---
 
 ## `onFailure: allow` hiding errors
 
-When `options.onFailure` is `allow` (`allowFailure: true` before v3), a failing command no longer
-fails the pipeline: the failure is still recorded and displayed for the task itself, but downstream
-work continues and moon exits successfully, so the failure is easy to overlook.
+When `options.onFailure` is `allow`, a failing command no longer fails the pipeline: the failure is
+still recorded and displayed for the task itself, but downstream work continues and moon exits
+successfully, so the failure is easy to overlook.
 
 ```yaml
 tasks:
@@ -646,23 +650,27 @@ tasks:
 This is intentional for advisory tasks. But if it's inherited from a global task and the user
 doesn't realize it's set, real errors go unnoticed.
 
-**Gotcha with deps:** A task **cannot** depend on a task with `onFailure: allow` — the task builder
-rejects the configuration with a hard `AllowFailureDepRequirement` error, because a failing
-dependency would let the dependent task run with incorrect results. If a task suddenly errors at
-graph-build time after someone allowed an upstream task to fail, this is why.
+**Gotcha with deps:** A task **cannot** depend on a task with `onFailure: allow` (except as a
+`cleanup` dep) — the task builder rejects the configuration with a hard `AllowFailureDepRequirement`
+error (`task_builder::dependency::no_allowed_failures`), because a failing dependency would let the
+dependent task run with incorrect results. If a task suddenly errors at graph-build time after
+someone allowed an upstream task to fail, this is why.
 
 ### How to detect
 
 ```bash
 moon task <project>:<task> --json
-# Check options.onFailure (options.allowFailure before v3)
+# Check options.onFailure (omitted when not set)
 ```
 
-### `onFailure: expect` <sup>v2.6+</sup>
+A task's `onFailure` overrides an inherited value, so check the global `.moon/tasks/**/*` configs
+and the project's `taskOptions` when it's set unexpectedly.
 
-The stricter alternative for known-broken checks (`expectFailure: true` in v2.6): the task passes
-when its command fails, and fails with `task_runner::unexpected_pass` once the command passes,
-prompting the setting to be removed. Unlike `allow`, other tasks can depend on it. Surprises:
+### `onFailure: expect`
+
+The stricter alternative for known-broken checks: the task passes when its command fails, and fails
+with `task_runner::unexpected_pass` once the command passes, prompting the setting to be removed.
+Unlike `allow`, other tasks can depend on it. Surprises:
 
 - Exit codes `126`/`127` (command not executable/found), `129`-`192` (killed by a signal), timeouts,
   and signals fail with `task_runner::unexpected_failure`, so a typo in the command is not an
@@ -670,44 +678,71 @@ prompting the setting to be removed. Unlike `allow`, other tasks can depend on i
 - The task is never cached (`options.cache` is forced to `false`), and is not retried after an
   expected failure or an unexpected pass.
 - Combining it with `persistent`, including through `taskOptions` defaults or a preset, is a task
-  build error (`ExpectFailureConflict`). In v2.6, combining `expectFailure` with `allowFailure` was
-  also an error, while in v3 a task's `onFailure` overrides the inherited value.
+  build error (`ExpectFailureConflict`, `task_builder::options::expect_failure_conflict`), as a
+  persistent task never exits.
 
 ---
 
-## `mutex` contention
+## `lock` contention
 
-The `mutex` option ensures only one task with that mutex name runs at a time, even across different
-projects. This prevents concurrent access to shared resources (like a database or a shared port).
+The `lock` option limits how many tasks with the same lock run at a time, even across different
+projects. This prevents concurrent access to shared resources (like a database or a shared port). It
+takes an object with a `type` and a `name`:
+
+| Type        | Allows                                                                         |
+| ----------- | ------------------------------------------------------------------------------ |
+| `mutex`     | 1 task at a time, within the current moon process                              |
+| `file`      | 1 task at a time, across **all** moon processes running in the workspace       |
+| `semaphore` | Up to `permits` tasks at a time (default `8`), within the current moon process |
 
 ```yaml
 tasks:
   integration-test:
     command: 'vitest --run'
     options:
-      mutex: 'database' # Only one test suite hits the DB at a time
+      lock:
+        type: 'mutex'
+        name: 'database' # Only one test suite hits the DB at a time
 ```
 
 ### Problems
 
-**Unexpected serialization:** If multiple tasks share a mutex, they run one at a time instead of in
-parallel. This can make the pipeline much slower than expected.
+**Unexpected serialization:** If multiple tasks share a lock, they run one at a time (or `permits`
+at a time) instead of in parallel. This can make the pipeline much slower than expected.
 
-**Combined with deps:** If task A (mutex: "x") depends on task B (mutex: "x"), and both need to run,
-B acquires the mutex, completes, then A acquires it. This is fine. (Dependency cycles never get this
-far — the action graph rejects them with a "dependency cycle has been detected" error.)
+**Tasks that should share a lock don't:** Tasks only share a lock when its `type`, `name`, and
+`permits` all match. A `mutex` and a `file` lock with the same name, or two semaphores with
+different `permits`, are separate locks that never block each other.
+
+**`mutex` doesn't protect against other moon processes:** a `mutex` or `semaphore` only exists
+within one moon process, so two moon commands running at once (like in two terminals) can run tasks
+with the same lock concurrently. Use a `file` lock for resources shared across processes.
+
+**A `file` lock held by another process:** a task with a `file` lock waits while any other moon
+process in the workspace holds it, like a long-running `moon run` in another terminal. The lock file
+is `.moon/cache/locks/task-<name>.lock`, and is removed when released.
+
+**Combined with deps:** If task A (lock "x") depends on task B (lock "x"), and both need to run, B
+acquires the lock, completes, then A acquires it. This is fine. (Dependency cycles never get this
+far — the task graph rejects them with an "…would introduce a cycle" error.)
 
 **Combined with long-running tasks:** the lock is held for the task's entire command, so a
-persistent task — or <sup>v2.6+</sup> a `wait` dep — that shares a mutex with another task never
-releases it. A task that waits on a server with the same mutex blocks forever (and the `cleanup`
-that would stop the server never runs). Don't put a mutex on servers that other tasks run alongside.
+persistent task — or a `wait` dep — that shares a lock with another task never releases it. A task
+that waits on a server with the same lock blocks forever (and the `cleanup` that would stop the
+server never runs). Don't put a lock on servers that other tasks run alongside.
 
 ### How to detect
 
 ```bash
 moon task <project>:<task> --json
-# Check options.mutex — see if multiple tasks share the same value
+# Check options.lock — see if multiple tasks share the same type and name
+
+moon run <project>:<task> --log debug 2>&1 | grep -i "task lock"
+# "Waiting to acquire task lock" without "Acquired task lock" → another task holds it
 ```
+
+The time spent waiting is recorded as a `lock-acquisition` operation in the run report
+(`.moon/cache/runReport.json`).
 
 ---
 
@@ -726,7 +761,9 @@ tasks:
 ```
 
 If a task is timing out, check whether the timeout is too aggressive for the workload. On CI with
-slower machines, you may need a longer timeout. The same timeout also applies to each `checks`
+slower machines, you may need a longer timeout. Tasks run in a process group (Unix) or job object
+(Windows) of their own, so a timeout terminates every process the task started, not just the command
+itself (interactive tasks aren't contained on Unix). The same timeout also applies to each `checks`
 script individually — with surprising outcomes: a timed-out `requirement` counts as **passing**, a
 timed-out `condition` counts as not-passed (the task runs), and a timed-out `fingerprint`
 contributes nothing to the hash. None of them error.
@@ -747,11 +784,10 @@ tasks:
 If a task "sometimes passes," check if `retryCount` is set — the task might be flaky but passing on
 retries. Note `retryCount: 2` means up to 3 total attempts.
 
-<sup>v2.6+</sup> A task is no longer retried once the pipeline has been aborted (because another
-task failed) or interrupted (like with Ctrl+C), and a task that hadn't started its command yet (it
-was still hashing, or waiting on a `mutex`) doesn't start it. Before v2.6, these could spawn
-processes that were never terminated and kept running after moon exited — if a user reports orphan
-processes on an older version, this is a likely cause.
+A task is not retried once the pipeline has been aborted (because another task failed) or
+interrupted (like with Ctrl+C), and a task that hadn't started its command yet (it was still
+hashing, or waiting on a `lock`) doesn't start it. When the pipeline is aborted or interrupted,
+running tasks are terminated along with the processes they started.
 
 ---
 
@@ -759,8 +795,10 @@ processes on an older version, this is a likely cause.
 
 The `os` option restricts a task to specific operating systems. On a non-matching platform the task
 isn't removed — its command is rewritten to `noop` at build time (args, script, and outputs
-cleared), so it runs as a passing no-op. `moon task <target> --json` showing `command: noop` when
-you configured something else is the giveaway.
+cleared), and the task is **skipped** before it's hashed, so it's never cached or hydrated. Its
+dependents still run, as a task skipped for another OS counts as complete.
+`moon task <target> --json` showing `command: noop` when you configured something else is the
+giveaway, and the debug log shows "Skipping task as it's for another operating system".
 
 ```yaml
 tasks:
@@ -794,25 +832,17 @@ If the user reports "my task runs but I see no output," check `outputStyle`. A v
 
 The `server` and `utility` presets both set `outputStyle: 'stream'`.
 
-### Primary vs transitive targets
+### Primary and transitive targets
 
-<sup>v2.4.3+</sup> `outputStyle` only applies to **transitive** targets (deps of what was
-requested). **Primary** targets — those explicitly passed on the command line — always display their
-output, regardless of the configured style. (Before v2.4.3, the style applied to primary targets
-too.) So the same task can show output in `moon run app:build` but not when it runs as a dep of
-another target.
+`outputStyle` applies to **every** target: both primary targets (those explicitly passed on the
+command line) and transitive targets (deps of what was requested). So a task with
+`outputStyle: 'none'` shows nothing even in `moon run app:build`.
 
-- <sup>v2.6+</sup> Enabling `experiments.explicitTaskOutputStyle` (or
-  `MOON_EXPERIMENT_EXPLICIT_TASK_OUTPUT_STYLE`) applies the configured style to primary targets as
-  well — check for it when a primary target's output is unexpectedly hidden.
-- <sup>v2.6+</sup> The `--output-style <style>` option on `moon run`, `moon ci`, `moon check`, and
-  `moon exec` overrides the style for **all** tasks in that run, including primary targets. For
-  example, `moon ci --output-style buffer-only-failure` keeps passing tasks quiet. Check the CI
-  script for this flag before blaming the task config.
+- The `--output-style <style>` option on `moon run`, `moon ci`, `moon check`, and `moon exec`
+  overrides the style for **all** tasks in that run. For example,
+  `moon ci --output-style buffer-only-failure` keeps passing tasks quiet. Check the CI script for
+  this flag before blaming the task config.
 - Interactive tasks always stream, as they must stay attached to the terminal.
-- In v2.5.2 through the last v2.5 release, a primary target's `outputStyle` was incorrectly applied
-  in CI, or when the task was hydrated from the cache (fixed in v2.6) — so on those versions,
-  primary output going missing in CI is a known issue rather than a config mistake.
 
 ---
 
@@ -837,10 +867,10 @@ At runtime, moon checks staleness in two places:
   shortcut is skipped and the task re-executes. The last run time is updated on **every** run,
   including cache hits — so a task that's ran more often than its lifetime (with its outputs still
   on disk) never goes stale this way.
-- **Archive file:** if the `.tar.gz` archive in `.moon/cache/outputs/` is older than the lifetime,
-  it isn't hydrated from — but moon then falls through to the other storage backends (the local CAS
-  when `casOutputsCache` is enabled, and the remote cache), which aren't checked against the
-  lifetime. So with those enabled, a stale archive can still result in a cache hit.
+- **Cached manifest:** if the cached outputs found in the local or remote cache were stored longer
+  ago than the lifetime, they aren't hydrated, and the task re-executes ("Cache skip, a lifetime has
+  been configured and the cached manifest is stale"). A manifest without a stored time counts as
+  fresh.
 
 `moon clean` does **not** read `cacheLifetime` — it has its own `--lifetime <duration>` option
 (default `7 days`).
@@ -864,8 +894,6 @@ any "just bust the cache" scenario.
 ---
 
 ## Task tags and `#tag` targets
-
-Available in v2.3+.
 
 Tasks can declare `tags` for categorization. Targets can then reference tasks by tag using `#`:
 
@@ -913,13 +941,13 @@ more. If `options.mergeTags: 'replace'` is set, the project's tags replace the g
 can silently drop tags you expected to inherit. Check `options.mergeTags` in
 `moon task <target> --json`.
 
-**Tag vs project tag confusion** <sup>MQL</sup>
+**Tag vs project tag confusion (MQL)**
 
-MQL has two tag fields: `projectTag` (with `tag` as a legacy alias) matches **project** tags, while
-`taskTag` <sup>v2.3+</sup> matches **task** tags. On **task** queries, only `taskTag` works —
-`projectTag`/`tag` (like every other project field) silently match **nothing**, so
-`moon query tasks "tag=quality"` returns no tasks at all. To filter tasks by their project's tags,
-query the projects instead, or use `--project <regex>`.
+MQL has two tag fields: `projectTag` (with `tag` as an alias) matches **project** tags, while
+`taskTag` matches **task** tags. On **task** queries, only `taskTag` works — `projectTag`/`tag`
+(like every other project field) silently match **nothing**, so `moon query tasks "tag=quality"`
+returns no tasks at all. To filter tasks by their project's tags, query the projects instead, or use
+`--project <regex>`.
 
 The MQL query is a **positional** argument — there's no `--query` flag on `moon query`.
 
@@ -930,18 +958,12 @@ moon query projects "projectTag=frontend"       # projects by project tag
 moon query projects "taskTag=quality"           # projects containing a task tagged quality
 ```
 
-> In v2.3–v2.4, **no** tag field worked on task queries — the task matcher silently dropped them
-> all, matching nothing (this also broke task tag glob targets like `:#tag-*`). v2.5 fixed `taskTag`
-> only. On older versions, use the `--tags` flag.
-
 ---
 
 ## Task dep `cacheStrategy`
 
-Available in v2.3+.
-
-Each entry in `deps` can declare a `cacheStrategy` that controls whether the dep contributes to the
-current task's hash. The full breakdown is in `cache-issues.md` —
+Each `required` entry in `deps` can declare a `cacheStrategy` that controls whether the dep
+contributes to the current task's hash. The full breakdown is in `cache-issues.md` —
 [Dependency cache strategies](./cache-issues.md#dependency-cache-strategies). The summary:
 
 | Strategy    | This task's cache invalidates when…                   |
@@ -950,17 +972,15 @@ current task's hash. The full breakdown is in `cache-issues.md` —
 | `'ignored'` | …never. Dep is a sequencing edge only.                |
 | `'outputs'` | …the dep's output files change.                       |
 
-### The default changed in v2.3
+### The default
 
-When `cacheStrategy` is omitted, the default is now chosen based on whether the dep declares
-outputs:
+When `cacheStrategy` is omitted, the default is chosen based on whether the dep declares outputs:
 
-- Dep **with** outputs → `'hash'` (same as before).
-- Dep **without** outputs → `'ignored'` (was `'hash'` before).
+- Dep **with** outputs → `'hash'`.
+- Dep **without** outputs → `'ignored'`.
 
-If you upgraded from v2.2 and downstream tasks stop invalidating when an upstream `lint` / `test` /
-`typecheck` (no outputs) changes, this is why. Set `cacheStrategy: 'hash'` explicitly to restore the
-old behavior:
+So downstream tasks don't invalidate when an upstream `lint` / `test` / `typecheck` (no outputs)
+changes. Set `cacheStrategy: 'hash'` explicitly when they should:
 
 ```yaml
 tasks:
@@ -980,8 +1000,6 @@ moon task <project>:<task> --json
 ---
 
 ## Task dep `type`: `cleanup` and `wait`
-
-Available in v2.6+.
 
 Each entry in `deps` has a `type` that controls **when** the dep runs in relation to the task:
 
@@ -1035,7 +1053,7 @@ Other reasons a cleanup won't run:
   run. Cleanups should be self-contained.
 
 Shared cleanups (same `args`/`env`) run once, after all of the tasks that depend on them. They also
-still run when the task's deps don't, like with `--no-dependencies` <sup>v3.0+</sup>.
+still run when the task's deps don't, like with `--no-dependencies`.
 
 ### Wait dep problems
 
@@ -1077,8 +1095,6 @@ moon action-graph <project>:<task> --dot
 ---
 
 ## Task checks
-
-Available in v2.4+.
 
 A task's `checks` field is a list of shell scripts that run **before** the task. Each check has a
 type that determines what happens based on the script's exit code. A check defined as a plain string
@@ -1127,6 +1143,8 @@ common source of "my task never runs" confusion.
 - Checks of the same phase execute in **parallel**, not in declaration order — don't rely on one
   check's side effects in another.
 - The task's `options.timeout` also applies to each check script individually.
+- Like tasks, checks run in a process group (Unix) or job object (Windows) of their own, so the
+  processes they start are terminated with them.
 
 ### Common surprises
 
@@ -1174,9 +1192,7 @@ moon task <project>:<task> --json
 
 ## Project-level `taskOptions`
 
-Available in v2.4+.
-
-A project's `moon.*` config can now define a top-level `taskOptions` block that applies default
+A project's `moon.*` config can define a top-level `taskOptions` block that applies default
 [task options](https://moonrepo.dev/docs/config/project#options) to **every task in that project**,
 which each task can still override.
 
@@ -1198,13 +1214,13 @@ tasks:
 
 ### Why it matters for debugging
 
-This is a **new inheritance layer**. When a task option isn't what you expect, and it isn't set on
-the task itself or in a global `.moon/tasks/*` file, check the project's `taskOptions`. The
-inheritance order is:
+This is an **inheritance layer** that's easy to forget. When a task option isn't what you expect,
+and it isn't set on the task itself or in a global `.moon/tasks/*` file, check the project's
+`taskOptions`. The inheritance order is:
 
 0. The task's `preset`, if any (the base that everything below overrides).
-1. Global `.moon/tasks/*` `taskOptions` (workspace-wide defaults, since v1.20).
-2. Project `moon.*` `taskOptions` <sup>v2.4+</sup> (project-wide defaults).
+1. Global `.moon/tasks/*` `taskOptions` (workspace-wide defaults).
+2. Project `moon.*` `taskOptions` (project-wide defaults).
 3. Per-task `options` — first those of the inherited global task definition (`tasks:` in
    `.moon/tasks/*`), then the project's own task (most specific, wins).
 
@@ -1215,12 +1231,49 @@ project's `taskOptions`, so a project-level default can appear to be ignored for
 # See the fully resolved options after all layers merge
 moon task <project>:<task> --json
 
-# See which config files/layers contributed
-cat .moon/cache/states/<project>/snapshot.json
+# See which config files/layers contributed (inherited.layers)
+moon project <project> --json
 ```
 
-If a task unexpectedly stopped caching, retries, or picked up a `mutex`/`timeout`, a project-level
+If a task unexpectedly stopped caching, retries, or picked up a `lock`/`timeout`, a project-level
 `taskOptions` is a likely culprit that's easy to overlook because it lives outside the `tasks:` map.
+
+---
+
+## `affectedOnly` inputs
+
+An input with `affectedOnly` enabled is only used to determine whether the task is **affected**.
+It's excluded from the task's hash and from its affected files (`affectedFiles` and
+`MOON_AFFECTED_FILES`). It's supported by file, glob, file group, and project inputs, as an object
+field or a URI query:
+
+```yaml
+tasks:
+  build:
+    command: 'vite build'
+    inputs:
+      - 'src/**/*'
+      - file: '/pnpm-workspace.yaml'
+        affectedOnly: true
+      - 'glob://docs/**/*.md?affectedOnly'
+```
+
+### Common surprises
+
+**Changing an `affectedOnly` file doesn't invalidate the cache:** the task runs under `--affected`,
+but its hash is the same, so it hits the cache. Only use `affectedOnly` for files whose contents
+don't change the task's results. A file that another (hashed) input also matches is still hashed.
+
+**A task is affected by a manifest or lockfile it doesn't list:** tasks inherit an `affectedOnly`
+parent traversal glob for their toolchains' manifests and lockfiles, in the project root or any
+parent directory up to the workspace root, like `.../{Cargo.lock,Cargo.toml}`. So a change to the
+root `package.json` or lockfile of a JavaScript workspace affects every task that uses the
+JavaScript toolchains. Tasks with `inputs: []` don't inherit them, and a toolchain can opt out.
+
+```bash
+moon task <project>:<task> --json
+# Inspect `inputFiles`, `inputGlobs`, and the `affectedOnly` flag of each
+```
 
 ---
 
@@ -1230,28 +1283,28 @@ moon's task builder validates configuration at build time and produces specific 
 one of these, here's what it means:
 
 **`PersistentDepRequirement`** — a non-persistent task has a `required` dep on a persistent task.
-This is always a configuration error because the persistent task never finishes. Fix: in v2.6+,
-change the dep to `type: 'wait'`; otherwise remove the dependency or restructure the task graph. If
-the task runs in CI, the CI check fires first (`RunInCiDepRequirement`), and still applies to `wait`
-deps — also enable `runInCI` on the persistent dep (or set it to `'skip'`), or disable `runInCI` on
-the task.
+This is always a configuration error because the persistent task never finishes
+(`task_builder::dependency::persistent_requirement`). Fix: change the dep to `type: 'wait'`, or
+remove the dependency or restructure the task graph. If the task runs in CI, the CI check fires
+first (`RunInCiDepRequirement`), and still applies to `wait` deps — also enable `runInCI` on the
+persistent dep (or set it to `'skip'`), or disable `runInCI` on the task.
 
-**`AllowFailureDepRequirement`** — a task depends on a task with `onFailure: allow`. This is a hard
-error: moon rejects the configuration, because a failing dependency would still let the dependent
-task run, producing incorrect results. <sup>v2.6+</sup> `cleanup` deps are exempt, as they run after
-the task.
+**`AllowFailureDepRequirement`** (`task_builder::dependency::no_allowed_failures`) — a task depends
+on a task with `onFailure: allow`. This is a hard error: moon rejects the configuration, because a
+failing dependency would still let the dependent task run, producing incorrect results. `cleanup`
+deps are exempt, as they run after the task.
 
-**`ExpectFailureConflict`** <sup>v2.6+</sup> — a task sets `onFailure: expect` and is `persistent`
-(possibly inherited from `taskOptions` defaults or a preset). In v2.6, `expectFailure` also
-conflicted with `allowFailure`. Fix: disable the other option for that task.
+**`ExpectFailureConflict`** (`task_builder::options::expect_failure_conflict`) — a task sets
+`onFailure: expect` and is `persistent` (possibly inherited from `taskOptions` defaults or a
+preset). Fix: disable one of them for that task.
 
-**`RunInCiDepRequirement`** — a task that runs in CI depends on a task that doesn't run in CI
-(`runInCI: false`). The dependency won't execute in CI, so the dependent task may fail or produce
-incorrect results. In v2.6+, the error lists how to resolve it (see
+**`RunInCiDepRequirement`** (`task_builder::dependency::run_in_ci_mismatch`) — a task that runs in
+CI depends on a task that doesn't run in CI (`runInCI: false`). The dependency won't execute in CI,
+so the dependent task may fail or produce incorrect results. The error lists how to resolve it (see
 [`runInCI` variants](#runinci-variants)), and persistent deps hit it by default.
 
-**Dependency type errors** <sup>v2.6+</sup> — raised for invalid `cleanup`/`wait` relationships
-(diagnostic codes under `task_builder::dependency::`):
+**Dependency type errors** — raised for invalid `cleanup`/`wait` relationships (diagnostic codes
+under `task_builder::dependency::`):
 
 - `persistent_cleanup_dep` — a persistent task used as a `cleanup` dep (it would never complete).
 - `persistent_cleanup_task` — a persistent task with a `cleanup` dep (it never completes, so the
@@ -1275,5 +1328,5 @@ project or global scope.
 **`UnknownDepTarget`** — a `deps` entry references a target that doesn't exist. Check for typos in
 the project or task name.
 
-**"a shell script is required for a task check"** <sup>v2.4+</sup> — a `checks` entry has an empty
-or whitespace-only `script`. Every check must define a non-empty shell script.
+**"a shell script is required for a task check"** — a `checks` entry has an empty or whitespace-only
+`script`. Every check must define a non-empty shell script.

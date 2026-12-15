@@ -7,7 +7,7 @@ import VersionLabel from '@site/src/components/Docs/VersionLabel';
 <VersionLabel version="2.0.0" header />
 
 Use the `moon hash` command to inspect the contents and sources of a generated hash, also known as
-the hash manifest. This is extremely useful in debugging task inputs.
+the hash fingerprint. This is extremely useful in debugging task inputs.
 
 ```shell
 $ moon hash 0b55b234f1018581c45b00241d7340dc648c63e639fbafdaf85a4cd7e718fdde
@@ -16,8 +16,10 @@ $ moon hash 0b55b234f1018581c45b00241d7340dc648c63e639fbafdaf85a4cd7e718fdde
 $ moon hash 0b55b234
 ```
 
-By default, this will output the contents of the hash manifest (which is JSON), and the fully
-qualified resolved hash.
+By default, this will output the contents of the hash fingerprint (which is JSON), and the fully
+qualified resolved hash. As of v3, fingerprints are stored in the local objects store
+(`.moon/cache/objects`), and are removed by [`moon clean`](./clean) once older than the cache
+lifetime.
 
 ```json
 Hash: 0b55b234f1018581c45b00241d7340dc648c63e639fbafdaf85a4cd7e718fdde

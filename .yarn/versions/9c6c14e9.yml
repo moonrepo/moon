@@ -1,6 +1,8 @@
 releases:
-  "@moonrepo/report": patch
-  "@moonrepo/visualizer": patch
+  "@moonrepo/report": major
+  "@moonrepo/types": major
+  "@moonrepo/visualizer": minor
 
 declined:
-  - "@moonrepo/types"
+  - "moon-console"
+  - "website"

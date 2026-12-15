@@ -80,7 +80,7 @@ been installed yet, it will be installed automatically when running a task.
 
 ```yaml title=".moon/toolchains.yml" {2}
 proto:
-  version: '0.63.1'
+  version: '0.65.0'
 ```
 
 ## Shared
@@ -198,17 +198,19 @@ This toolchain requires the [`node`](#node) toolchain to also be enabled.
 
 :::
 
-## `unstable_nub`<VersionLabel version="2.5.0" />
+## `nub`<VersionLabel version="3.0.0" />
 
-Run `moon toolchain info unstable_nub` for all available settings.
+Run `moon toolchain info nub` for all available settings.
 
 :::info
 
-This toolchain requires the [`javascript`](#javascript) toolchain to also be enabled. Unlike other
-package managers, it does _not_ require the [`node`](#node) toolchain, as
-[nub](https://nubjs.com) is a standalone binary.
+This toolchain requires the [`node`](#node) toolchain to also be enabled, like the other package
+managers. Inferred Nub tasks also run with the `node` toolchain, so tasks that you write that run
+`nub` should include `toolchains: ['node']`.
 
 :::
+
+> This toolchain was named `unstable_nub` in v2.5 and v2.6.
 
 ## `pnpm`
 
@@ -234,47 +236,71 @@ This toolchain requires the [`node`](#node) toolchain to also be enabled.
 
 Run `moon toolchain info typescript` for all available settings.
 
+## .NET
+
+## `dotnet`<VersionLabel version="3.0.0" />
+
+Run `moon toolchain info dotnet` for all available settings.
+
+The .NET toolchain supports C#, F#, and Visual Basic projects (`*.csproj`, `*.fsproj`, and
+`*.vbproj`), and solution files. It evaluates every project with MSBuild to infer project
+dependencies (from `ProjectReference`s), and `build`, `test`, `run`, and `publish` tasks, and
+installs dependencies with `dotnet restore`. When a `version` is configured, the .NET SDK is
+installed with proto.
+
+```yaml title=".moon/toolchains.yml"
+dotnet:
+  version: '10.0.100'
+```
+
 ## Python
 
-## `unstable_python`
+## `python`<VersionLabel version="3.0.0" />
 
-Run `moon toolchain info unstable_python` for all available settings.
+Run `moon toolchain info python` for all available settings.
 
-## `unstable_pip`
+## `pip`<VersionLabel version="3.0.0" />
 
-Run `moon toolchain info unstable_pip` for all available settings.
-
-:::info
-
-This toolchain requires the [`unstable_python`](#unstable_python) toolchain to also be enabled.
-
-:::
-
-## `unstable_poetry`
-
-Run `moon toolchain info unstable_poetry` for all available settings.
+Run `moon toolchain info pip` for all available settings.
 
 :::info
 
-This toolchain requires the [`unstable_python`](#unstable_python) toolchain to also be enabled.
+This toolchain requires the [`python`](#python) toolchain to also be enabled.
 
 :::
 
-## `unstable_uv`
+## `poetry`<VersionLabel version="3.0.0" />
 
-Run `moon toolchain info unstable_uv` for all available settings.
+Run `moon toolchain info poetry` for all available settings.
 
 :::info
 
-This toolchain requires the [`unstable_python`](#unstable_python) toolchain to also be enabled.
+This toolchain requires the [`python`](#python) toolchain to also be enabled.
 
 :::
+
+## `uv`<VersionLabel version="3.0.0" />
+
+Run `moon toolchain info uv` for all available settings.
+
+:::info
+
+This toolchain requires the [`python`](#python) toolchain to also be enabled.
+
+:::
+
+> These toolchains were named `unstable_python`, `unstable_pip`, `unstable_poetry`, and
+> `unstable_uv` in v2. The `unstable_` identifiers no longer resolve to a built-in plugin, so run
+> [`moon migrate v3`](../commands/migrate/v3) to rename them.
 
 ## Ruby
 
-## `unstable_ruby`
+## `ruby`<VersionLabel version="3.0.0" />
 
-Run `moon toolchain info unstable_ruby` for all available settings.
+Run `moon toolchain info ruby` for all available settings.
+
+> This toolchain was named `unstable_ruby` in v2. The `unstable_` identifier no longer resolves to a
+> built-in plugin, so run [`moon migrate v3`](../commands/migrate/v3) to rename it.
 
 ## Rust
 

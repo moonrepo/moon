@@ -29,7 +29,7 @@
     "build": "vp pack"
   },
   "engines": {
-    "node": ">=18.12.0"
+    "node": ">=22.24.0"
   },
   "exports": {
     ".": "./cjs/index.cjs",

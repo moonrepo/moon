@@ -1,4 +1,6 @@
 use crate::ManifestError;
+#[cfg(target_os = "linux")]
+use crate::open_writers::{ExecutableFile, wait_for_open_writers};
 use crate::task_manifest::{TaskManifest, TaskManifestFile};
 use moon_blob::grant_owner_write_access;
 use moon_common::path::{WorkspaceRelativePath, clean_components};
@@ -10,6 +12,9 @@ use std::path::{Path, PathBuf};
 pub struct TaskManifestUnpacker<'owner> {
     manifest: &'owner TaskManifest,
     workspace_root: PathBuf,
+
+    #[cfg(target_os = "linux")]
+    executable_files: Vec<ExecutableFile>,
 }
 
 impl<'owner> TaskManifestUnpacker<'owner> {
@@ -17,10 +22,12 @@ impl<'owner> TaskManifestUnpacker<'owner> {
         Self {
             manifest,
             workspace_root,
+            #[cfg(target_os = "linux")]
+            executable_files: vec![],
         }
     }
 
-    pub fn unpack(self) -> miette::Result<()> {
+    pub fn unpack(mut self) -> miette::Result<()> {
         for file in &self.manifest.files {
             if file.digest.is_none() {
                 continue;
@@ -45,34 +52,16 @@ impl<'owner> TaskManifestUnpacker<'owner> {
             )?;
         }
 
+        // Tasks that depend on these outputs may execute them as soon as we return,
+        // which fails while a process spawned by another task has them open
         #[cfg(target_os = "linux")]
-        self.wait_for_executable_files()?;
-
-        Ok(())
-    }
-
-    // Tasks that depend on these outputs may execute them as soon as we return,
-    // which fails while a process spawned by another task has them open
-    #[cfg(target_os = "linux")]
-    fn wait_for_executable_files(&self) -> miette::Result<()> {
-        let mut output_paths = vec![];
-
-        for file in &self.manifest.files {
-            // Without a mode, the file inherits the permissions of its source
-            if file.digest.is_some()
-                && (file.is_executable || file.unix_mode.is_none_or(|mode| mode & 0o111 != 0))
-            {
-                output_paths.push(self.resolve_abs_path(&file.path)?);
-            }
-        }
-
-        crate::open_writers::wait_for_open_writers(&output_paths);
+        wait_for_open_writers(self.executable_files);
 
         Ok(())
     }
 
     fn write_output_file(
-        &self,
+        &mut self,
         output_path: PathBuf,
         file: &TaskManifestFile,
     ) -> miette::Result<()> {
@@ -105,6 +94,13 @@ impl<'owner> TaskManifestUnpacker<'owner> {
 
         if let Some(modified) = &file.modified_at {
             fd.set_modified(*modified).map_err(map_error)?;
+        }
+
+        // Without a mode, the file inherits the permissions of its source
+        #[cfg(target_os = "linux")]
+        if file.is_executable || file.unix_mode.is_none_or(|mode| mode & 0o111 != 0) {
+            self.executable_files
+                .push(ExecutableFile::new(&output_path, file.unix_mode));
         }
 
         #[cfg(unix)]

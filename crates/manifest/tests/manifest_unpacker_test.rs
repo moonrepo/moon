@@ -231,7 +231,7 @@ mod executables {
     use super::*;
     use std::io;
     use std::os::unix::process::CommandExt;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
 
@@ -280,7 +280,8 @@ mod executables {
                 .map(|_| {
                     let _ = std::fs::remove_file(&output_path);
 
-                    unpack(sandbox, &manifest).map(|_| Command::new(&output_path).status())
+                    unpack(sandbox, &manifest)
+                        .map(|_| Command::new(&output_path).stdin(Stdio::null()).status())
                 })
                 .collect::<Vec<_>>();
 
@@ -333,6 +334,36 @@ mod executables {
         );
 
         assert!(errors.is_empty(), "{} failed: {errors:?}", errors.len());
+    }
+
+    // This can only fail for a regular user, as root can read any file
+    #[test]
+    fn can_execute_a_file_that_is_not_readable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = create_empty_sandbox();
+
+        // A script has to be readable, so use a binary, which can be padded
+        let mut binary = std::fs::read("/bin/sh").unwrap();
+        binary.resize(binary.len().max(1024 * 1024), 0);
+
+        let errors = unpack_and_execute_while_spawning(
+            &sandbox,
+            TaskManifestFile {
+                digest: digest(&binary),
+                bytes: Some(Bytes::from(binary)),
+                is_executable: true,
+                path: "out/run".into(),
+                unix_mode: Some(0o111),
+                ..Default::default()
+            },
+        );
+
+        assert!(errors.is_empty(), "{} failed: {errors:?}", errors.len());
+
+        let metadata = std::fs::metadata(sandbox.path().join("out/run")).unwrap();
+
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o111);
     }
 }
 

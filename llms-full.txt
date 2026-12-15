@@ -6859,7 +6859,9 @@ The following additional parameters are supported:
 - `passDotWhenNoResults` (`boolean`) <VersionLabel version="2.1.0" /> - When no affected files are
   found, will pass `.` instead of an empty or no value. Defaults to `true`.
 - `passInputsWhenNoMatch` (`boolean`) - When no affected files are found, will pass all configured
-  [`inputs`](#inputs) as relative file paths instead. Defaults to `false`.
+  [`inputs`](#inputs) as relative file paths instead. Files that match a glob, but are ignored via
+  the root `.gitignore`, are not passed, unless they're also an explicit file input. Defaults to
+  `false`.
 
 #### `cache`
 
@@ -9184,7 +9186,9 @@ hasher:
 
 Defines the file system walking strategy to utilize when discovering inputs to hash.
 
-- `glob` - Walks the file system using glob patterns.
+- `glob` - Walks the file system using glob patterns. Files that match the root `.gitignore`, or are
+  within a directory that does, are skipped, even when they're tracked. Nested `.gitignore` files are
+  not supported.
 - `vcs` (default) - Calls out to the [VCS](#vcs) to extract files from its working tree.
 
 ```yaml title=".moon/workspace.yml" {2}

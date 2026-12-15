@@ -23,6 +23,18 @@ $ moon project web
 - `--json` - Print the project and its configuration as JSON.
 - `--no-tasks` - Do not list tasks for the project.
 
+:::info
+
+As of v3, fields that are the default value are omitted from the JSON output, like most task
+`options`, and a project's `language`, `layer`, and `stack` when they're `unknown`. A missing field
+is its default value. The JSON output also includes an `inherited` field, the configs that the
+project inherited from [`.moon/tasks`](../config/tasks), which other commands (like
+[`moon projects --json`](./projects)) no longer include, and instead list the paths of those configs
+in an `inheritedFrom` field. The JSON includes a `dependenciesRoots` field, each with a `toolchain`,
+`root`, and `role`.
+
+:::
+
 ## Example output
 
 The following output is an example of what this command prints, using our very own

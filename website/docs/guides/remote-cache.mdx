@@ -162,7 +162,8 @@ is a great starting point.
 
 No, remote caching _does not_ store source code. It stores the
 [outputs of a task](../config/project#outputs), which is typically built and compiled code. To
-verify this, you can inspect the tar archives in `.moon/cache/outputs`.
+verify this, you can inspect the blobs in the local cache, `.moon/cache/blobs`, which uses the same
+content-addressable format as the remote cache.
 
 #### Does moon collect any personally identifiable information?
 

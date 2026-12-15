@@ -116,7 +116,9 @@ the project.
 :::info
 
 This action can be skipped by disabling the
-[`pipeline.syncProject`](../config/workspace#syncproject) setting.
+[`pipeline.syncProjects`](../config/workspace#syncprojects) setting. As of v3, the action is still
+in the graph when skipped, and still writes the project's snapshot, which tasks can reference with
+the `MOON_PROJECT_SNAPSHOT` environment variable.
 
 :::
 

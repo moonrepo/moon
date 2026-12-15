@@ -68,20 +68,20 @@ schematic = { version = "0.21.3", default-features = false, features = [
 serial_test = "4.0.1"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
-starbase = { version = "0.13.4", features = ["clap", "miette"] }
-starbase_archive = { version = "0.14.8", default-features = false, features = [
+starbase = { version = "0.13.5", features = ["clap", "miette"] }
+starbase_archive = { version = "0.14.10", default-features = false, features = [
   "miette",
   "tar-all",
   "zip-all",
 ] }
-starbase_args = { version = "0.1.16" }
-starbase_console = { version = "0.7.1", features = ["miette"] }
-starbase_id = { version = "0.5.1", features = ["miette", "schematic"] }
-starbase_process = "0.4.1"
-starbase_sandbox = "0.12.1"
-starbase_shell = "0.14.7"
-starbase_styles = { version = "0.6.10", features = ["relative-path"] }
-starbase_utils = { version = "0.14.14", default-features = false, features = [
+starbase_args = { version = "0.1.17" }
+starbase_console = { version = "0.7.3", features = ["miette"] }
+starbase_id = { version = "0.5.2", features = ["miette", "schematic"] }
+starbase_process = "0.4.3"
+starbase_sandbox = "0.12.2"
+starbase_shell = "0.14.8"
+starbase_styles = { version = "0.6.11", features = ["relative-path"] }
+starbase_utils = { version = "0.14.15", default-features = false, features = [
   "editor-config",
   "glob-cache",
   "miette",

@@ -7,10 +7,10 @@ javascript:
   syncProjectWorkspaceDependencies: true
 
 node:
-  version: '22.18.0'
+  version: '24.24.0'
 
 yarn:
-  version: '4.16.0'
+  version: '4.19.0'
 
 typescript:
   routeOutDirToCache: true

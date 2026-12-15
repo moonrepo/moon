@@ -13,13 +13,13 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
       fail-fast: false
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       # Unix
       - run: bash ./website/static/install/moon.sh latest
         if: ${{ runner.os != 'Windows' }}
       - run: bash ./website/static/install/moon.sh 1.20.0
         if: ${{ runner.os != 'Windows' }}
-      - run: bash ./website/static/install/moon.sh 2.0.0-beta.0
+      - run: bash ./website/static/install/moon.sh 2.0.0
         if: ${{ runner.os != 'Windows' }}
       - run: bash ./website/static/install/proto.sh latest
         if: ${{ runner.os != 'Windows' }}
@@ -30,7 +30,7 @@ jobs:
         if: ${{ runner.os == 'Windows' }}
       - run: pwsh.exe ./website/static/install/moon.ps1 1.20.0
         if: ${{ runner.os == 'Windows' }}
-      - run: pwsh.exe ./website/static/install/moon.ps1 2.0.0-beta.0
+      - run: pwsh.exe ./website/static/install/moon.ps1 2.0.0
         if: ${{ runner.os == 'Windows' }}
       - run: pwsh.exe ./website/static/install/proto.ps1
         if: ${{ runner.os == 'Windows' }}

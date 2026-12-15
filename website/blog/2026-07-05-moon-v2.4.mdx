@@ -93,7 +93,7 @@ tasks:
 Ruby joins the toolchain lineup as an unstable, experimental integration. Like our other
 toolchains, it supports the full range of tiers — from basic language detection in tier 1, up through building from source in tier 3.
 
-Configure it via [`unstable_ruby`](/docs/config/toolchain#unstable_ruby) in
+Configure it via [`unstable_ruby`](/docs/config/toolchain#ruby) in
 [`.moon/toolchains.*`](/docs/config/toolchain). Major thanks to [@lamalex](https://github.com/lamalex) for the contribution!
 
 ```yaml title=".moon/toolchains.yml"
@@ -106,7 +106,7 @@ Run `moon toolchain info unstable_ruby` for the full list of available settings.
 
 The Python toolchain now supports [Poetry](https://python-poetry.org) as a package manager,
 alongside the existing pip and uv support, and works across tiers 1 through 3. Opt in by setting
-`packageManager: 'poetry'`, and fine-tune behavior through the new [`unstable_poetry`](/docs/config/toolchain#unstable_poetry) settings.
+`packageManager: 'poetry'`, and fine-tune behavior through the new [`unstable_poetry`](/docs/config/toolchain#poetry) settings.
 
 ```yaml title=".moon/toolchains.yml"
 unstable_python:

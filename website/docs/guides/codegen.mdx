@@ -183,6 +183,36 @@ following:
 
 - And many more features, like auto-escaping, white space control, and math operators!
 
+#### Tera v2<VersionLabel version="3.0.0" />
+
+As of moon v3, templates are rendered with Tera v2, which includes breaking syntax changes for
+template files. Template files must be migrated manually, as the
+[`moon migrate v3`](../commands/migrate/v3) command does not migrate them. The most common changes
+are:
+
+- Macros have been replaced with components. A `{% macro %}` must be rewritten as a
+  `{% component %}`, which no longer requires an `{% import %}`, and is called like
+  `{{ <name arg="value" /> }}`.
+- Array items must be accessed with brackets, like `list[0]`, instead of `list.0`.
+- Some built-in filters and functions have been renamed, like `as_str` to `str`, or removed, like
+  `date`, `now`, `slugify`, `get_env`, `map`, and `filter`. The `json_encode` filter is still
+  available ([see below](#filters)).
+- Includes, parent templates, filters, and functions must now exist when a template is loaded,
+  instead of when it's rendered.
+- Objects are now rendered as maps, like `{"key": "value"}`, instead of `[object]`, and strings
+  within arrays are now quoted.
+
+```diff
+-{{ items.0 }}
++{{ items[0] }}
+
+-{{ value | as_str }}
++{{ value | str }}
+```
+
+For a complete list of changes, view the official
+[Tera migration guide](https://github.com/Keats/tera/blob/master/MIGRATION.md).
+
 #### Filters
 
 Filters are a mechanism for transforming values during interpolation and are written using pipes

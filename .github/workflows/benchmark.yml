@@ -51,7 +51,7 @@ jobs:
             mode: walltime
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: moonrepo/setup-rust@v1
         with:
@@ -76,7 +76,7 @@ jobs:
           sudo apt-get install -y linux-tools-common linux-tools-generic
 
       - name: Run the benchmarks
-        uses: CodSpeedHQ/action@v4
+        uses: CodSpeedHQ/action@v5
         with:
           mode: ${{ matrix.mode }}
           run: cargo codspeed run -p ${{ matrix.package }}

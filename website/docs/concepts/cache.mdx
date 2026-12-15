@@ -26,7 +26,8 @@ Our smart hashing currently takes the following sources into account:
   be tuned per-dependency via [`cacheStrategy`](../config/project#cache-strategy), while `cleanup`
   and `wait` [dependency types](../config/project#type) never contribute, as they don't complete
   before the task runs.
-- Toolchains the task runs against (`toolchains`).
+- Toolchains the task runs against (`toolchains`), and the version that each toolchain resolved to
+  while being setup (like `22.22.3`), instead of the version that was configured (like `~22`).
 - **For Deno tasks**:
   - Deno version.
   - `deno.json`/`deps.ts` imports, import maps, and scopes.
@@ -47,13 +48,17 @@ auditing the hash files for accuracy!
 
 ## Archiving & hydration
 
-On top of our hashing layer, we have another concept known as archiving, where in we create a
-tarball archive of a task's outputs and store it in `.moon/cache/outputs`. These are akin to build
-artifacts.
+On top of our hashing layer, we have another concept known as archiving, where in we store a task's
+outputs in a local content-addressable storage (CAS) layer, located at `.moon/cache/blobs`. These
+are akin to build artifacts. The CAS uses the same content-addressed format as the
+[remote cache](../guides/remote-cache), so each file is stored as a deduplicated blob, and identical
+files produced by multiple tasks, or by multiple runs of the same task, are only stored once.
 
 When we encounter a cache hit on a hash, we trigger a mechanism known as hydration, where we
-efficiently unpack an existing tarball archive into a task's outputs. This can be understood as a
-timeline, where every point in time will have its own hash + archive that moon can play back.
+efficiently restore a task's outputs from the blobs that its hash references. This can be
+understood as a timeline, where every point in time will have its own hash + outputs that moon can
+play back. Outputs downloaded from a remote cache hit are also stored locally, so the next run
+hydrates from the local cache.
 
 Furthermore, if we receive a cache hit on the hash, and the hash is the same as the last run, and
 outputs exist, we exit early without hydrating and assume the project is already hydrated. In the
@@ -61,10 +66,10 @@ terminal, you'll see a message for "cached". For outputs declared as globs, the 
 match are compared against the files they matched after the last run, and hydration only occurs
 when a file has been added or removed.
 
-> As of v2.3, an experimental content-addressable storage (CAS) layer is also available that
-> replaces the tarball-based local cache with the same content-addressed format used by the remote
-> cache. Enable it via the [`experiments.casOutputsCache`](../config/workspace#casoutputscache)
-> setting.
+> In v2, outputs were archived as `.tar.gz` tarballs in `.moon/cache/outputs` by default, while the
+> CAS was available behind the `casOutputsCache` experiment. As of v3, the CAS is the only local
+> cache, and the legacy `.moon/cache/hashes` and `.moon/cache/outputs` directories are automatically
+> removed. Previously archived outputs are not migrated.
 
 > As of v2.5, when the [daemon](../guides/daemon) is enabled, archiving and hydration are offloaded
 > to it and processed in the background, so these heavy file system operations no longer block the
@@ -74,19 +79,17 @@ when a file has been added or removed.
 
 The following diagram outlines our cache folder structure and why each piece exists.
 
-> As of v2.5, the `blobs/` and `manifests/` folders can be shared between all VCS worktrees on the
-> same machine, via the
-> [`cache.unstable_sharedWorktreeCache`](../config/workspace#unstable_sharedworktreecache) setting.
-> When enabled, these folders live in the base checkout's `.moon/cache` directory, while everything
-> else remains worktree-specific.
+> The `blobs/` and `manifests/` folders can be shared between all VCS worktrees on the same machine,
+> via the [`cache.sharedWorktreeCache`](../config/workspace#sharedworktreecache) setting. When
+> enabled, these folders live in the base checkout's `.moon/cache` directory, while everything else
+> remains worktree-specific.
 
 ```shell
 .moon/cache/
 	# A content-addressable storage (CAS) layer for storing blobs of data, which are
 	# referenced by their hash. This is used for both local and remote caching.
 	blobs/
-		# Also stores the hash manifest of every ran task (as of v2.6), which contains
-		# all sources used to generate the hash. Exists purely for debugging purposes.
+		# Task outputs, and the cached workspace graph (as of v3).
 		<prefix>/<hash>
 
 	# Contains the daemon's socket, log, and state files.
@@ -103,9 +106,13 @@ The following diagram outlines our cache folder structure and why each piece exi
 	manifests/
 		<prefix>/<hash>/
 
-	# Stores `tar.gz` archives of a task's outputs based on its generated hash.
-	outputs/
-		<hash>.tar.gz
+	# A local-only content-addressable storage layer (as of v3), for data that is
+	# specific to the current checkout, and is never shared or uploaded.
+	objects/
+		# The hash fingerprint of every ran task, which contains all sources used to
+		# generate the hash. Exists purely for debugging purposes. Also stores the state
+		# of the workspace graph cache, VCS hooks, and version checks.
+		<prefix>/<hash>
 
 	# JSON schemas for validating configuration files.
 	schemas/

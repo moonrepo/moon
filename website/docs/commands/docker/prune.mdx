@@ -25,6 +25,14 @@ This command _must be_ ran after [`moon docker scaffold`](./scaffold) and is typ
 
 :::
 
+As of v3, the projects that were focused while scaffolding are placed into the
+[layout graph](../../how-it-works/layout-graph), and each
+[dependencies root](../../how-it-works/layout-graph) that they belong to is pruned, with the same
+root, version, and settings as the rest of moon. The production install of each root is focused on
+the package names of the focused projects (from their manifests, like `package.json`), instead of
+their project aliases. A project at the dependencies root is left out of the focus, as the root's
+dependencies are always installed.
+
 ### Configuration
 
 - [`docker.prune`](../../config/workspace#prune) in `.moon/workspace.*`

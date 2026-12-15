@@ -313,6 +313,11 @@
     tasks that were skipped by their `runInCI` option, instead of only reporting that no tasks were
     found. ([#2497](https://github.com/moonrepo/moon/issues/2497))
 - **Configuration**
+  - Updated the `onFailure` task option to only allow failures with specific exit codes, by defining
+    an object, like `onFailure: { type: 'allow', exitCodes: [2, 4] }`. Any other failure, including
+    a timeout, fails the pipeline as normal. The pipeline summary now also shows how many of the
+    failed tasks were allowed to, like `3 failed (3 allowed)`.
+    ([#2728](https://github.com/moonrepo/moon/issues/2728))
   - Added support for parent traversal globs, with a `...` path segment, like `.../package.json`.
     They match the path after `...` in the directory before it (the project root for project
     relative globs), or in any parent directory up to the workspace root, but never in sibling or

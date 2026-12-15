@@ -650,7 +650,16 @@ tasks:
 ```
 
 This is intentional for advisory tasks. But if it's inherited from a global task and the user
-doesn't realize it's set, real errors go unnoticed.
+doesn't realize it's set, real errors go unnoticed. To only allow known failures, limit it to
+specific exit codes. Any other code or a timeout then fails the pipeline as normal. So does a
+signal, unless a shell script reports it as an exit code (128 + signal, like `143`) that's listed:
+
+```yaml
+options:
+  onFailure:
+    type: 'allow'
+    exitCodes: [2, 4]
+```
 
 **Gotcha with deps:** A task **cannot** depend on a task with `onFailure: allow` (except as a
 `cleanup` dep) — the task builder rejects the configuration with a hard `AllowFailureDepRequirement`

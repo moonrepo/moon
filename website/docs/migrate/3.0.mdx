@@ -275,7 +275,8 @@ The toolchain plugin API has changed, and plugins built against v2 must be updat
 
 - Replaced the `allowFailure` and `expectFailure` task options with a single
   [`onFailure`](../config/project#onfailure) option, that accepts `allow` or `expect`. A task's
-  `onFailure` overrides an inherited value, instead of conflicting with it.
+  `onFailure` overrides an inherited value, instead of conflicting with it. `allow` can also be
+  limited to specific exit codes.
 - Replaced the `mutex` task option with a [`lock`](../config/project#lock) option, that accepts an
   object with a `type` (`file`, `mutex`, or `semaphore`) and `name`. The `mutex-acquisition`
   operation in run reports has been renamed to `lock-acquisition`.

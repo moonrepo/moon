@@ -170,7 +170,7 @@ mod task_deps_builder {
         FxHashMap::from_iter([(
             Target::parse("project:allow-failure").unwrap(),
             TaskOptions {
-                on_failure: Some(TaskOptionOnFailure::Allow),
+                on_failure: Some(TaskOptionOnFailure::Allow.into()),
                 ..Default::default()
             },
         )])
@@ -187,6 +187,30 @@ mod task_deps_builder {
         ));
 
         build_task_deps_with_data(&mut project, &mut task, allow_failure_data());
+    }
+
+    #[test]
+    #[should_panic(expected = "Task project:task cannot depend on task project:allow-failure")]
+    fn errors_if_dep_on_allow_failure_with_exit_codes() {
+        let mut project = create_project();
+
+        let mut task = create_task();
+        task.deps.push(TaskDependencyConfig::new(
+            Target::parse("allow-failure").unwrap(),
+        ));
+
+        let mut data = allow_failure_data();
+
+        for options in data.values_mut() {
+            options.on_failure = Some(TaskOptionOnFailureEntry::Object(
+                TaskOptionOnFailureConfig {
+                    exit_codes: vec![2],
+                    type_of: TaskOptionOnFailure::Allow,
+                },
+            ));
+        }
+
+        build_task_deps_with_data(&mut project, &mut task, data);
     }
 
     #[test]
@@ -237,7 +261,7 @@ mod task_deps_builder {
                 FxHashMap::from_iter([(
                     Target::parse("project:expect-failure").unwrap(),
                     TaskOptions {
-                        on_failure: Some(TaskOptionOnFailure::Expect),
+                        on_failure: Some(TaskOptionOnFailure::Expect.into()),
                         ..Default::default()
                     },
                 )]),

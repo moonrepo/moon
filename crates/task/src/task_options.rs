@@ -1,8 +1,9 @@
 use moon_common::cacheable;
 use moon_config::{
     Input, MergeStrategy, TaskOperatingSystem, TaskOptionAffectedFilesPattern, TaskOptionCache,
-    TaskOptionEnvOverride, TaskOptionLock, TaskOptionOnFailure, TaskOptionRunInCI, TaskOutputStyle,
-    TaskPriority, TaskUnixShell, TaskWindowsShell, is_default, is_false, is_true,
+    TaskOptionEnvOverride, TaskOptionLock, TaskOptionOnFailure, TaskOptionOnFailureEntry,
+    TaskOptionRunInCI, TaskOutputStyle, TaskPriority, TaskUnixShell, TaskWindowsShell, is_default,
+    is_false, is_true,
 };
 use std::fmt;
 
@@ -101,7 +102,7 @@ cacheable!(
         pub merge_toolchains: MergeStrategy,
 
         #[serde(skip_serializing_if = "Option::is_none")]
-        pub on_failure: Option<TaskOptionOnFailure>,
+        pub on_failure: Option<TaskOptionOnFailureEntry>,
 
         #[serde(skip_serializing_if = "Option::is_none")]
         pub os: Option<Vec<TaskOperatingSystem>>,
@@ -145,14 +146,38 @@ cacheable!(
 );
 
 impl TaskOptions {
-    /// Whether the task can fail without failing the action pipeline.
+    /// Whether the task can fail without failing the action pipeline, which may
+    /// be limited to specific exit codes. Use `is_exit_code_allowed` to check an
+    /// actual failure.
     pub fn is_failure_allowed(&self) -> bool {
-        matches!(self.on_failure, Some(TaskOptionOnFailure::Allow))
+        self.on_failure
+            .as_ref()
+            .is_some_and(|entry| entry.get_type() == TaskOptionOnFailure::Allow)
+    }
+
+    /// Whether the task can fail with the exit code without failing the action
+    /// pipeline. The code is `None` when the task failed without exiting by itself,
+    /// like a timeout, which is only allowed when not limited to specific exit codes.
+    /// A shell may report a signal as an exit code (128 + signal), which can be listed.
+    pub fn is_exit_code_allowed(&self, code: Option<i32>) -> bool {
+        self.on_failure.as_ref().is_some_and(|entry| {
+            let allowed_codes = entry.get_exit_codes();
+
+            entry.get_type() == TaskOptionOnFailure::Allow
+                && (allowed_codes.is_empty()
+                    || code.is_some_and(|code| {
+                        allowed_codes
+                            .iter()
+                            .any(|allowed| i32::from(*allowed) == code)
+                    }))
+        })
     }
 
     /// Whether the task must fail, and fails the action pipeline if it passes.
     pub fn is_failure_expected(&self) -> bool {
-        matches!(self.on_failure, Some(TaskOptionOnFailure::Expect))
+        self.on_failure
+            .as_ref()
+            .is_some_and(|entry| entry.get_type() == TaskOptionOnFailure::Expect)
     }
 }
 

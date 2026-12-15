@@ -419,6 +419,7 @@ impl MoonReporter {
         let mut passed_count = 0;
         let mut cached_count = 0;
         let mut failed_count = 0;
+        let mut allowed_count = 0;
         let mut invalid_count = 0;
         let mut skipped_count = 0;
 
@@ -437,6 +438,10 @@ impl MoonReporter {
                 }
                 ActionStatus::Aborted | ActionStatus::Failed | ActionStatus::TimedOut => {
                     failed_count += 1;
+
+                    if action.allow_failure {
+                        allowed_count += 1;
+                    }
                 }
                 ActionStatus::Invalid => {
                     invalid_count += 1;
@@ -463,7 +468,16 @@ impl MoonReporter {
         }
 
         if failed_count > 0 {
-            counts_message.push(color::failure(format!("{failed_count} failed")));
+            let failed_message = color::failure(format!("{failed_count} failed"));
+
+            counts_message.push(if allowed_count > 0 {
+                format!(
+                    "{failed_message} {}",
+                    color::label(format!("({allowed_count} allowed)"))
+                )
+            } else {
+                failed_message
+            });
         }
 
         if invalid_count > 0 {

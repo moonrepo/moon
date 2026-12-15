@@ -394,6 +394,31 @@ export type MergeStrategy = 'append' | 'prepend' | 'preserve' | 'replace';
 /** How a failure of the task affects the action pipeline. */
 export type TaskOptionOnFailure = 'allow' | 'expect';
 
+/**
+ * Expanded information about how a failure of the task affects the
+ * action pipeline.
+ */
+export interface TaskOptionOnFailureConfig {
+	/**
+	 * When the type is `allow`, only allow the task to fail with one of
+	 * these exit codes (1-255). Any other failure, including a timeout,
+	 * fails the action pipeline. When not defined, all failures are allowed.
+	 */
+	exitCodes?: number[];
+	/**
+	 * How a failure of the task affects the action pipeline.
+	 *
+	 * @type {'allow' | 'expect'}
+	 */
+	type: TaskOptionOnFailure;
+}
+
+/**
+ * How a failure of the task affects the action pipeline, optionally
+ * limited to specific exit codes.
+ */
+export type TaskOptionOnFailureEntry = TaskOptionOnFailure | TaskOptionOnFailureConfig;
+
 /** The operating system in which to only run this task on. */
 export type TaskOperatingSystem = 'linux' | 'macos' | 'windows';
 
@@ -532,14 +557,15 @@ export interface TaskOptionsConfig {
 	mergeToolchains?: MergeStrategy | null;
 	/**
 	 * How a failure of the task affects the action pipeline. When `allow`,
-	 * the task can fail without failing the pipeline. When `expect`, the
+	 * the task can fail without failing the pipeline, optionally only when
+	 * it fails with one of the configured `exitCodes`. When `expect`, the
 	 * task must fail, and fails the pipeline if it passes, which is useful
 	 * for checks that are known to be broken, and should be re-enabled once
 	 * fixed. An expected failure is never cached.
 	 *
 	 * @since 3.0.0
 	 */
-	onFailure?: TaskOptionOnFailure | null;
+	onFailure?: TaskOptionOnFailureEntry | null;
 	/** The operating system in which to only run this task on. */
 	os?: TaskOperatingSystem | TaskOperatingSystem[] | null;
 	/**
@@ -966,6 +992,29 @@ export type PartialTaskOptionLock =
 			type: 'semaphore';
 	  };
 
+/**
+ * Expanded information about how a failure of the task affects the
+ * action pipeline.
+ */
+export interface PartialTaskOptionOnFailureConfig {
+	/**
+	 * When the type is `allow`, only allow the task to fail with one of
+	 * these exit codes (1-255). Any other failure, including a timeout,
+	 * fails the action pipeline. When not defined, all failures are allowed.
+	 */
+	exitCodes?: number[] | null;
+	/** How a failure of the task affects the action pipeline. */
+	type?: TaskOptionOnFailure | null;
+}
+
+/**
+ * How a failure of the task affects the action pipeline, optionally
+ * limited to specific exit codes.
+ */
+export type PartialTaskOptionOnFailureEntry =
+	| TaskOptionOnFailure
+	| PartialTaskOptionOnFailureConfig;
+
 /** Options to control task inheritance, execution, and more. */
 export interface PartialTaskOptionsConfig {
 	/** The pattern in which affected files will be passed to the task. */
@@ -1065,14 +1114,15 @@ export interface PartialTaskOptionsConfig {
 	mergeToolchains?: MergeStrategy | null;
 	/**
 	 * How a failure of the task affects the action pipeline. When `allow`,
-	 * the task can fail without failing the pipeline. When `expect`, the
+	 * the task can fail without failing the pipeline, optionally only when
+	 * it fails with one of the configured `exitCodes`. When `expect`, the
 	 * task must fail, and fails the pipeline if it passes, which is useful
 	 * for checks that are known to be broken, and should be re-enabled once
 	 * fixed. An expected failure is never cached.
 	 *
 	 * @since 3.0.0
 	 */
-	onFailure?: TaskOptionOnFailure | null;
+	onFailure?: PartialTaskOptionOnFailureEntry | null;
 	/** The operating system in which to only run this task on. */
 	os?: TaskOperatingSystem | TaskOperatingSystem[] | null;
 	/**

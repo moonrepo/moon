@@ -154,7 +154,7 @@ pub fn create_project_with_tasks(workspace_root: &Path, id: &str) -> Project {
         }
 
         if task_id == "test-fail" {
-            task.options.on_failure = Some(TaskOptionOnFailure::Allow);
+            task.options.on_failure = Some(TaskOptionOnFailure::Allow.into());
         }
 
         project.tasks.insert(task.id.clone(), task);

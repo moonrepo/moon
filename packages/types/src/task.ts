@@ -9,7 +9,7 @@ import type {
 	TaskOperatingSystem,
 	TaskOptionAffectedFilesConfig,
 	TaskOptionLock,
-	TaskOptionOnFailure,
+	TaskOptionOnFailureEntry,
 	TaskOutputStyle,
 	TaskPreset,
 	TaskPriority,
@@ -43,7 +43,7 @@ export interface TaskOptions {
 	mergeOutputs?: MergeStrategy;
 	mergeTags?: MergeStrategy;
 	mergeToolchains?: MergeStrategy;
-	onFailure?: TaskOptionOnFailure | null;
+	onFailure?: TaskOptionOnFailureEntry | null;
 	os?: TaskOperatingSystem[] | null;
 	outputStyle?: TaskOutputStyle | null;
 	persistent?: boolean;

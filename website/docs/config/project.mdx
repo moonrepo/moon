@@ -1849,6 +1849,29 @@ tasks:
       onFailure: 'allow'
 ```
 
+By default, `allow` allows any failure, which also hides failures that you didn't intend to allow.
+To only allow certain failures, like a test runner that exits with its own code when tests were
+skipped, define an object with a `type` and a list of `exitCodes` (1-255) instead.
+
+```yaml title="moon.yml" {5-7}
+tasks:
+  test:
+    command: 'run-tests'
+    options:
+      onFailure:
+        type: 'allow'
+        exitCodes: [2, 4]
+```
+
+- When the task exits with a listed code, it's allowed to fail, as described above. The code isn't
+  passed on, so moon exits with a zero exit code if there are no other failures.
+- When the task fails in any other way, like with an unlisted code or a [timeout](#timeout), the
+  pipeline fails as normal.
+- When the task is killed by a signal, it typically has no exit code, so the pipeline fails as
+  normal. A shell script may report the signal as an exit code of 128 plus the signal instead, like
+  `143` for `SIGTERM`, which is only allowed when listed.
+- When using [`retryCount`](#retrycount), only the exit code of the last attempt is checked.
+
 If the task is known to be broken and should be fixed, like during a migration, use `expect`
 instead, which fails the pipeline once the task passes, so that the setting can be removed. This is
 useful for checks that are known to be broken, for example, after enabling a stricter compiler or

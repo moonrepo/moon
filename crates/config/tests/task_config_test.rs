@@ -1280,7 +1280,9 @@ checks:
         }
 
         #[test]
-        #[should_panic(expected = "unknown variant `fail`, expected `allow` or `expect`")]
+        #[should_panic(
+            expected = "failed to parse as any variant of PartialTaskOptionOnFailureEntry"
+        )]
         fn errors_on_invalid_on_failure() {
             test_parse_config("options:\n  onFailure: fail", load_config_from_code);
         }
@@ -1302,7 +1304,7 @@ options:
             let opts = config.options;
 
             assert_eq!(opts.cache, Some(TaskOptionCache::Enabled(false)));
-            assert_eq!(opts.on_failure, Some(TaskOptionOnFailure::Expect));
+            assert_eq!(opts.on_failure, Some(TaskOptionOnFailure::Expect.into()));
             assert_eq!(opts.run_deps_in_parallel, Some(false));
             assert_eq!(opts.merge_deps, Some(MergeStrategy::Replace));
             assert_eq!(opts.merge_tags, Some(MergeStrategy::Replace));
@@ -1602,6 +1604,77 @@ options:
                 let opts = config.options;
 
                 assert_eq!(opts.cache, Some(TaskOptionCache::Remote));
+            }
+        }
+
+        mod on_failure {
+            use super::*;
+            use moon_config::TaskOptionOnFailureEntry;
+
+            fn parse(value: &str) -> TaskOptionOnFailureEntry {
+                test_parse_config(
+                    &format!("options:\n  onFailure: {value}"),
+                    load_config_from_code,
+                )
+                .options
+                .on_failure
+                .unwrap()
+            }
+
+            #[test]
+            fn can_set_type() {
+                assert_eq!(parse("allow"), TaskOptionOnFailure::Allow.into());
+                assert_eq!(parse("expect"), TaskOptionOnFailure::Expect.into());
+            }
+
+            #[test]
+            fn can_set_exit_codes() {
+                let entry = parse("{ type: allow, exitCodes: [2, 4, 255] }");
+
+                assert_eq!(entry.get_type(), TaskOptionOnFailure::Allow);
+                assert_eq!(entry.get_exit_codes(), [2, 4, 255]);
+            }
+
+            #[test]
+            fn can_set_object_without_exit_codes() {
+                for type_of in [TaskOptionOnFailure::Allow, TaskOptionOnFailure::Expect] {
+                    let entry = parse(&format!("{{ type: {type_of} }}"));
+
+                    assert_eq!(entry.get_type(), type_of);
+                    assert!(entry.get_exit_codes().is_empty());
+                }
+            }
+
+            #[test]
+            #[should_panic(expected = "type: this setting is required")]
+            fn errors_without_type() {
+                parse("{ exitCodes: [2] }");
+            }
+
+            #[test]
+            #[should_panic(expected = "at least 1 exit code is required")]
+            fn errors_on_empty_exit_codes() {
+                parse("{ type: allow, exitCodes: [] }");
+            }
+
+            #[test]
+            #[should_panic(expected = "an exit code of 0 is not a failure")]
+            fn errors_on_zero_exit_code() {
+                parse("{ type: allow, exitCodes: [2, 0] }");
+            }
+
+            #[test]
+            #[should_panic(
+                expected = "failed to parse as any variant of PartialTaskOptionOnFailureEntry"
+            )]
+            fn errors_on_out_of_range_exit_code() {
+                parse("{ type: allow, exitCodes: [256] }");
+            }
+
+            #[test]
+            #[should_panic(expected = "exit codes are only supported when the type is allow")]
+            fn errors_on_exit_codes_with_expect() {
+                parse("{ type: expect, exitCodes: [2] }");
             }
         }
 

@@ -4,6 +4,7 @@
 module TaskOptionsConfig
 
 import "TaskOptionAffectedFilesConfig.pkl"
+import "TaskOptionOnFailureConfig.pkl"
 
 /// The pattern in which affected files will be passed to the task.
 affectedFiles: TaskOptionAffectedFilesEntry?
@@ -85,12 +86,13 @@ mergeTags: MergeStrategy?
 mergeToolchains: MergeStrategy?
 
 /// How a failure of the task affects the action pipeline. When `allow`,
-/// the task can fail without failing the pipeline. When `expect`, the
+/// the task can fail without failing the pipeline, optionally only when
+/// it fails with one of the configured `exitCodes`. When `expect`, the
 /// task must fail, and fails the pipeline if it passes, which is useful
 /// for checks that are known to be broken, and should be re-enabled once
 /// fixed. An expected failure is never cached.
 @Since { version = "3.0.0" }
-onFailure: TaskOptionOnFailure?
+onFailure: TaskOptionOnFailureEntry?
 
 /// The operating system in which to only run this task on.
 os: (TaskOperatingSystem | Listing<TaskOperatingSystem>)?
@@ -169,6 +171,10 @@ typealias TaskOptionLock = TaskOptionLockFile | TaskOptionLockMutex | TaskOption
 
 /// How a failure of the task affects the action pipeline.
 typealias TaskOptionOnFailure = "allow" | "expect"
+
+/// How a failure of the task affects the action pipeline, optionally
+/// limited to specific exit codes.
+typealias TaskOptionOnFailureEntry = TaskOptionOnFailure | TaskOptionOnFailureConfig
 
 /// The pattern in which to run the task automatically in CI.
 typealias TaskOptionRunInCI = "always" | "affected" | "only" | "skip" | *Boolean

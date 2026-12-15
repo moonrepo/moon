@@ -1,8 +1,9 @@
 use moon_config::test_utils::stub_file_input;
 use moon_config::{
     Input, MergeStrategy, TaskOperatingSystem, TaskOptionAffectedFilesPattern, TaskOptionCache,
-    TaskOptionEnvOverride, TaskOptionLock, TaskOptionOnFailure, TaskOptionRunInCI, TaskOutputStyle,
-    TaskPriority, TaskUnixShell, TaskWindowsShell,
+    TaskOptionEnvOverride, TaskOptionLock, TaskOptionOnFailure, TaskOptionOnFailureConfig,
+    TaskOptionOnFailureEntry, TaskOptionRunInCI, TaskOutputStyle, TaskPriority, TaskUnixShell,
+    TaskWindowsShell,
 };
 use moon_task::{TaskExpectedFailure, TaskOptionAffectedFiles, TaskOptions};
 
@@ -65,7 +66,7 @@ mod task_options {
             merge_outputs: MergeStrategy::Replace,
             merge_tags: MergeStrategy::Replace,
             merge_toolchains: MergeStrategy::Replace,
-            on_failure: Some(TaskOptionOnFailure::Expect),
+            on_failure: Some(TaskOptionOnFailure::Expect.into()),
             os: Some(vec![TaskOperatingSystem::Linux]),
             output_style: Some(TaskOutputStyle::Stream),
             persistent: true,
@@ -105,13 +106,59 @@ mod task_options {
             (Some(TaskOptionOnFailure::Expect), false, true),
         ] {
             let options = TaskOptions {
-                on_failure,
+                on_failure: on_failure.map(Into::into),
                 ..Default::default()
             };
 
             assert_eq!(options.is_failure_allowed(), allowed);
             assert_eq!(options.is_failure_expected(), expected);
+
+            // Not limited to specific exit codes
+            for code in [None, Some(1), Some(255), Some(-1)] {
+                assert_eq!(options.is_exit_code_allowed(code), allowed);
+            }
         }
+    }
+
+    #[test]
+    fn checks_on_failure_exit_codes() {
+        let options = TaskOptions {
+            on_failure: Some(TaskOptionOnFailureEntry::Object(
+                TaskOptionOnFailureConfig {
+                    exit_codes: vec![2, 255],
+                    type_of: TaskOptionOnFailure::Allow,
+                },
+            )),
+            ..Default::default()
+        };
+
+        assert!(options.is_failure_allowed());
+        assert!(!options.is_failure_expected());
+
+        for (code, allowed) in [
+            (Some(2), true),
+            (Some(255), true),
+            (Some(1), false),
+            // Timed out, or killed by a signal
+            (None, false),
+            // Failed to spawn
+            (Some(-1), false),
+            // Doesn't wrap around to 2
+            (Some(258), false),
+        ] {
+            assert_eq!(options.is_exit_code_allowed(code), allowed, "{code:?}");
+        }
+
+        let json = serde_json::to_value(&options).unwrap();
+
+        assert_eq!(
+            json["onFailure"],
+            serde_json::json!({ "type": "allow", "exitCodes": [2, 255] })
+        );
+        assert_eq!(
+            serde_json::from_value::<TaskOptions>(json).unwrap(),
+            options
+        );
     }
 }
 

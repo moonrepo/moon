@@ -323,6 +323,143 @@ tasks:
             assert.failure().code(1);
         }
 
+        // https://github.com/moonrepo/moon/issues/2728
+        mod allowed_exit_codes {
+            use super::*;
+
+            fn create_sandbox() -> MoonSandbox {
+                let sandbox = create_cases_sandbox();
+                // Other projects depend on existing tasks, so append ours
+                let mut config = fs::read_file(sandbox.path().join("outputs/moon.yml")).unwrap();
+
+                config.push('\n');
+
+                // The last task to finish shows whether the pipeline bailed
+                for (id, code, delay) in [
+                    ("two", 2, 0),
+                    ("four", 4, 0),
+                    ("slow", 4, 1500),
+                    ("unlisted", 1, 0),
+                ] {
+                    config.push_str(&format!(
+                        r#"  {id}:
+    command: node
+    args:
+      - '-e'
+      - 'setTimeout(() => {{ require("fs").writeFileSync("{id}.txt", ""); process.exit({code}); }}, {delay});'
+    toolchains: system
+    options:
+      cache: false
+      shell: false
+      onFailure:
+        type: allow
+        exitCodes: [2, 4]
+"#
+                    ));
+                }
+
+                config.push_str(
+                    r#"  timeout:
+    command: node
+    args: ['-e', 'setTimeout(() => {}, 30000);']
+    toolchains: system
+    options:
+      cache: false
+      shell: false
+      timeout: 1
+      onFailure:
+        type: allow
+        exitCodes: [2, 4]
+"#,
+                );
+
+                sandbox.create_file("outputs/moon.yml", config);
+                sandbox
+            }
+
+            #[test]
+            fn passes_if_every_failure_is_listed() {
+                let sandbox = create_sandbox();
+
+                for command in ["run", "exec", "ci"] {
+                    let _ = fs::remove_file(sandbox.path().join("outputs/slow.txt"));
+
+                    sandbox
+                        .run_bin(|cmd| {
+                            cmd.arg(command)
+                                .args(["outputs:two", "outputs:four", "outputs:slow"])
+                                .arg("--force");
+                        })
+                        .success()
+                        .stdout(predicate::str::contains("3 failed (3 allowed)"));
+
+                    assert!(
+                        sandbox.path().join("outputs/slow.txt").exists(),
+                        "{command}"
+                    );
+                }
+            }
+
+            #[test]
+            fn passes_for_a_single_target() {
+                let sandbox = create_sandbox();
+
+                sandbox
+                    .run_bin(|cmd| {
+                        cmd.args(["run", "outputs:four"]);
+                    })
+                    .success();
+            }
+
+            #[test]
+            fn fails_and_bails_if_not_listed() {
+                let sandbox = create_sandbox();
+
+                sandbox
+                    .run_bin(|cmd| {
+                        cmd.args(["run", "outputs:slow", "outputs:unlisted"]);
+                    })
+                    .failure()
+                    .code(1)
+                    .stderr(predicate::str::contains(
+                        "Task outputs:unlisted failed to run",
+                    ));
+
+                assert!(!sandbox.path().join("outputs/slow.txt").exists());
+            }
+
+            #[test]
+            fn fails_if_not_listed_when_continuing_on_failure() {
+                let sandbox = create_sandbox();
+
+                sandbox
+                    .run_bin(|cmd| {
+                        cmd.args(["exec", "--on-failure", "continue"])
+                            .args(["outputs:slow", "outputs:unlisted"]);
+                    })
+                    .failure()
+                    .code(1)
+                    .stdout(predicate::str::contains("2 failed (1 allowed)"));
+
+                assert!(sandbox.path().join("outputs/slow.txt").exists());
+            }
+
+            #[test]
+            fn fails_if_timed_out() {
+                let sandbox = create_sandbox();
+
+                sandbox
+                    .run_bin(|cmd| {
+                        cmd.args(["run", "outputs:timeout"]);
+                    })
+                    .failure()
+                    .code(1)
+                    .stderr(predicate::str::contains(
+                        "Task outputs:timeout failed to run",
+                    ));
+            }
+        }
+
         // A signal death has no exit code to propagate
         #[test]
         #[cfg(unix)]

@@ -546,7 +546,7 @@ impl WorkspaceProjectsBuilder {
                             // Only copy fields needed for task deps resolution,
                             // which must include every field read by `TaskDepsBuilder`
                             TaskOptions {
-                                on_failure: task.options.on_failure,
+                                on_failure: task.options.on_failure.clone(),
                                 interactive: task.options.interactive,
                                 run_in_ci: task.options.run_in_ci.clone(),
                                 persistent: task.options.persistent,

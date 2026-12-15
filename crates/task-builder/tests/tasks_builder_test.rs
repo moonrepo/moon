@@ -1205,7 +1205,10 @@ tasks:
             for id in ["expect-failure", "expect-failure-cache"] {
                 let task = tasks.get(id).unwrap();
 
-                assert_eq!(task.options.on_failure, Some(TaskOptionOnFailure::Expect));
+                assert_eq!(
+                    task.options.on_failure,
+                    Some(TaskOptionOnFailure::Expect.into())
+                );
                 assert_eq!(task.options.cache, TaskOptionCache::Enabled(false));
             }
         }
@@ -1500,12 +1503,46 @@ tasks:
 
             assert_eq!(
                 tasks.get("allow").unwrap().options.on_failure,
-                Some(TaskOptionOnFailure::Allow)
+                Some(TaskOptionOnFailure::Allow.into())
             );
             assert_eq!(
                 tasks.get("expect").unwrap().options.on_failure,
-                Some(TaskOptionOnFailure::Expect)
+                Some(TaskOptionOnFailure::Expect.into())
             );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn overrides_shared_exit_codes() {
+            let tasks = build_tasks(
+                r"
+taskOptions:
+  onFailure:
+    type: allow
+    exitCodes: [2, 4]
+tasks:
+  inherits: {}
+  overrides:
+    options:
+      onFailure:
+        type: allow
+        exitCodes: [8]
+  resets:
+    options:
+      onFailure: allow
+",
+            )
+            .await;
+
+            for (id, codes) in [
+                ("inherits", vec![2, 4]),
+                ("overrides", vec![8]),
+                ("resets", vec![]),
+            ] {
+                let on_failure = tasks.get(id).unwrap().options.on_failure.as_ref().unwrap();
+
+                assert_eq!(on_failure.get_type(), TaskOptionOnFailure::Allow);
+                assert_eq!(on_failure.get_exit_codes(), codes, "{id}");
+            }
         }
 
         #[tokio::test(flavor = "multi_thread")]

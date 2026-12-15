@@ -777,7 +777,7 @@ impl<'proj> TasksBuilder<'proj> {
             }
 
             if let Some(on_failure) = &config.on_failure {
-                options.on_failure = Some(*on_failure);
+                options.on_failure = Some(on_failure.to_owned());
             }
 
             if let Some(os) = &config.os {

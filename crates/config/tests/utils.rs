@@ -312,7 +312,7 @@ pub fn load_tasks_config_in_format(format: &str) {
                 merge_outputs: None,
                 merge_tags: None,
                 merge_toolchains: None,
-                on_failure: Some(TaskOptionOnFailure::Allow),
+                on_failure: Some(TaskOptionOnFailure::Allow.into()),
                 os: Some(OneOrMany::Many(vec![
                     TaskOperatingSystem::Linux,
                     TaskOperatingSystem::Macos

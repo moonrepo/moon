@@ -24,8 +24,8 @@ pub async fn run_task(
     let task = workspace_graph.get_task(&node.target)?;
 
     // Must be set before running the task in case it fails and
-    // and error is bubbled up the stack
-    action.allow_failure = task.options.is_failure_allowed();
+    // an error is bubbled up the stack (without an exit code)
+    action.allow_failure = task.options.is_exit_code_allowed(None);
     action.expect_failure = task.options.is_failure_expected();
 
     let result = TaskRunner::new(&app_context, &layout_graph, &project, &task, daemon_client)?
@@ -36,11 +36,16 @@ pub async fn run_task(
     action.status = result.operations.get_final_status();
     action.operations = result.operations;
 
-    if action.has_failed() && action.allow_failure {
-        warn!(
-            "Task {} has failed, but is marked to allow failures, continuing pipeline",
-            color::label(&task.target),
-        );
+    if action.has_failed() {
+        // Only certain exit codes may be allowed, which we now know
+        action.allow_failure = task.options.is_exit_code_allowed(action.get_exit_code());
+
+        if action.allow_failure {
+            warn!(
+                "Task {} has failed, but is marked to allow failures, continuing pipeline",
+                color::label(&task.target),
+            );
+        }
     }
 
     match result.error {

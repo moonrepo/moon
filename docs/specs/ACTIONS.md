@@ -47,7 +47,8 @@ tasks that were not requested and that no other task depends on, will also not c
 ### Functionality
 
 - Sets `Action.allow_failure` and `Action.expect_failure` from the task's `options.onFailure`,
-  before running, so that they apply even if the task errors.
+  before running, so that they apply even if the task errors. When limited to specific exit codes,
+  `allow_failure` is set once the command has failed with one of them.
 - Generates a hash of the task (its contents, toolchains, and fingerprint checks), and stores the
   hash fingerprint.
 - If caching is enabled (`options.cache`, and a VCS is available):
@@ -77,8 +78,9 @@ Returns `Skipped` if the task was skipped.
 Returns `TimedOut` if the last attempt exceeded the timeout (`options.timeout`).
 
 Returns `Failed` if the command failed, or the task errored, with the error bubbled up. The pipeline
-continues when `options.onFailure` is `allow`. If the task errored before its command was ran, an
-aborted execution operation is recorded instead, which aborts the pipeline.
+continues when `options.onFailure` is `allow`, and the command failed with one of its `exitCodes`,
+if defined. If the task errored before its command was ran, an aborted execution operation is
+recorded instead, which aborts the pipeline.
 
 When `options.onFailure` is `expect`, the command must fail instead: it passes if the command failed
 with an exit code from 1 to 255 (but not 126 or 127, nor a signal's), and fails if the command

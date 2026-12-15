@@ -261,6 +261,100 @@ config_unit_enum!(
     }
 );
 
+// Only needed to derive `TaskOptionOnFailureConfig`, where the field is required.
+// It's not a `#[default]`, as that would document `allow` as the default value.
+#[allow(clippy::derivable_impls)]
+impl Default for TaskOptionOnFailure {
+    fn default() -> Self {
+        Self::Allow
+    }
+}
+
+fn validate_on_failure_exit_codes<C>(
+    codes: &[u8],
+    config: &PartialTaskOptionOnFailureConfig,
+    _ctx: &C,
+    finalize: bool,
+) -> Result<(), ValidateError> {
+    // Defaults to an empty list when finalizing
+    if codes.is_empty() && finalize {
+        return Ok(());
+    }
+
+    if config.type_of == Some(TaskOptionOnFailure::Expect) {
+        return Err(ValidateError::new(
+            "exit codes are only supported when the type is allow",
+        ));
+    }
+
+    if codes.is_empty() {
+        return Err(ValidateError::new("at least 1 exit code is required"));
+    }
+
+    if codes.contains(&0) {
+        return Err(ValidateError::new(
+            "an exit code of 0 is not a failure, and cannot be allowed",
+        ));
+    }
+
+    Ok(())
+}
+
+config_struct!(
+    /// Expanded information about how a failure of the task affects the
+    /// action pipeline.
+    #[derive(Config)]
+    pub struct TaskOptionOnFailureConfig {
+        /// When the type is `allow`, only allow the task to fail with one of
+        /// these exit codes (1-255). Any other failure, including a timeout,
+        /// fails the action pipeline. When not defined, all failures are allowed.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[setting(validate = validate_on_failure_exit_codes)]
+        pub exit_codes: Vec<u8>,
+
+        /// How a failure of the task affects the action pipeline.
+        #[serde(rename = "type")]
+        #[setting(required)]
+        pub type_of: TaskOptionOnFailure,
+    }
+);
+
+config_untagged_enum!(
+    /// How a failure of the task affects the action pipeline, optionally
+    /// limited to specific exit codes.
+    #[derive(Config)]
+    pub enum TaskOptionOnFailureEntry {
+        Type(TaskOptionOnFailure),
+
+        #[setting(nested)]
+        Object(TaskOptionOnFailureConfig),
+    }
+);
+
+impl TaskOptionOnFailureEntry {
+    pub fn get_type(&self) -> TaskOptionOnFailure {
+        match self {
+            Self::Type(type_of) => *type_of,
+            Self::Object(config) => config.type_of,
+        }
+    }
+
+    /// Return the exit codes that the task is limited to fail with.
+    /// When empty, the failure is not limited to specific exit codes.
+    pub fn get_exit_codes(&self) -> &[u8] {
+        match self {
+            Self::Type(_) => &[],
+            Self::Object(config) => &config.exit_codes,
+        }
+    }
+}
+
+impl From<TaskOptionOnFailure> for TaskOptionOnFailureEntry {
+    fn from(type_of: TaskOptionOnFailure) -> Self {
+        Self::Type(type_of)
+    }
+}
+
 config_enum!(
     /// The pattern in which to run the task automatically in CI.
     #[derive(Config)]
@@ -484,13 +578,15 @@ config_struct!(
         pub merge_toolchains: Option<MergeStrategy>,
 
         /// How a failure of the task affects the action pipeline. When `allow`,
-        /// the task can fail without failing the pipeline. When `expect`, the
+        /// the task can fail without failing the pipeline, optionally only when
+        /// it fails with one of the configured `exitCodes`. When `expect`, the
         /// task must fail, and fails the pipeline if it passes, which is useful
         /// for checks that are known to be broken, and should be re-enabled once
         /// fixed. An expected failure is never cached.
         /// @since 3.0.0
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub on_failure: Option<TaskOptionOnFailure>,
+        #[setting(nested)]
+        pub on_failure: Option<TaskOptionOnFailureEntry>,
 
         /// The operating system in which to only run this task on.
         #[serde(default, skip_serializing_if = "Option::is_none")]

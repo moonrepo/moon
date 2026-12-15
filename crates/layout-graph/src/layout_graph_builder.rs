@@ -455,11 +455,14 @@ impl LayoutGraphBuilder {
 
         Some((
             DependenciesWorkspace {
+                id: binding.toolchain.clone(),
                 root: root.root.to_logical_path(&self.app_context.workspace_root),
                 members: match &root.kind {
                     RootKind::Workspace { members } => Some(members.to_owned()),
                     RootKind::Package => None,
                 },
+                project_role: binding.role(),
+                ..Default::default()
             },
             Some(*role),
         ))

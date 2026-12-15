@@ -47,7 +47,7 @@ impl fmt::Display for LayoutNode {
 /// An edge from what's within to what contains it: from a project to its
 /// root, or from a root to the workspace, labeled with the role of the
 /// project (or the workspace root) in the root.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum LayoutEdge {
     Role(DependenciesWorkspaceRole),
     /// Located the root, but isn't a member of it.

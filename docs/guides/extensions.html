@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2bbc6248.js" defer="defer"></script>
-<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.62dc6cb0.js" defer="defer"></script>
+<script src="/assets/js/main.abac6459.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -68,10 +68,15 @@ Target to task conversion assumes the following:<!-- -->
 <ul>
 <li class="">Target <code>executor</code> will be removed, and we&#x27;ll attempt to extract the appropriate npm package
 command. For example, <code>@nx/webpack:build</code> -&gt; <code>webpack build</code>.</li>
-<li class="">Target <code>options</code> will be converted to task <code>args</code>.</li>
+<li class="">Target <code>options</code> will be converted to task <code>args</code>, sorted by option name.</li>
 <li class="">The <code>{projectRoot}</code> and <code>{workspaceRoot}</code> interpolations will be replaced with moon tokens.</li>
+<li class="">Dependencies on continuous targets, and <code>dependsOn[].waitFor</code>, are migrated as
+<a class="" href="/docs/config/project#type"><code>wait</code> dependencies</a>, and continuous targets enable <code>runInCI</code>.</li>
 </ul>
 </li>
+<li class="">Supports <code>targetDefaults</code> as an array (unfiltered entries only), or keyed by executor (applied to
+project targets with that executor), <code>targets.*.metadata.description</code>, <code>json</code> and
+<code>workingDirectory</code> inputs, and the <code>...</code> spread token.</li>
 </ul>
 <div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ moon ext migrate-nx</span><br></div></code></pre></div></div>
 <div class="theme-admonition theme-admonition-caution admonition_WCGJ alert alert--warning"><div class="admonitionHeading_GCBg"><span class="admonitionIcon_L39b"><svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8.893 1.5c-.183-.31-.52-.5-.887-.5s-.703.19-.886.5L.138 13.499a.98.98 0 0 0 0 1.001c.193.31.53.501.886.501h13.964c.367 0 .704-.19.877-.5a1.03 1.03 0 0 0 .01-1.002L8.893 1.5zm.133 11.497H6.987v-2.003h2.039v2.003zm0-3.004H6.987V5.987h2.039v4.006z"></path></svg></span>caution</div><div class="admonitionContent_pbrs"><p>Nx and moon are quite different, so many settings are either ignored when converting, or are not a
@@ -101,8 +106,13 @@ repository. The following changes are made:</p>
 <a class="" href="/docs/config/tasks#tasks"><code>.moon/tasks/node.yml</code></a> (or <code>bun.yml</code>) and project scoped tasks to
 <a class="" href="/docs/config/project#tasks"><code>moon.*</code></a>. Task commands will execute <code>package.json</code> scripts through a
 package manager.</li>
-<li class="">Migrates root <code>global*</code> settings to <a class="" href="/docs/config/tasks#implicitinputs"><code>.moon/tasks/node.yml</code></a> (or
-<code>bun.yml</code>) as <code>implicitInputs</code>.</li>
+<li class="">Migrates root <code>global*</code> settings (including <code>futureFlags.globalConfiguration</code>) to
+<a class="" href="/docs/config/tasks#implicitinputs"><code>.moon/tasks/node.yml</code></a> (or <code>bun.yml</code>) as workspace relative
+<code>implicitInputs</code>.</li>
+<li class="">Supports <code>turbo.jsonc</code> files, <code>tasks.*.description</code>, <code>tasks.*.tags</code>, <code>tasks.*.extends: false</code>
+(excludes the inherited task), structured <code>tasks.*.inputs</code> objects, <code>tasks.*.with</code> (migrated as
+<a class="" href="/docs/config/project#type"><code>wait</code> dependencies</a>), and the <code>$TURBO_ROOT$</code>, <code>$TURBO_EXTENDS$</code>, and
+<code>$TURBO_DEFAULT$</code> microsyntax.</li>
 </ul>
 <div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ moon ext migrate-turborepo</span><br></div></code></pre></div></div>
 <h4 class="anchor anchorTargetStickyNavbar_tleR" id="arguments-2">Arguments<a href="#arguments-2" class="hash-link" aria-label="Direct link to Arguments" title="Direct link to Arguments" translate="no">​</a></h4>
@@ -113,13 +123,17 @@ package manager.</li>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="unpack"><code>unpack</code><span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v2.0.0</span><a href="#unpack" class="hash-link" aria-label="Direct link to unpack" title="Direct link to unpack" translate="no">​</a></h3>
 <p>The <code>unpack</code> extension can be used to unpack an archive (zip/tar) from a file path or URL into a
 destination folder.</p>
-<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ moon ext unpack -- </span><span class="token parameter variable" style="color:#fef9c3">--src</span><span class="token plain"> ./path/to/archive.zip </span><span class="token parameter variable" style="color:#fef9c3">--dest</span><span class="token plain"> ./output </span><span class="token parameter variable" style="color:#fef9c3">--prefix</span><span class="token plain"> path/to/strip</span><br></div></code></pre></div></div>
+<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ moon ext unpack -- </span><span class="token parameter variable" style="color:#fef9c3">--src</span><span class="token plain"> ./path/to/archive.zip </span><span class="token parameter variable" style="color:#fef9c3">--dest</span><span class="token plain"> ./output </span><span class="token parameter variable" style="color:#fef9c3">--components</span><span class="token plain"> </span><span class="token number" style="color:#94dded">1</span><br></div></code></pre></div></div>
 <h4 class="anchor anchorTargetStickyNavbar_tleR" id="arguments-3">Arguments<a href="#arguments-3" class="hash-link" aria-label="Direct link to Arguments" title="Direct link to Arguments" translate="no">​</a></h4>
 <ul>
 <li class=""><code>--src</code> (required) - Path or URL of a file to unpack.</li>
 <li class=""><code>--dest</code> - Destination folder to unpack into. Defaults to the current working directory.</li>
-<li class=""><code>--prefix</code> - A prefix path to strip from unpacked files.</li>
+<li class=""><code>--components</code> - Strip the provided number of leading directories from unpacked files, like
+<code>tar --strip-components</code>. Defaults to <code>0</code>. <span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 inline-block ml-1">v3.0.0</span></li>
 </ul>
+<blockquote>
+<p>The <code>--prefix</code> argument, which was ignored, has been replaced by <code>--components</code> in v3.</p>
+</blockquote>
 <h2 class="anchor anchorTargetStickyNavbar_tleR" id="creating-an-extension">Creating an extension<a href="#creating-an-extension" class="hash-link" aria-label="Direct link to Creating an extension" title="Direct link to Creating an extension" translate="no">​</a></h2>
 <p>Refer to our <a class="" href="/docs/guides/wasm-plugins">official WASM guide</a> for more information on how our WASM plugins
 work, critical concepts to know, how to create a plugin, and more. Once you have a good

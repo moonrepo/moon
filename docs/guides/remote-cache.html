@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2bbc6248.js" defer="defer"></script>
-<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.62dc6cb0.js" defer="defer"></script>
+<script src="/assets/js/main.abac6459.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -98,7 +98,8 @@ is a great starting point.</p>
 <h4 class="anchor anchorTargetStickyNavbar_tleR" id="does-remote-caching-store-source-code">Does remote caching store source code?<a href="#does-remote-caching-store-source-code" class="hash-link" aria-label="Direct link to Does remote caching store source code?" title="Direct link to Does remote caching store source code?" translate="no">​</a></h4>
 <p>No, remote caching <em>does not</em> store source code. It stores the
 <a class="" href="/docs/config/project#outputs">outputs of a task</a>, which is typically built and compiled code. To
-verify this, you can inspect the tar archives in <code>.moon/cache/outputs</code>.</p>
+verify this, you can inspect the blobs in the local cache, <code>.moon/cache/blobs</code>, which uses the same
+content-addressable format as the remote cache.</p>
 <h4 class="anchor anchorTargetStickyNavbar_tleR" id="does-moon-collect-any-personally-identifiable-information">Does moon collect any personally identifiable information?<a href="#does-moon-collect-any-personally-identifiable-information" class="hash-link" aria-label="Direct link to Does moon collect any personally identifiable information?" title="Direct link to Does moon collect any personally identifiable information?" translate="no">​</a></h4>
 <p>No, moon does not collect any PII as part of the remote caching process.</p>
 <h4 class="anchor anchorTargetStickyNavbar_tleR" id="are-artifacts-encrypted">Are artifacts encrypted?<a href="#are-artifacts-encrypted" class="hash-link" aria-label="Direct link to Are artifacts encrypted?" title="Direct link to Are artifacts encrypted?" translate="no">​</a></h4>

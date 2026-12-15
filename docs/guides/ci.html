@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2bbc6248.js" defer="defer"></script>
-<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.62dc6cb0.js" defer="defer"></script>
+<script src="/assets/js/main.abac6459.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -31,7 +31,9 @@ by automatically running the following steps:</p>
 <ul>
 <li class="">Determines changed files by comparing the current HEAD against a base.</li>
 <li class="">Determines all <a class="" href="/docs/concepts/target">targets</a> that need to run based on changed files.</li>
-<li class="">Additionally runs affected <a class="" href="/docs/concepts/target">targets</a> dependencies <em>and</em> dependents.</li>
+<li class="">Additionally runs the dependencies of affected <a class="" href="/docs/concepts/target">targets</a>. Dependents are only
+ran when they are affected and also match the requested targets, or when
+<a class="" href="/docs/concepts/affected#dependents"><code>--dependents</code></a> is passed.</li>
 <li class="">Generates an action and dependency graph.</li>
 <li class="">Installs the toolchain and applicable dependencies.</li>
 <li class="">Runs all actions within the graph using a thread pool.</li>

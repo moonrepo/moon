@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2bbc6248.js" defer="defer"></script>
-<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.62dc6cb0.js" defer="defer"></script>
+<script src="/assets/js/main.abac6459.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -79,25 +79,22 @@ setting.</p>
 <ul>
 <li class=""><a href="https://support.atlassian.com/bitbucket-cloud/docs/set-up-and-use-code-owners/" target="_blank" rel="noopener noreferrer" class="">Bitbucket</a> (native
 code owners, uses the same syntax as GitHub)</li>
-<li class="">Bitbucket (legacy) — the <code>bitbucket-legacy</code> provider, for the 3rd-party
-<a href="https://marketplace.atlassian.com/apps/1218598/code-owners-for-bitbucket?tab=overview&amp;hosting=cloud" target="_blank" rel="noopener noreferrer" class="">DevSensei / Code Owners for Bitbucket</a>
-app, which uses a root <code>CODEOWNERS</code> and the <code>Check()</code> syntax</li>
 <li class=""><a href="https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners" target="_blank" rel="noopener noreferrer" class="">GitHub</a></li>
 <li class=""><a href="https://docs.gitlab.com/ee/user/project/codeowners/reference.html" target="_blank" rel="noopener noreferrer" class="">GitLab</a></li>
 <li class="">Other (very basic syntax)</li>
 </ul>
-<div class="theme-admonition theme-admonition-warning admonition_WCGJ alert alert--warning"><div class="admonitionHeading_GCBg"><span class="admonitionIcon_L39b"><svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8.893 1.5c-.183-.31-.52-.5-.887-.5s-.703.19-.886.5L.138 13.499a.98.98 0 0 0 0 1.001c.193.31.53.501.886.501h13.964c.367 0 .704-.19.877-.5a1.03 1.03 0 0 0 .01-1.002L8.893 1.5zm.133 11.497H6.987v-2.003h2.039v2.003zm0-3.004H6.987V5.987h2.039v4.006z"></path></svg></span>warning</div><div class="admonitionContent_pbrs"><p>The <code>bitbucket</code> provider now targets Bitbucket&#x27;s native code owners (<code>.bitbucket/CODEOWNERS</code>,
-GitHub-compatible syntax). If you were relying on the
+<div class="theme-admonition theme-admonition-warning admonition_WCGJ alert alert--warning"><div class="admonitionHeading_GCBg"><span class="admonitionIcon_L39b"><svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8.893 1.5c-.183-.31-.52-.5-.887-.5s-.703.19-.886.5L.138 13.499a.98.98 0 0 0 0 1.001c.193.31.53.501.886.501h13.964c.367 0 .704-.19.877-.5a1.03 1.03 0 0 0 .01-1.002L8.893 1.5zm.133 11.497H6.987v-2.003h2.039v2.003zm0-3.004H6.987V5.987h2.039v4.006z"></path></svg></span>warning</div><div class="admonitionContent_pbrs"><p>The <code>bitbucket</code> provider targets Bitbucket&#x27;s native code owners (<code>.bitbucket/CODEOWNERS</code>,
+GitHub-compatible syntax). The <code>bitbucket-legacy</code> provider, for the 3rd-party
 <a href="https://marketplace.atlassian.com/apps/1218598/code-owners-for-bitbucket?tab=overview&amp;hosting=cloud" target="_blank" rel="noopener noreferrer" class="">DevSensei / Code Owners for Bitbucket</a>
-app (root <code>CODEOWNERS</code> with the <code>Check()</code> syntax), set <code>vcs.provider</code> to <code>bitbucket-legacy</code> to keep
-the previous output.</p></div></div>
+app (root <code>CODEOWNERS</code> with the <code>Check()</code> syntax), has been removed in v3. Use <code>bitbucket</code> instead,
+which the <a class="" href="/docs/commands/migrate/v3"><code>moon migrate v3</code></a> command will configure automatically.</p></div></div>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="where-does-the-codeowners-file-get-created">Where does the <code>CODEOWNERS</code> file get created?<a href="#where-does-the-codeowners-file-get-created" class="hash-link" aria-label="Direct link to where-does-the-codeowners-file-get-created" title="Direct link to where-does-the-codeowners-file-get-created" translate="no">​</a></h3>
 <p>The location of the file is dependent on the configured provider.</p>
 <ul>
 <li class="">GitHub -&gt; <code>.github/CODEOWNERS</code></li>
 <li class="">GitLab -&gt; <code>.gitlab/CODEOWNERS</code></li>
 <li class="">Bitbucket -&gt; <code>.bitbucket/CODEOWNERS</code></li>
-<li class="">Everything else (including <code>bitbucket-legacy</code>) -&gt; <code>CODEOWNERS</code></li>
+<li class="">Everything else -&gt; <code>CODEOWNERS</code></li>
 </ul>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="why-are-owners-defined-in-moon-and-not-an-alternative-like-owners">Why are owners defined in <code>moon.*</code> and not an alternative like <code>OWNERS</code>?<a href="#why-are-owners-defined-in-moon-and-not-an-alternative-like-owners" class="hash-link" aria-label="Direct link to why-are-owners-defined-in-moon-and-not-an-alternative-like-owners" title="Direct link to why-are-owners-defined-in-moon-and-not-an-alternative-like-owners" translate="no">​</a></h3>
 <p>A very popular pattern for defining owners is through an <code>OWNERS</code> file, which can appear in any

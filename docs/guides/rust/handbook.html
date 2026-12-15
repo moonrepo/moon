@@ -14,8 +14,8 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.2bbc6248.js" defer="defer"></script>
-<script src="/assets/js/main.f63aa4a8.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.62dc6cb0.js" defer="defer"></script>
+<script src="/assets/js/main.abac6459.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -60,6 +60,13 @@ across all machines.</p>
 <div class="theme-admonition theme-admonition-caution admonition_WCGJ alert alert--warning"><div class="admonitionHeading_GCBg"><span class="admonitionIcon_L39b"><svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8.893 1.5c-.183-.31-.52-.5-.887-.5s-.703.19-.886.5L.138 13.499a.98.98 0 0 0 0 1.001c.193.31.53.501.886.501h13.964c.367 0 .704-.19.877-.5a1.03 1.03 0 0 0 .01-1.002L8.893 1.5zm.133 11.497H6.987v-2.003h2.039v2.003zm0-3.004H6.987V5.987h2.039v4.006z"></path></svg></span>caution</div><div class="admonitionContent_pbrs"><p>moon requires <code>rustup</code> to exist in the environment, and will use this to install the necessary Rust
 toolchains. moon will attempt to auto-install <code>rustup</code> if it&#x27;s not found, but this may fail in some
 environments.</p></div></div>
+<p>As of v3, when <code>version</code> is a fully-qualified version or a channel (like <code>stable</code>), tasks run with
+that toolchain by setting the <code>RUSTUP_TOOLCHAIN</code> environment variable, as <code>rustup</code> does not read
+moon&#x27;s <code>PROTO_RUST_VERSION</code>. This overrides <code>rust-toolchain.toml</code> and <code>rustup override</code> for moon
+tasks, so we suggest enabling <code>syncToolchainConfig</code> to keep editors and ad-hoc <code>cargo</code> commands in
+sync. A <code>RUSTUP_TOOLCHAIN</code> set in your shell still takes precedence, but one set in a task&#x27;s <code>env</code>
+is overwritten. When <code>syncToolchainConfig</code> is enabled, the <code>components</code> and <code>targets</code> settings are
+also merged into <code>rust-toolchain.toml</code>.</p>
 <h2 class="anchor anchorTargetStickyNavbar_tleR" id="repository-structure">Repository structure<a href="#repository-structure" class="hash-link" aria-label="Direct link to Repository structure" title="Direct link to Repository structure" translate="no">​</a></h2>
 <p>Rust/Cargo repositories come in two flavors: a single crate with one <code>Cargo.toml</code>, or multiple
 crates with many <code>Cargo.toml</code>s using
@@ -87,10 +94,13 @@ the crate (and appropriate version) to their machine.</p>
 This setting requires a list of crates (with optional versions) to install, and moon will install
 them as part of the task runner install dependencies action. Furthermore, binaries will be installed
 with <a href="https://crates.io/crates/cargo-binstall" target="_blank" rel="noopener noreferrer" class=""><code>cargo-binstall</code></a> in an effort to reduce build and
-compilation times.</p>
+compilation times. As of v3, <code>cargo-binstall</code> itself is installed from its prebuilt GitHub release
+(when available for the host), instead of being compiled with <code>cargo install</code>.</p>
 <div class="language-yaml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">.moon/toolchains.yml</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-yaml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key atrule">rust</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line theme-code-block-highlighted-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">bins</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line theme-code-block-highlighted-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">&#x27;cargo-make@0.35.0&#x27;</span><span class="token plain"></span><br></div><div class="token-line theme-code-block-highlighted-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">&#x27;cargo-nextest&#x27;</span><br></div></code></pre></div></div>
 <p>At this point, tasks can be configured to run this binary as a command. The <code>cargo</code> prefix is
-optional, as we&#x27;ll inject it when necessary.</p>
+optional, as we&#x27;ll inject it when necessary. As of v3, a command is only rewritten when it doesn&#x27;t
+exist on its own, so <code>nextest</code> becomes <code>cargo nextest</code>, while <code>make</code> stays <code>make</code>, even when
+<code>cargo-make</code> is installed.</p>
 <div class="language-yaml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">&lt;project&gt;/moon.yml</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-yaml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key atrule">tasks</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">test</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token key atrule">command</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">&#x27;nextest run --workspace&#x27;</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token key atrule">toolchain</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">&#x27;rust&#x27;</span><br></div></code></pre></div></div>
 <div class="theme-admonition theme-admonition-tip admonition_WCGJ alert alert--success"><div class="admonitionHeading_GCBg"><span class="admonitionIcon_L39b"><svg viewBox="0 0 12 16"><path fill-rule="evenodd" d="M6.5 0C3.48 0 1 2.19 1 5c0 .92.55 2.25 1 3 1.34 2.25 1.78 2.78 2 4v1h5v-1c.22-1.22.66-1.75 2-4 .45-.75 1-2.08 1-3 0-2.81-2.48-5-5.5-5zm3.64 7.48c-.25.44-.47.8-.67 1.11-.86 1.41-1.25 2.06-1.45 3.23-.02.05-.02.11-.02.17H5c0-.06 0-.13-.02-.17-.2-1.17-.59-1.83-1.45-3.23-.2-.31-.42-.67-.67-1.11C2.44 6.78 2 5.65 2 5c0-2.2 2.02-4 4.5-4 1.22 0 2.36.42 3.22 1.19C10.55 2.94 11 3.94 11 5c0 .66-.44 1.78-.86 2.48zM4 14h5c-.23 1.14-1.3 2-2.5 2s-2.27-.86-2.5-2z"></path></svg></span>tip</div><div class="admonitionContent_pbrs"><p>The <code>cargo-binstall</code> crate may require a <code>GITHUB_TOKEN</code> environment variable to make GitHub Releases
 API requests, especially in CI. If you&#x27;re being rate limited, or fail to find a download, try

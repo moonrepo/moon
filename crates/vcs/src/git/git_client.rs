@@ -248,6 +248,26 @@ impl Git {
         Ok(false)
     }
 
+    /// Resolve the base revision to a commit hash, from the local branch
+    /// first, then from each remote, in the same order as the merge base.
+    async fn resolve_base_commit(&self, base_revision: &str) -> miette::Result<Option<String>> {
+        if let Some(hash) = self.worktree.exec_resolve_commit(base_revision).await? {
+            return Ok(Some(hash));
+        }
+
+        for remote in &self.remote_candidates {
+            if let Some(hash) = self
+                .worktree
+                .exec_resolve_commit(&format!("{remote}/{base_revision}"))
+                .await?
+            {
+                return Ok(Some(hash));
+            }
+        }
+
+        Ok(None)
+    }
+
     fn has_linked_worktrees(&self) -> bool {
         self.worktree
             .git_dir
@@ -522,9 +542,38 @@ impl Vcs for Git {
                 &self.remote_candidates,
             )
             .await?;
-        let merge_base_revision = match &merge_base {
-            Some(rev) => rev.as_str(),
-            None => {
+
+        // When an explicit head is behind the base (an ancestor of it), the
+        // merge base is the head itself, so diffing from it finds nothing,
+        // like when switching from a feature branch back to its target.
+        // Diff the base and head directly instead (#2839)
+        let head_is_behind_base = match &merge_base {
+            Some(rev) if !head_revision.is_empty() => self
+                .worktree
+                .exec_resolve_commit(resolved_head_revision)
+                .await?
+                .is_some_and(|head_hash| head_hash == *rev),
+            _ => false,
+        };
+
+        let base_hash = if head_is_behind_base {
+            self.resolve_base_commit(base_revision).await?
+        } else {
+            None
+        };
+
+        let diff_base_revision = match (&base_hash, &merge_base) {
+            (Some(rev), _) => {
+                debug!(
+                    base = base_revision,
+                    head = resolved_head_revision,
+                    "The head revision is behind the base revision, so diffing directly against the base",
+                );
+
+                rev.as_str()
+            }
+            (None, Some(rev)) => rev.as_str(),
+            (None, None) => {
                 warn!(
                     base = base_revision,
                     head = resolved_head_revision,
@@ -539,7 +588,7 @@ impl Vcs for Git {
         // implies a comparison against the current working tree
         changed_files.merge(
             self.worktree
-                .exec_diff(merge_base_revision, head_revision)
+                .exec_diff(diff_base_revision, head_revision)
                 .await?,
         );
 
@@ -558,7 +607,7 @@ impl Vcs for Git {
 
             let mut base_tree = self
                 .worktree
-                .exec_ls_tree(merge_base_revision, &submodule_paths)
+                .exec_ls_tree(diff_base_revision, &submodule_paths)
                 .await?;
             let mut head_tree = self
                 .worktree

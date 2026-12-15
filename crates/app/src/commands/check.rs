@@ -46,6 +46,7 @@ pub async fn check(session: MoonSession, args: CheckArgs) -> SessionResult {
         let ids = select_identifiers(&session.console, &args.ids, || {
             Ok(SelectProps {
                 label: "Which project(s) to check?".into(),
+                error: "No projects available. Have they been configured?".into(),
                 options: workspace_graph
                     .get_projects_unexpanded()
                     .into_iter()

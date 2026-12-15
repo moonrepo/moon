@@ -54,6 +54,7 @@ pub async fn project(session: MoonSession, args: ProjectArgs) -> SessionResult {
     let id = select_identifier(&session.console, &args.id, || {
         Ok(SelectProps {
             label: "Which project to view?".into(),
+            error: "No projects available. Have they been configured?".into(),
             options: workspace_graph
                 .get_projects_unexpanded()
                 .into_iter()

@@ -314,7 +314,8 @@ impl Task {
 
     /// Return a list of affected files filtered down from the provided
     /// changed files list. Inputs that are only used to determine
-    /// affected status are not included.
+    /// affected status are not included, nor are files that no longer
+    /// exist (deleted), as they can't be passed to a command.
     pub fn get_affected_files(
         &self,
         workspace_root: &Path,
@@ -339,7 +340,13 @@ impl Task {
                     .as_ref()
                     .is_some_and(|globset| globset.matches(file.as_str()))
             {
-                files.push(file.to_logical_path(workspace_root));
+                let abs_file = file.to_logical_path(workspace_root);
+
+                // A deleted file still affects the task, but passing
+                // it would fail most commands, like linters
+                if abs_file.exists() {
+                    files.push(abs_file);
+                }
             }
         }
 

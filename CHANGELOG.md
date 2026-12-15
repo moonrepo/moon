@@ -299,6 +299,9 @@
     dependencies, which nothing did with only `bun:` configured. A select prompt with the toolchain
     as an option defaults to it, like JavaScript's `packageManager` when it's added for Bun. A
     needed third-party toolchain is reported instead, as it needs a plugin locator.
+  - When `moon run`, `moon exec`, `moon ci`, or `moon check` find no tasks to run, they now list the
+    tasks that were skipped by their `runInCI` option, instead of only reporting that no tasks were
+    found. ([#2497](https://github.com/moonrepo/moon/issues/2497))
 - **Configuration**
   - Added support for parent traversal globs, with a `...` path segment, like `.../package.json`.
     They match the path after `...` in the directory before it (the project root for project

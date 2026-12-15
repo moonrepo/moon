@@ -158,6 +158,7 @@ impl TaskOptions {
     /// Whether the task can fail with the exit code without failing the action
     /// pipeline. The code is `None` when the task failed without exiting by itself,
     /// like a timeout, which is only allowed when not limited to specific exit codes.
+    /// A shell may report a signal as an exit code (128 + signal), which can be listed.
     pub fn is_exit_code_allowed(&self, code: Option<i32>) -> bool {
         self.on_failure.as_ref().is_some_and(|entry| {
             let allowed_codes = entry.get_exit_codes();

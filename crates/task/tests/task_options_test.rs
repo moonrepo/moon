@@ -125,7 +125,7 @@ mod task_options {
         let options = TaskOptions {
             on_failure: Some(TaskOptionOnFailureEntry::Object(
                 TaskOptionOnFailureConfig {
-                    exit_codes: vec![2, 255],
+                    exit_codes: vec![2, 143, 255],
                     type_of: TaskOptionOnFailure::Allow,
                 },
             )),
@@ -139,6 +139,9 @@ mod task_options {
             (Some(2), true),
             (Some(255), true),
             (Some(1), false),
+            // Killed by a signal, reported by a shell (128 + signal)
+            (Some(143), true),
+            (Some(137), false),
             // Timed out, or killed by a signal
             (None, false),
             // Failed to spawn
@@ -153,7 +156,7 @@ mod task_options {
 
         assert_eq!(
             json["onFailure"],
-            serde_json::json!({ "type": "allow", "exitCodes": [2, 255] })
+            serde_json::json!({ "type": "allow", "exitCodes": [2, 143, 255] })
         );
         assert_eq!(
             serde_json::from_value::<TaskOptions>(json).unwrap(),

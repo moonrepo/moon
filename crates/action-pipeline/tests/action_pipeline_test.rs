@@ -313,6 +313,54 @@ mod action_pipeline {
                 ]
             );
         }
+
+        // Each link in the chain only becomes ready once the previous link has
+        // ran, after the leaf tasks became ready, but must not wait for them
+        #[tokio::test(flavor = "multi_thread")]
+        async fn runs_tasks_that_become_ready_before_lower_priority_tasks() {
+            let sandbox = create_sandbox("pipeline");
+            let mocker = WorkspaceMocker::new(sandbox.path()).with_default_projects();
+
+            let reqs = RunRequirements::default();
+            let mut graph = mocker.create_action_graph().await;
+
+            for target in [
+                "priority:leaf-1",
+                "priority:leaf-2",
+                "priority:leaf-3",
+                "priority:chain-3",
+            ] {
+                graph.set_requirements(reqs.clone());
+                graph.run_task_by_target(Target::parse(target).unwrap());
+            }
+
+            let BuildOutput { context, graph, .. } = graph.build().await.unwrap();
+            let mut pipeline = mocker.mock_action_pipeline().await;
+            pipeline.concurrency = 1;
+
+            let mut labels = get_labels(pipeline.run_with_context(graph, context).await.unwrap());
+            let mut leaves = labels.split_off(5);
+            leaves.sort();
+
+            assert_eq!(
+                labels,
+                [
+                    "SyncWorkspace",
+                    "SyncProject(priority)",
+                    "RunTask(priority:chain-1)",
+                    "RunTask(priority:chain-2)",
+                    "RunTask(priority:chain-3)",
+                ]
+            );
+            assert_eq!(
+                leaves,
+                [
+                    "RunTask(priority:leaf-1)",
+                    "RunTask(priority:leaf-2)",
+                    "RunTask(priority:leaf-3)",
+                ]
+            );
+        }
     }
 
     mod persistent {

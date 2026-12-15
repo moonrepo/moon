@@ -234,6 +234,16 @@
     so that terminating a task, when the pipeline is aborted, a signal is received, or it times out,
     also terminates the processes it started. Interactive tasks read from the terminal, so they're
     not contained on Unix. Other processes, like those of plugins and VCS, aren't contained.
+  - Reworked how a task's `priority` is applied when every concurrency slot is in use.
+    [#2801](https://github.com/moonrepo/moon/issues/2801)
+    - Tasks no longer queue for a slot as soon as they're ready. Instead, the ready task with the
+      highest priority is chosen once a slot is available. A task that becomes ready later, like the
+      next task in a chain of high priority tasks, no longer waits for every lower priority task
+      that became ready before it.
+    - Dependencies now inherit the priority of the tasks that depend on them, directly or
+      transitively, when it's higher than their own, so that they don't hold those tasks back.
+    - Persistent tasks, and tasks that other tasks only wait on to start, still start without a
+      slot.
 - **Affected**
   - Added an `affectedOnly` setting to file, glob, file group, and project task inputs (as an object
     field, or a URI query). When enabled, the input is only used to determine whether the task is

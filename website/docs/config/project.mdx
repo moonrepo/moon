@@ -1975,9 +1975,14 @@ tasks that depend on them.
 
 <HeadingApiLink to="/api/types/interface/TaskOptionsConfig#priority" />
 
-As of moon v2, the dispatcher considers higher-priority tasks first and can dispatch their dependencies
-early. Tasks that need a concurrency slot acquire one in the order they begin waiting. A high-priority
-task can wait behind lower-priority tasks already queued for a slot, even if its result is cached.
+When a concurrency slot becomes available, the pipeline runs the ready task with the highest
+priority, even if tasks with a lower priority have been ready for longer. Tasks with the same priority
+run in topological order. A task that's already running is never stopped for a task with a higher
+priority.
+
+A task's dependencies inherit its priority when it's higher than their own (and their dependencies
+inherit it too), as the task can't run until they have. For example, a `low` priority task that a
+`high` priority task depends on runs with a `high` priority.
 
 Supports the following levels:
 

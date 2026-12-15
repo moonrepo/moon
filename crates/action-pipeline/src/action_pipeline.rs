@@ -26,7 +26,7 @@ use std::mem;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{RwLock, Semaphore, mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, RwLock, Semaphore, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, instrument, warn};
@@ -208,7 +208,8 @@ impl ActionPipeline {
             daemon_client: self.daemon_client.clone(),
             emitter: Arc::clone(&self.emitter),
             result_sender: sender,
-            semaphore: Arc::new(Semaphore::new(self.concurrency)),
+            // At least 1, otherwise no job requiring a permit could ever run
+            semaphore: Arc::new(Semaphore::new(self.concurrency.max(1))),
             running_jobs: Arc::new(RwLock::new(FxHashMap::default())),
             layout_graph: Arc::clone(action_graph.get_layout_graph()),
             workspace_graph: self.workspace_graph.clone(),
@@ -411,6 +412,15 @@ impl ActionPipeline {
             let mut job_handles = JobHandles::default();
             let mut stopped = false;
 
+            // A concurrency permit is acquired before choosing which job to
+            // dispatch, so that it goes to the ready job with the highest
+            // priority at that time. Otherwise every ready job would queue for
+            // a permit in the order they became ready, and a job that became
+            // ready later (like a dependent of a job that just completed) would
+            // wait for every job of a lower priority that's already queued.
+            // Jobs that don't require a permit leave it for the next job.
+            let mut permit = None;
+
             while dispatcher.has_queued_jobs() {
                 // If the pipeline was aborted or cancelled (signal),
                 // stop dispatching and abort all currently running handles
@@ -419,11 +429,17 @@ impl ActionPipeline {
                     break;
                 }
 
+                // Permits are only released by jobs that complete, which is
+                // waited on below when no job can be dispatched without one
+                if permit.is_none() {
+                    permit = Arc::clone(&job_context.semaphore).try_acquire_owned().ok();
+                }
+
                 // If none is returned, then we are waiting on other currently running
-                // nodes to complete, but sometimes they cannot advance without
-                // awaiting the current job handles. So to move this forward, only
-                // advance 1 handle at a time!
-                let Some(node_index) = dispatcher.next().await else {
+                // nodes to complete (or to release a permit), but sometimes they cannot
+                // advance without awaiting the current job handles. So to move this
+                // forward, only advance 1 handle at a time!
+                let Some(node_index) = dispatcher.next(permit.is_some()).await else {
                     job_handles.standard.join_next().await;
 
                     continue;
@@ -532,11 +548,14 @@ impl ActionPipeline {
                     continue;
                 }
 
-                // Otherwise run the action topologically
+                // Otherwise run the action topologically, with the permit
+                // that was acquired for it (the dispatcher only returns jobs
+                // that require a permit when one has been)
                 let job = dispatch_job_with_permit(
                     node.to_owned(),
                     node_index.index(),
                     is_cleanup,
+                    permit.take(),
                     job_context.clone(),
                     Arc::clone(&app_context),
                     Arc::clone(&action_context),
@@ -569,6 +588,10 @@ impl ActionPipeline {
                     break;
                 }
             }
+
+            // Release an unused permit, as the jobs that are still running,
+            // and cleanup jobs that run after an abort, may require it
+            drop(permit);
 
             if !stopped {
                 // Ensure all non-persistent actions have finished, while allowing
@@ -747,10 +770,13 @@ async fn dispatch_job(
     job.dispatch().await;
 }
 
+/// Dispatch a job that runs with a concurrency permit, either the one acquired
+/// for it when it was chosen, or one that it waits for.
 async fn dispatch_job_with_permit(
     node: ActionNode,
     node_index: usize,
     cleanup: bool,
+    mut permit: Option<OwnedSemaphorePermit>,
     job_context: JobContext,
     app_context: Arc<AppContext>,
     action_context: Arc<ActionContext>,
@@ -758,18 +784,23 @@ async fn dispatch_job_with_permit(
     // Cleanup jobs that run after an abort must wait before they can start,
     // so don't hold a permit that other jobs could use while waiting
     if cleanup && job_context.abort_token.is_cancelled() {
+        permit = None;
+
         job_context
             .abort_state
             .wait_until_resumable(&job_context.cancel_token)
             .await;
     }
 
-    let permit = job_context
-        .semaphore
-        .clone()
-        .acquire_owned()
-        .await
-        .expect("Failed to dispatch job!");
+    let permit = match permit {
+        Some(permit) => permit,
+        None => job_context
+            .semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .expect("Failed to dispatch job!"),
+    };
 
     dispatch_job(
         node,
@@ -840,6 +871,7 @@ async fn drain_cleanup_jobs(
                     node.to_owned(),
                     index.index(),
                     true,
+                    None,
                     job_context.clone(),
                     Arc::clone(app_context),
                     Arc::clone(action_context),

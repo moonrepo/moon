@@ -9,6 +9,7 @@ use moon_toolchain::{DependenciesWorkspace, DependenciesWorkspaceRole};
 use moon_toolchain_plugin::normalize_member_globs;
 use starbase_sandbox::{Sandbox, create_empty_sandbox};
 use std::fs;
+use std::path::PathBuf;
 
 fn create_workspace() -> (Sandbox, WorkspaceMocker) {
     let sandbox = create_empty_sandbox();
@@ -609,21 +610,37 @@ mod toolchain_plugin {
                 .await
         }
 
-        fn get_expected(sandbox: &Sandbox) -> Vec<Option<DependenciesWorkspace>> {
-            vec![
-                Some(DependenciesWorkspace {
-                    root: sandbox.path().join("app"),
-                    members: None,
-                }),
-                Some(DependenciesWorkspace {
-                    root: sandbox.path().to_path_buf(),
-                    members: Some(vec!["packages/*".into()]),
-                }),
-                Some(DependenciesWorkspace {
-                    root: sandbox.path().join("app"),
-                    members: None,
-                }),
-            ]
+        async fn create_root(
+            registry: &ToolchainRegistry,
+            id: &str,
+            root: PathBuf,
+            members: Option<Vec<String>>,
+        ) -> Option<DependenciesWorkspace> {
+            let toolchain = registry.load(id).await.unwrap();
+
+            Some(DependenciesWorkspace {
+                id: toolchain.id.clone(),
+                metadata: toolchain.metadata.clone(),
+                members,
+                project_role: None,
+                root,
+            })
+        }
+
+        async fn get_expected(
+            registry: &ToolchainRegistry,
+            sandbox: &Sandbox,
+        ) -> Vec<Option<DependenciesWorkspace>> {
+            let app = create_root(registry, "tc-tier2", sandbox.path().join("app"), None).await;
+            let workspace = create_root(
+                registry,
+                "tc-tier2",
+                sandbox.path().to_path_buf(),
+                Some(vec!["packages/*".into()]),
+            )
+            .await;
+
+            vec![app.clone(), workspace, app]
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -645,7 +662,7 @@ mod toolchain_plugin {
             .await
             .unwrap();
 
-            assert_eq!(roots, get_expected(&sandbox));
+            assert_eq!(roots, get_expected(&registry, &sandbox).await);
         }
 
         // Without `locate_dependencies_roots`, every dir is located with a
@@ -669,7 +686,7 @@ mod toolchain_plugin {
             .await
             .unwrap();
 
-            assert_eq!(roots, get_expected(&sandbox));
+            assert_eq!(roots, get_expected(&registry, &sandbox).await);
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -694,10 +711,7 @@ mod toolchain_plugin {
                 roots,
                 [
                     None,
-                    Some(DependenciesWorkspace {
-                        root: sandbox.path().join("app"),
-                        members: None,
-                    })
+                    create_root(&registry, "tc-tier2", sandbox.path().join("app"), None).await
                 ]
             );
         }
@@ -759,6 +773,7 @@ mod toolchain_plugin {
             let workspace = DependenciesWorkspace {
                 root: ws.workspace_root.clone(),
                 members: Some(vec!["packages/*".into()]),
+                ..Default::default()
             };
 
             // Root is always within the workspace
@@ -797,10 +812,12 @@ mod toolchain_plugin {
             let packages = DependenciesWorkspace {
                 root: ws.workspace_root.clone(),
                 members: Some(vec!["packages/*".into()]),
+                ..Default::default()
             };
             let apps = DependenciesWorkspace {
                 root: ws.workspace_root.clone(),
                 members: Some(vec!["apps/*".into()]),
+                ..Default::default()
             };
 
             for _ in 0..2 {
@@ -845,6 +862,7 @@ mod toolchain_plugin {
                 members: Some(
                     normalize_member_globs(&toolchain.id, vec!["apps/my app (1)".into()]).unwrap(),
                 ),
+                ..Default::default()
             };
 
             assert_eq!(
@@ -867,6 +885,7 @@ mod toolchain_plugin {
             let workspace = DependenciesWorkspace {
                 root: ws.workspace_root.clone(),
                 members: Some(vec![]),
+                ..Default::default()
             };
 
             assert_eq!(
@@ -894,6 +913,7 @@ mod toolchain_plugin {
             let workspace = DependenciesWorkspace {
                 root: ws.workspace_root.clone(),
                 members: None,
+                ..Default::default()
             };
 
             // The root is the package

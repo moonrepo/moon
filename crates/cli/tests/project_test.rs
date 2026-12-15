@@ -192,7 +192,7 @@ mod project_dependencies_roots {
         assert_eq!(
             json["dependenciesRoots"],
             serde_json::json!([
-                { "toolchain": "tc-tier2", "root": "", "role": "workspaceMember" }
+                { "toolchain": "tc-tier2", "root": "", "role": "workspace-member" }
             ])
         );
     }

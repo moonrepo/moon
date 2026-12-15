@@ -617,6 +617,10 @@
   arguments or the `MOON_AFFECTED_FILES` environment variable, which fails commands like linters.
   Deleted files still mark the task as affected, but are no longer passed.
   ([#1865](https://github.com/moonrepo/moon/issues/1865))
+- Fixed an issue where `--affected remote` with an explicit `--base` and `--head` would find no
+  changes when the head is behind the base, like when switching from a feature branch back to its
+  target branch, as the merge base is the head itself. The base and head are now diffed directly in
+  this case. ([#2839](https://github.com/moonrepo/moon/issues/2839))
 
 #### 🧩 Plugins
 

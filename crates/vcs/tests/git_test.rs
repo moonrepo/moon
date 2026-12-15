@@ -1176,6 +1176,89 @@ mod git {
             );
         }
 
+        fn create_feature_branch_and_checkout_master(sandbox: &Sandbox) {
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-b", "feature"]);
+            });
+
+            sandbox.create_file("existing.txt", "modified");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-am", "Modify"]);
+            });
+
+            // Like switching from a feature branch back to its target,
+            // where the head (master) is behind the base (feature)
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "master"]);
+            });
+        }
+
+        #[tokio::test]
+        async fn diffs_directly_when_the_head_is_behind_the_base() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            create_feature_branch_and_checkout_master(&sandbox);
+
+            // The merge base is master itself, so diffing from it
+            // would find no changes
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", "master")
+                    .await
+                    .unwrap(),
+                ChangedFiles {
+                    files: create_changed_map(
+                        [ChangedStatus::Modified, ChangedStatus::Staged],
+                        ["existing.txt"]
+                    ),
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn diffs_directly_against_a_remote_base_when_the_head_is_behind_it() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            create_feature_branch_and_checkout_master(&sandbox);
+
+            // Only keep the base as a remote-tracking ref
+            sandbox.run_git(|cmd| {
+                cmd.args(["update-ref", "refs/remotes/origin/feature", "feature"]);
+            });
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["branch", "-D", "feature"]);
+            });
+
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", "master")
+                    .await
+                    .unwrap(),
+                ChangedFiles {
+                    files: create_changed_map(
+                        [ChangedStatus::Modified, ChangedStatus::Staged],
+                        ["existing.txt"]
+                    ),
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn diffs_from_the_merge_base_when_the_head_is_the_working_tree() {
+            let (sandbox, git) = create_git_sandbox("changed");
+
+            create_feature_branch_and_checkout_master(&sandbox);
+
+            // Without an explicit head, only changes since the merge
+            // base (master) are compared, and the working tree is clean
+            assert_eq!(
+                git.get_changed_files_between_revisions("feature", "")
+                    .await
+                    .unwrap(),
+                ChangedFiles::default()
+            );
+        }
+
         #[tokio::test]
         async fn resolves_base_with_refs_heads_prefix_in_detached_head() {
             // Reproduces Azure DevOps pull request builds: the base is provided

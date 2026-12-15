@@ -409,6 +409,31 @@ impl GitTree {
         Ok(Some(first_hash))
     }
 
+    // https://git-scm.com/docs/git-rev-parse
+    //
+    // Resolve a revision to the hash of its commit,
+    // or return nothing if the revision doesn't exist.
+    #[instrument(skip(self))]
+    pub async fn exec_resolve_commit(&self, revision: &str) -> miette::Result<Option<String>> {
+        validate_revision(revision)?;
+
+        let mut command = self.create_command([
+            "rev-parse".to_owned(),
+            "--verify".to_owned(),
+            "--quiet".to_owned(),
+            format!("{revision}^{{commit}}"),
+        ]);
+
+        Ok(match command.exec_capture_output().await {
+            Ok(output) => {
+                let hash = output_to_trimmed_string(&output.stdout);
+
+                if hash.is_empty() { None } else { Some(hash) }
+            }
+            Err(_) => None,
+        })
+    }
+
     // https://git-scm.com/docs/git-status#_short_format
     //
     // Requirements:

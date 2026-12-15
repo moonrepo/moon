@@ -297,7 +297,8 @@
   - `moon project` now lists the dependencies roots that the project is a member of, for its
     toolchains and its tasks' toolchains, with its role in each (like
     `node @ . (workspace member)`), derived from the layout graph. With `--json`, they're included
-    in a new `dependenciesRoots` field, each with a `toolchain`, `root`, and `role`.
+    in a new `dependenciesRoots` field, each with a `toolchain`, `root`, and `role`
+    (`workspace-root`, `workspace-member`, or `package-root`).
   - Added a `moon migrate v3` command, that migrates the settings that have been renamed or removed
     in v3, within `.moon/workspace.*`, `.moon/toolchains.*`, `.moon/tasks/**/*`, and `moon.*`
     configuration files. Only files that change are re-written, which strips their comments. Pkl

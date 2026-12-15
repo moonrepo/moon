@@ -1375,6 +1375,29 @@ mod ignored {
         assert!(!git.is_ignored(&root.join("dist/a.js")));
     }
 
+    // Git doesn't support re-including a file when a parent directory is ignored
+    #[test]
+    fn is_file_ignored_cannot_negate_files_in_ignored_dirs() {
+        let sandbox = create_sandbox("vcs");
+        sandbox.enable_git();
+        sandbox.create_file(
+            ".gitignore",
+            "dist/\n!dist/keep.js\n!dist/nested/\nbuild/*\n!build/keep.js\n!build/nested/\n",
+        );
+
+        let git = load_git(&sandbox);
+        let root = sandbox.path();
+
+        for file in ["dist/keep.js", "dist/nested/a.js", "build/a.js"] {
+            assert!(git.is_file_ignored(&root.join(file)), "{file}");
+        }
+
+        // The directory itself isn't ignored, only what's in it
+        for file in ["build/keep.js", "build/nested/a.js"] {
+            assert!(!git.is_file_ignored(&root.join(file)), "{file}");
+        }
+    }
+
     #[test]
     fn is_file_ignored_handles_files_outside_of_the_repository() {
         let sandbox = create_sandbox("vcs");

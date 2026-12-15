@@ -771,6 +771,56 @@ mod task_hasher {
 
                 assert_eq!(get_input_files(result.inputs), ["forced-a.txt"]);
             }
+
+            // Otherwise the file would only be hashed while it has local changes,
+            // and the hash would revert to the previous one once committed
+            #[tokio::test(flavor = "multi_thread")]
+            async fn excludes_tracked_files_with_glob_strategy_when_changed() {
+                let sandbox = create_sandbox("projects");
+                sandbox.create_file(".gitignore", "forced-*.txt\n");
+                sandbox.create_file(
+                    "lib/moon.yml",
+                    "tasks:\n  check:\n    command: noop\n    inputs: ['forced-a.txt', '*.txt']\n",
+                );
+                sandbox.create_file("lib/file.txt", "");
+                sandbox.create_file("lib/forced-a.txt", "");
+                sandbox.create_file("lib/forced-b.txt", "");
+                sandbox.enable_git();
+                sandbox.run_git(|cmd| {
+                    cmd.args(["add", "-f", "lib/forced-a.txt", "lib/forced-b.txt"]);
+                });
+                sandbox.run_git(|cmd| {
+                    cmd.args(["commit", "-m", "Force add"]);
+                });
+
+                let (_, glob_config) = create_hasher_configs();
+
+                for changed in [false, true] {
+                    if changed {
+                        sandbox.create_file("lib/file.txt", "changed");
+                        sandbox.create_file("lib/forced-a.txt", "changed");
+                        sandbox.create_file("lib/forced-b.txt", "changed");
+                        // Untracked, but not ignored
+                        sandbox.create_file("lib/new.txt", "");
+                    }
+
+                    let (wg, app) = mock_workspace(sandbox.path()).await;
+                    let project = wg.get_project("lib").unwrap();
+                    let task = wg.get_task_from_project("lib", "check").unwrap();
+                    let result = generate_hash(&project, &task, &wg, &app, &glob_config).await;
+                    let mut expected = vec!["lib/file.txt", "lib/forced-a.txt"];
+
+                    if changed {
+                        expected.push("lib/new.txt");
+                    }
+
+                    assert_eq!(
+                        get_input_files(result.inputs),
+                        expected,
+                        "changed: {changed}"
+                    );
+                }
+            }
         }
 
         #[tokio::test(flavor = "multi_thread")]

@@ -10,7 +10,7 @@ use moon_project::Project;
 use moon_task::{Target, Task};
 use rustc_hash::{FxHashMap, FxHashSet};
 use starbase_utils::glob::{GlobSet, partition_patterns};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tracing::{debug, warn};
 
 // Hash all inputs for a task, but exclude outputs and moon specific configuration files!
@@ -104,6 +104,24 @@ impl<'task> TaskHasher<'task> {
         let mut files = FxHashSet::default();
         let vcs_enabled = self.app_context.vcs.is_enabled();
         let workspace_root = &self.app_context.workspace_root;
+        let use_globs =
+            matches!(self.hasher_config.walk_strategy, HasherWalkStrategy::Glob) || !vcs_enabled;
+
+        // Globs also match files that are ignored by the VCS, like build artifacts,
+        // so skip them like the VCS strategy does. This only applies to files that
+        // were found, as explicit file inputs (`.env`, etc) are always hashed!
+        let is_ignored = |file: &Path| {
+            let ignored = use_globs && vcs_enabled && self.app_context.vcs.is_file_ignored(file);
+
+            if ignored {
+                debug!(
+                    "Not hashing input {} as it's ignored by the VCS",
+                    color::path(file),
+                );
+            }
+
+            ignored
+        };
 
         // Inputs that are only used to determine affected status are not hashed
         for (file, params) in &self.task.input_files {
@@ -120,29 +138,14 @@ impl<'task> TaskHasher<'task> {
             .collect::<FxHashMap<_, _>>();
 
         if !input_globs.is_empty() {
-            let use_globs = matches!(self.hasher_config.walk_strategy, HasherWalkStrategy::Glob)
-                || !vcs_enabled;
-
             // Collect inputs by walking and globbing the file system
             if use_globs {
-                for file in self
-                    .task
-                    .get_input_files_with_globs(workspace_root, input_globs)?
-                {
-                    // Globs also match files that are ignored by the VCS, like
-                    // build artifacts, so skip them like the VCS strategy does.
-                    // Explicit file inputs (`.env`, etc) are always hashed!
-                    if vcs_enabled && self.app_context.vcs.is_file_ignored(&file) {
-                        debug!(
-                            "Not hashing globbed input {} as it's ignored by the VCS",
-                            color::path(&file),
-                        );
-
-                        continue;
-                    }
-
-                    files.insert(file);
-                }
+                files.extend(
+                    self.task
+                        .get_input_files_with_globs(workspace_root, input_globs)?
+                        .into_iter()
+                        .filter(|file| !is_ignored(file)),
+                );
             }
             // Collect inputs by querying VCS which is faster than globbing
             else {
@@ -182,7 +185,8 @@ impl<'task> TaskHasher<'task> {
                 // Deleted files are listed in `git status` but are
                 // not valid inputs, so avoid hashing them!
                 if abs_file.exists() {
-                    if local_file.starts_with(&self.project.source) {
+                    // Tracked files can also match an ignore pattern
+                    if local_file.starts_with(&self.project.source) && !is_ignored(&abs_file) {
                         files.insert(abs_file);
                     }
                 } else {

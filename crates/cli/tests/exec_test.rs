@@ -918,6 +918,87 @@ tasks:
                 .stderr(predicate::str::contains("No tasks found"));
         }
 
+        fn create_run_in_ci_project(sandbox: &MoonSandbox) {
+            sandbox.create_file(
+                "ci/moon.yml",
+                r"
+tasks:
+  local:
+    command: 'exit 0'
+    options:
+      runInCI: false
+  remote:
+    command: 'exit 0'
+    options:
+      runInCI: 'only'
+",
+            );
+        }
+
+        #[test]
+        fn explains_tasks_skipped_in_ci() {
+            let sandbox = create_pipeline_sandbox();
+            create_run_in_ci_project(&sandbox);
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("exec").arg("ci:local").arg("--ci");
+            });
+
+            assert
+                .failure()
+                .stderr(
+                    predicate::str::contains("No tasks found").and(predicate::str::contains(
+                        "Skipped ci:local, as configured with runInCI to not run in CI.",
+                    )),
+                );
+        }
+
+        #[test]
+        fn explains_tasks_skipped_outside_ci() {
+            let sandbox = create_pipeline_sandbox();
+            create_run_in_ci_project(&sandbox);
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("exec").arg("ci:remote").arg("--ci=false");
+            });
+
+            assert
+                .failure()
+                .stderr(
+                    predicate::str::contains("No tasks found").and(predicate::str::contains(
+                        "Skipped ci:remote, as configured with runInCI to only run in CI.",
+                    )),
+                );
+        }
+
+        #[test]
+        fn explains_tasks_skipped_in_ci_for_all_projects() {
+            let sandbox = create_pipeline_sandbox();
+            create_run_in_ci_project(&sandbox);
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("exec").arg(":local").arg("--ci");
+            });
+
+            assert.failure().stderr(predicate::str::contains(
+                "Skipped ci:local, as configured with runInCI to not run in CI.",
+            ));
+        }
+
+        #[test]
+        fn doesnt_explain_ci_skips_when_none() {
+            let sandbox = create_pipeline_sandbox();
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("exec").arg(":unknown").arg("--ci");
+            });
+
+            assert.failure().stderr(
+                predicate::str::contains("No tasks found")
+                    .and(predicate::str::contains("Skipped").not()),
+            );
+        }
+
         #[test]
         fn errors_for_unknown_all_target_even_when_quiet() {
             let sandbox = create_pipeline_sandbox();

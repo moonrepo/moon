@@ -86,8 +86,34 @@ impl ActionGraph {
         self.graph.node_count()
     }
 
+    /// Group the provided topologically sorted indices by the priority of their
+    /// node, from critical (0) to low (3), while maintaining their order.
+    ///
+    /// A node inherits the highest priority of the nodes that depend on it,
+    /// directly or transitively, as they can't run until it has. Otherwise a
+    /// low priority dependency would hold back a high priority task, as it
+    /// would only run once nothing of a higher priority is left to run.
     pub fn group_priorities(&self, topo_indices: Vec<NodeIndex>) -> BTreeMap<u8, Vec<NodeIndex>> {
         let mut groups = BTreeMap::default();
+        let mut priorities = vec![u8::MAX; self.graph.node_count()];
+
+        // Dependents are sorted after their dependencies, so walk in reverse,
+        // which resolves a node's priority before it's passed to its dependencies
+        for node_index in topo_indices.iter().rev() {
+            let index = node_index.index();
+            let priority = priorities[index].min(self.get_node_by_index(node_index).get_priority());
+
+            priorities[index] = priority;
+
+            for dep_index in self
+                .graph
+                .neighbors_directed(*node_index, Direction::Outgoing)
+            {
+                let dep_priority = &mut priorities[dep_index.index()];
+
+                *dep_priority = (*dep_priority).min(priority);
+            }
+        }
 
         // These are purely for debugging
         let mut critical = vec![];
@@ -96,8 +122,7 @@ impl ActionGraph {
         let mut low = vec![];
 
         for node_index in topo_indices {
-            let node = self.get_node_by_index(&node_index);
-            let priority = node.get_priority();
+            let priority = priorities[node_index.index()];
 
             match priority {
                 0 => critical.push(node_index.index()),

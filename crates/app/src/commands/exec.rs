@@ -124,6 +124,7 @@ pub async fn exec(session: MoonSession, args: ExecArgs) -> SessionResult {
         let targets = select_targets(&session.console, &[], || {
             Ok(SelectProps {
                 label: "Which task(s) to run?".into(),
+                error: "No tasks available. Have they been configured?".into(),
                 options: workspace_graph
                     .get_tasks_unexpanded()?
                     .into_iter()
@@ -163,6 +164,9 @@ pub struct ExecWorkflow {
     /// Whether we should apply `runInCI` checks
     ci_check: bool,
 
+    /// Tasks that were skipped by `runInCI` checks
+    ci_skipped_targets: Vec<Target>,
+
     /// Are we in a CI environment?
     ci_env: bool,
 
@@ -195,6 +199,7 @@ impl ExecWorkflow {
                 .pipeline
                 .ignore_ci_checks
                 .unwrap_or(args.ignore_ci_checks),
+            ci_skipped_targets: vec![],
             ci_env: plan.pipeline.ci.or(args.ci).unwrap_or_else(is_ci),
             console: session.get_console()?,
             session,
@@ -279,6 +284,12 @@ impl ExecWorkflow {
                                             .join(", ")
                                     )
                                 )
+                            }
+                        }))
+
+                        #(self.get_ci_skipped_message().map(|content| {
+                            element! {
+                                StyledText(content: content)
                             }
                         }))
                     }
@@ -562,6 +573,10 @@ impl ExecWorkflow {
 
         self.targets.extend(partition.targets);
 
+        self.ci_skipped_targets = report.take_ci_skipped_targets().into_iter().collect();
+        self.ci_skipped_targets
+            .sort_by(|a, d| a.as_str().cmp(d.as_str()));
+
         Ok((action_context, action_graph))
     }
 
@@ -745,6 +760,37 @@ impl ExecWorkflow {
             .as_ref()
             .and_then(|aff| aff.stdin)
             .unwrap_or(self.args.stdin)
+    }
+
+    /// Explain why requested tasks were skipped by their `runInCI` option,
+    /// as the pipeline otherwise only reports that no tasks were found.
+    fn get_ci_skipped_message(&self) -> Option<String> {
+        if self.ci_skipped_targets.is_empty() {
+            return None;
+        }
+
+        let skipped = if self.ci_skipped_targets.len() < 15 {
+            self.ci_skipped_targets
+                .iter()
+                .map(|target| format!("<id>{}</id>", target.as_str()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            format!(
+                "<mutedlight>{}</mutedlight> tasks",
+                self.ci_skipped_targets.len()
+            )
+        };
+
+        Some(if self.ci_env {
+            format!(
+                "Skipped {skipped}, as configured with <property>runInCI</property> to not run in CI."
+            )
+        } else {
+            format!(
+                "Skipped {skipped}, as configured with <property>runInCI</property> to only run in CI."
+            )
+        })
     }
 
     fn get_status(&self) -> &[ChangedStatus] {

@@ -887,6 +887,12 @@ mod command_builder {
     mod affected {
         use super::*;
 
+        // Deleted files are never passed, so changed files must exist
+        fn change_file(container: &TaskRunnerContainer, context: &mut ActionContext, file: &str) {
+            container.sandbox.create_file(file, "");
+            context.changed_files.insert(file.into());
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn does_nothing_if_option_not_set() {
             let container = TaskRunnerContainer::new("builder", "base").await;
@@ -901,7 +907,7 @@ mod command_builder {
 
             let mut context = ActionContext::default();
             context.affected = Some(Affected::default());
-            context.changed_files.insert("project/file.txt".into());
+            change_file(&container, &mut context, "project/file.txt");
 
             let command = container
                 .create_command_with_config(context, |task, _| {
@@ -921,7 +927,7 @@ mod command_builder {
 
             let mut context = ActionContext::default();
             context.affected = Some(Affected::default());
-            context.changed_files.insert("project/file.txt".into());
+            change_file(&container, &mut context, "project/file.txt");
 
             let command = container
                 .create_command_with_config(context, |task, _| {
@@ -987,7 +993,7 @@ mod command_builder {
 
             let mut context = ActionContext::default();
             context.affected = Some(Affected::default());
-            context.changed_files.insert("project/file.txt".into());
+            change_file(&container, &mut context, "project/file.txt");
 
             let command = container
                 .create_command_with_config(context, |task, _| {
@@ -1069,7 +1075,7 @@ mod command_builder {
             let mut context = ActionContext::default();
             context.affected = Some(Affected::default());
             context.changed_files.insert("project/input.txt".into());
-            context.changed_files.insert("shared/config.json".into());
+            change_file(&container, &mut context, "shared/config.json");
 
             let command = container
                 .create_command_with_config(context, |task, _| {
@@ -1094,7 +1100,7 @@ mod command_builder {
             let mut context = ActionContext::default();
             context.affected = Some(Affected::default());
             context.changed_files.insert("project/input.txt".into());
-            context.changed_files.insert("project/file.json".into());
+            change_file(&container, &mut context, "project/file.json");
 
             let command = container
                 .create_command_with_config(context, |task, _| {
@@ -1116,8 +1122,8 @@ mod command_builder {
             let mut context = ActionContext::default();
             context.affected = Some(Affected::default());
             context.changed_files.insert("project/input.txt".into());
-            context.changed_files.insert("project/file.json".into());
-            context.changed_files.insert("shared/config.json".into());
+            change_file(&container, &mut context, "project/file.json");
+            change_file(&container, &mut context, "shared/config.json");
 
             let command = container
                 .create_command_with_config(context, |task, _| {
@@ -1142,17 +1148,15 @@ mod command_builder {
 
             let mut context = ActionContext::default();
             context.affected = Some(Affected::default());
-            context.changed_files.insert("project/file.txt".into());
-            context.changed_files.insert("project/routes/*.ts".into());
-            context
-                .changed_files
-                .insert("project/routes/[id].ts".into());
-            context
-                .changed_files
-                .insert("project/routes/$slug.tsx".into());
-            context
-                .changed_files
-                .insert("project/routes/+page.svelte".into());
+            change_file(&container, &mut context, "project/file.txt");
+            change_file(&container, &mut context, "project/routes/[id].ts");
+            change_file(&container, &mut context, "project/routes/$slug.tsx");
+            change_file(&container, &mut context, "project/routes/+page.svelte");
+
+            // Windows doesn't allow `*` in file names
+            if cfg!(unix) {
+                change_file(&container, &mut context, "project/routes/*.ts");
+            }
 
             let command = container
                 .create_command_with_config(context, |task, _| {
@@ -1163,18 +1167,68 @@ mod command_builder {
                 })
                 .await;
 
+            let mut expected = vec![
+                "arg",
+                "--opt",
+                "./file.txt",
+                "\"./routes/$slug.tsx\"",
+                "\"./routes/+page.svelte\"",
+                "\"./routes/[id].ts\"",
+            ];
+
+            if cfg!(unix) {
+                expected.insert(4, "\"./routes/*.ts\"");
+            }
+
+            assert_eq!(get_args(&command), expected);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn excludes_deleted_files() {
+            let container = TaskRunnerContainer::new("builder", "base").await;
+
+            let mut context = ActionContext::default();
+            context.affected = Some(Affected::default());
+            change_file(&container, &mut context, "project/file.txt");
+
+            // Matches the `file.*` input, but no longer exists
+            context.changed_files.insert("project/file.md".into());
+
+            let command = container
+                .create_command_with_config(context, |task, _| {
+                    task.options.affected_files = Some(TaskOptionAffectedFiles {
+                        pass: TaskOptionAffectedFilesPattern::Enabled(true),
+                        ..Default::default()
+                    });
+                })
+                .await;
+
+            assert_eq!(get_args(&command), vec!["arg", "--opt", "./file.txt"]);
             assert_eq!(
-                get_args(&command),
-                vec![
-                    "arg",
-                    "--opt",
-                    "./file.txt",
-                    "\"./routes/$slug.tsx\"",
-                    "\"./routes/*.ts\"",
-                    "\"./routes/+page.svelte\"",
-                    "\"./routes/[id].ts\"",
-                ]
+                get_env(&command, "MOON_AFFECTED_FILES").unwrap(),
+                "file.txt"
             );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn fallsback_to_dot_when_only_deleted_files() {
+            let container = TaskRunnerContainer::new("builder", "base").await;
+
+            let mut context = ActionContext::default();
+            context.affected = Some(Affected::default());
+            context.changed_files.insert("project/file.md".into());
+
+            let command = container
+                .create_command_with_config(context, |task, _| {
+                    task.options.affected_files = Some(TaskOptionAffectedFiles {
+                        pass: TaskOptionAffectedFilesPattern::Args,
+                        pass_dot_when_no_results: true,
+                        ..Default::default()
+                    });
+                })
+                .await;
+
+            assert_eq!(get_args(&command), vec!["arg", "--opt", "."]);
         }
     }
 

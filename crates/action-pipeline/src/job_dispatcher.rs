@@ -46,6 +46,12 @@ pub struct JobDispatcher<'graph> {
     graph: &'graph ActionGraphType,
     groups: BTreeMap<u8, Vec<NodeIndex>>, // topo
 
+    /// Nodes that are dispatched without a concurrency permit, as they never
+    /// complete (persistent), or other nodes only wait on them to start. These
+    /// may still be dispatched while every permit is in use. In the same order
+    /// as the groups.
+    permitless: Vec<NodeIndex>,
+
     /// Nodes that clean up after the nodes they depend on, and can
     /// still run after the pipeline was aborted.
     cleanups: &'graph FxHashSet<NodeIndex>,
@@ -145,11 +151,12 @@ impl<'graph> JobDispatcher<'graph> {
             dependencies[index.index()] = node_deps;
         }
 
-        Self {
+        let mut dispatcher = Self {
             context,
             completed_queue,
             graph,
             groups,
+            permitless: vec![],
             cleanups: action_graph.get_cleanup_indices(),
             dependencies,
             dependents,
@@ -164,7 +171,17 @@ impl<'graph> JobDispatcher<'graph> {
             started: FxHashSet::default(),
             visited: FxHashSet::default(),
             total_nodes,
-        }
+        };
+
+        dispatcher.permitless = dispatcher
+            .groups
+            .values()
+            .flatten()
+            .filter(|index| !dispatcher.requires_permit(**index))
+            .copied()
+            .collect();
+
+        dispatcher
     }
 
     pub fn has_queued_jobs(&self) -> bool {
@@ -251,39 +268,12 @@ impl<'graph> JobDispatcher<'graph> {
         })
     }
 
-    fn find_applicable_index(
-        &self,
-        group: u8,
-        index: NodeIndex,
-        traversed: &mut FxHashSet<NodeIndex>,
-    ) -> Option<NodeIndex> {
-        if !traversed.insert(index)
-            || self.visited.contains(&index)
-            || self.completed.contains(&index)
-        {
-            return None;
-        }
-
+    fn is_applicable(&self, index: &NodeIndex) -> bool {
         // Ensure all dependencies of the index have
         // completed before dispatching
-        if self.is_dispatchable(index) {
-            return Some(index);
-        }
-
-        // If not all dependencies have completed yet,
-        // attempt to find a dependency to run
-        if group < 2
-            && let Some(dependencies) = self.dependencies.get(index.index())
-        {
-            for (dep_index, _) in dependencies {
-                if let Some(index) = self.find_applicable_index(group, *dep_index, traversed) {
-                    return Some(index);
-                }
-            }
-        }
-
-        // Otherwise do nothing
-        None
+        !self.visited.contains(index)
+            && !self.completed.contains(index)
+            && self.is_dispatchable(*index)
     }
 
     /// Take the cleanup jobs that can still run after the pipeline was aborted,
@@ -567,7 +557,15 @@ impl<'graph> JobDispatcher<'graph> {
 
 // This is based on the `Topo` struct from petgraph!
 impl JobDispatcher<'_> {
-    pub async fn next(&mut self) -> Option<NodeIndex> {
+    /// Return the next job to dispatch, with the highest priority, or none
+    /// if every remaining job is waiting on a job that is still running.
+    ///
+    /// When no concurrency permit is available to run the job with, only jobs
+    /// that don't require one are returned. Jobs are chosen once a permit is
+    /// available, instead of queueing for one as they become ready, so that
+    /// a job that becomes ready later isn't held back by a job of a lower
+    /// priority that became ready earlier.
+    pub async fn next(&mut self, has_permit: bool) -> Option<NodeIndex> {
         self.drain_completed_jobs();
 
         // Everything that remains is waiting on a job that is still running,
@@ -578,7 +576,7 @@ impl JobDispatcher<'_> {
             return None;
         }
 
-        let Some(index) = self.find_next_index().await else {
+        let Some(index) = self.find_next_index(has_permit).await else {
             self.remove_dispatched_jobs();
 
             return None;
@@ -595,62 +593,83 @@ impl JobDispatcher<'_> {
         Some(index)
     }
 
-    async fn find_next_index(&self) -> Option<NodeIndex> {
-        // Avoid repeatedly traversing the same blocked dependency subgraph
-        // while a prerequisite action is still running.
-        let mut traversed = FxHashSet::default();
+    /// Whether the job requires a concurrency permit to run, as it isn't
+    /// persistent, and no other jobs only wait on it to start.
+    pub fn requires_permit(&self, index: NodeIndex) -> bool {
+        !self
+            .graph
+            .node_weight(index)
+            .is_some_and(|node| node.is_persistent())
+            && !self.has_wait_dependents(index)
+    }
 
-        // Loop based on priority groups, from critical to low
-        for (group, indices) in &self.groups {
-            // Then loop through the indices within the group,
-            // which are topologically sorted
-            for maybe_index in indices {
-                let Some(index) = self.find_applicable_index(*group, *maybe_index, &mut traversed)
-                else {
-                    continue;
-                };
-
-                // Once the pipeline was aborted, cleanup jobs are ran separately,
-                // as the jobs they clean up after may have never started
-                if self.cleanups.contains(&index) && self.context.abort_token.is_cancelled() {
-                    continue;
+    async fn find_next_index(&self, has_permit: bool) -> Option<NodeIndex> {
+        // Without a permit, only consider the jobs that don't require one
+        if !has_permit {
+            for index in &self.permitless {
+                if self.is_applicable(index) && self.claim_index(*index).await {
+                    return Some(*index);
                 }
+            }
 
-                if let Some(node) = self.graph.node_weight(index) {
-                    let id = node.get_id();
+            return None;
+        }
 
-                    // If the same exact action is currently running,
-                    // avoid running another in parallel to avoid weird
-                    // collisions. This is especially true for `RunTask`,
-                    // where different args/env vars run the same task,
-                    // but with slightly different variance.
-                    if id > 0 && node.is_standard() {
-                        if let Some(running_index) = self
-                            .context
-                            .running_jobs
-                            .read()
-                            .await
-                            .iter()
-                            .find(|(_, running_id)| *running_id == &id)
-                        {
-                            debug!(
-                                index = index.index(),
-                                running_index = running_index.0.index(),
-                                "Another job of a similar type is currently running, deferring dispatch",
-                            );
-
-                            continue;
-                        }
-
-                        self.context.running_jobs.write().await.insert(index, id);
-                    }
+        // Loop based on priority groups, from critical to low,
+        // then through the indices within the group, which are
+        // topologically sorted. Dependencies inherit the priority
+        // of their dependents, so they're found before them
+        for indices in self.groups.values() {
+            for index in indices {
+                if self.is_applicable(index) && self.claim_index(*index).await {
+                    return Some(*index);
                 }
-
-                return Some(index);
             }
         }
 
         None
+    }
+
+    /// Whether the applicable job can be dispatched right now,
+    /// and if so, mark it as running.
+    async fn claim_index(&self, index: NodeIndex) -> bool {
+        // Once the pipeline was aborted, cleanup jobs are ran separately,
+        // as the jobs they clean up after may have never started
+        if self.cleanups.contains(&index) && self.context.abort_token.is_cancelled() {
+            return false;
+        }
+
+        if let Some(node) = self.graph.node_weight(index) {
+            let id = node.get_id();
+
+            // If the same exact action is currently running,
+            // avoid running another in parallel to avoid weird
+            // collisions. This is especially true for `RunTask`,
+            // where different args/env vars run the same task,
+            // but with slightly different variance.
+            if id > 0 && node.is_standard() {
+                if let Some(running_index) = self
+                    .context
+                    .running_jobs
+                    .read()
+                    .await
+                    .iter()
+                    .find(|(_, running_id)| *running_id == &id)
+                {
+                    debug!(
+                        index = index.index(),
+                        running_index = running_index.0.index(),
+                        "Another job of a similar type is currently running, deferring dispatch",
+                    );
+
+                    return false;
+                }
+
+                self.context.running_jobs.write().await.insert(index, id);
+            }
+        }
+
+        true
     }
 
     // Remove indices and groups once they have been dispatched,
@@ -663,6 +682,8 @@ impl JobDispatcher<'_> {
 
             !indices.is_empty()
         });
+
+        self.permitless.retain(|index| !visited.contains(index));
     }
 }
 
@@ -834,23 +855,23 @@ mod tests {
         let (context, completed) = create_job_context().await;
         let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-        let first = dispatcher.next().await.unwrap();
-        let second = dispatcher.next().await.unwrap();
+        let first = dispatcher.next(true).await.unwrap();
+        let second = dispatcher.next(true).await.unwrap();
 
         assert_ne!(first, second);
-        assert!(dispatcher.next().await.is_none());
+        assert!(dispatcher.next(true).await.is_none());
 
         context.mark_completed(first, true).await;
         context.mark_completed(first, true).await;
 
         assert!(
-            dispatcher.next().await.is_none(),
+            dispatcher.next(true).await.is_none(),
             "dispatched before all dependencies completed"
         );
 
         context.mark_completed(second, true).await;
 
-        assert_eq!(dispatcher.next().await, Some(NodeIndex::new(2)));
+        assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(2)));
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -862,7 +883,7 @@ mod tests {
             let mut dispatched = vec![];
 
             while dispatcher.has_queued_jobs() {
-                let Some(index) = dispatcher.next().await else {
+                let Some(index) = dispatcher.next(true).await else {
                     break;
                 };
 
@@ -886,7 +907,7 @@ mod tests {
         let mut running: Vec<NodeIndex> = vec![];
 
         while dispatcher.has_queued_jobs() {
-            match dispatcher.next().await {
+            match dispatcher.next(true).await {
                 Some(index) => {
                     dispatched.push(index);
                     running.push(index);
@@ -912,10 +933,10 @@ mod tests {
         let (context, completed) = create_job_context().await;
         let mut dispatcher = create_dispatcher(&action_graph, context, completed);
 
-        assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+        assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
         let start = Instant::now();
-        let next = dispatcher.next().await;
+        let next = dispatcher.next(true).await;
         let elapsed = start.elapsed();
 
         assert!(next.is_none());
@@ -924,6 +945,200 @@ mod tests {
             "dispatcher search took {:?} on a blocked sync-heavy graph",
             elapsed
         );
+    }
+
+    mod priority {
+        use super::*;
+
+        // Priorities: 0 = critical, 1 = high, 2 = normal, 3 = low
+        fn create_priority_graph(tasks: &[(&str, u8)], edges: &[(usize, usize)]) -> ActionGraph {
+            let mut graph = ActionGraphType::new();
+
+            for (id, priority) in tasks {
+                let mut node = RunTaskNode::new(Target::parse(&format!("root:{id}")).unwrap());
+                node.priority = *priority;
+
+                graph.add_node(ActionNode::run_task(node));
+            }
+
+            for (from, to) in edges {
+                graph.add_edge(
+                    NodeIndex::new(*from),
+                    NodeIndex::new(*to),
+                    TaskDependencyType::Required,
+                );
+            }
+
+            ActionGraph::new(graph)
+        }
+
+        fn group_priorities(action_graph: &ActionGraph) -> BTreeMap<u8, Vec<usize>> {
+            action_graph
+                .group_priorities(action_graph.sort_topological().unwrap())
+                .into_iter()
+                .map(|(priority, indices)| {
+                    let mut indices = indices
+                        .into_iter()
+                        .map(|index| index.index())
+                        .collect::<Vec<_>>();
+                    indices.sort();
+
+                    (priority, indices)
+                })
+                .collect()
+        }
+
+        fn ran(context: &JobContext, index: usize) {
+            context
+                .completed_queue
+                .send(CompletedJob {
+                    index: NodeIndex::new(index),
+                    started: true,
+                    failed: false,
+                    executed: true,
+                })
+                .unwrap();
+        }
+
+        #[test]
+        fn inherits_the_highest_priority_of_dependents() {
+            let action_graph = create_priority_graph(
+                &[
+                    ("a", 3), // required by `b`
+                    ("b", 3), // required by `c`
+                    ("c", 1),
+                    ("d", 3), // required by `e` and `g`
+                    ("e", 2),
+                    ("f", 3),
+                    ("g", 0),
+                    ("h", 1), // requires `f`
+                ],
+                &[(1, 0), (2, 1), (4, 3), (6, 3), (7, 5)],
+            );
+
+            assert_eq!(
+                group_priorities(&action_graph),
+                BTreeMap::from_iter([(0, vec![3, 6]), (1, vec![0, 1, 2, 5, 7]), (2, vec![4]),])
+            );
+        }
+
+        #[test]
+        fn doesnt_inherit_a_lower_priority() {
+            // `b` requires `a`
+            let action_graph = create_priority_graph(&[("a", 0), ("b", 3), ("c", 2)], &[(1, 0)]);
+
+            assert_eq!(
+                group_priorities(&action_graph),
+                BTreeMap::from_iter([(0, vec![0]), (2, vec![2]), (3, vec![1])])
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn dispatches_jobs_that_become_ready_before_lower_priority_jobs() {
+            // `c1` -> `c2` are high, while `l1` and `l2` are low
+            let action_graph =
+                create_priority_graph(&[("c1", 1), ("c2", 1), ("l1", 3), ("l2", 3)], &[(1, 0)]);
+            let (context, completed) = create_job_context().await;
+            let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
+
+            // With 2 permits
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(2)));
+
+            // `l2` is ready, but requires a permit
+            assert!(dispatcher.next(false).await.is_none());
+
+            ran(&context, 0);
+
+            // `c2` became ready after `l2`, but is a higher priority
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(3)));
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn dispatches_low_dependencies_of_high_jobs_first() {
+            // `h` is high and requires `l`, which is low
+            let action_graph =
+                create_priority_graph(&[("n1", 2), ("h", 1), ("n2", 2), ("l", 3)], &[(1, 3)]);
+            let (context, completed) = create_job_context().await;
+            let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
+
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(3)));
+
+            ran(&context, 3);
+
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn dispatches_low_dependencies_of_normal_jobs_before_low_jobs() {
+            // `x` is normal and requires `l`, while the others are low
+            let action_graph = create_priority_graph(
+                &[("o1", 3), ("o2", 3), ("x", 2), ("l", 3), ("o3", 3)],
+                &[(2, 3)],
+            );
+            let (context, completed) = create_job_context().await;
+            let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
+            let mut order = vec![];
+
+            // With 1 permit
+            while let Some(index) = dispatcher.next(true).await {
+                order.push(index.index());
+                ran(&context, index.index());
+            }
+
+            assert_eq!(order.len(), 5);
+            assert_eq!(order[..2], [3, 2]);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn only_dispatches_jobs_that_dont_require_a_permit_without_one() {
+            // `p` is persistent, `w` waits on `s`, and `t` is standard
+            let mut graph = ActionGraphType::new();
+
+            for id in ["p", "s", "w", "t"] {
+                let mut node = RunTaskNode::new(Target::parse(&format!("root:{id}")).unwrap());
+                node.persistent = id == "p";
+
+                graph.add_node(ActionNode::run_task(node));
+            }
+
+            graph.add_edge(
+                NodeIndex::new(2),
+                NodeIndex::new(1),
+                TaskDependencyType::Wait,
+            );
+
+            let action_graph = ActionGraph::new(graph);
+            let (context, completed) = create_job_context().await;
+            let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
+
+            assert!(!dispatcher.requires_permit(NodeIndex::new(0)));
+            assert!(!dispatcher.requires_permit(NodeIndex::new(1)));
+            assert!(dispatcher.requires_permit(NodeIndex::new(2)));
+            assert!(dispatcher.requires_permit(NodeIndex::new(3)));
+
+            let mut dispatched = vec![];
+
+            while let Some(index) = dispatcher.next(false).await {
+                dispatched.push(index.index());
+            }
+
+            dispatched.sort();
+
+            // `w` was released by `s`, but requires a permit
+            assert_eq!(dispatched, [0, 1]);
+
+            let mut dispatched = vec![];
+
+            while let Some(index) = dispatcher.next(true).await {
+                dispatched.push(index.index());
+            }
+
+            dispatched.sort();
+
+            assert_eq!(dispatched, [2, 3]);
+        }
     }
 
     mod wait_deps {
@@ -939,10 +1154,10 @@ mod tests {
             assert!(dispatcher.has_wait_dependents(NodeIndex::new(0)));
             assert!(!dispatcher.has_wait_dependents(NodeIndex::new(1)));
 
-            assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
             // `s` is still running, but has started
-            assert_eq!(dispatcher.next().await, Some(NodeIndex::new(1)));
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -958,8 +1173,8 @@ mod tests {
             let (context, completed) = create_job_context().await;
             let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-            let first = dispatcher.next().await.unwrap();
-            let second = dispatcher.next().await.unwrap();
+            let first = dispatcher.next(true).await.unwrap();
+            let second = dispatcher.next(true).await.unwrap();
 
             assert_eq!(
                 FxHashSet::from_iter([first, second]),
@@ -969,11 +1184,11 @@ mod tests {
             // Completing `s` must not release `t` a second time
             context.mark_completed(NodeIndex::new(0), true).await;
 
-            assert!(dispatcher.next().await.is_none());
+            assert!(dispatcher.next(true).await.is_none());
 
             context.mark_completed(NodeIndex::new(1), true).await;
 
-            assert_eq!(dispatcher.next().await, Some(NodeIndex::new(2)));
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(2)));
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -990,12 +1205,12 @@ mod tests {
             let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
             assert!(!dispatcher.has_wait_dependents(NodeIndex::new(0)));
-            assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
-            assert!(dispatcher.next().await.is_none());
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
+            assert!(dispatcher.next(true).await.is_none());
 
             context.mark_completed(NodeIndex::new(0), true).await;
 
-            assert_eq!(dispatcher.next().await, Some(NodeIndex::new(1)));
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
         }
     }
 
@@ -1038,12 +1253,12 @@ mod tests {
             let (context, completed) = create_job_context().await;
             let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-            assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
-            assert!(dispatcher.next().await.is_none());
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
+            assert!(dispatcher.next(true).await.is_none());
 
             ran(&context, 0);
 
-            assert_eq!(dispatcher.next().await, Some(NodeIndex::new(1)));
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -1059,12 +1274,12 @@ mod tests {
             let (context, completed) = create_job_context().await;
             let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-            assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
-            assert!(dispatcher.next().await.is_none());
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
+            assert!(dispatcher.next(true).await.is_none());
 
             ran(&context, 0);
 
-            assert_eq!(dispatcher.next().await, Some(NodeIndex::new(1)));
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
         }
 
         // Once aborted, cleanup jobs are only ran when their parents ran,
@@ -1077,13 +1292,13 @@ mod tests {
             let (context, completed) = create_job_context().await;
             let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-            assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+            assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
             // Aborted before `p` could start
             context.abort_token.cancel();
             never_started(&context, 0);
 
-            assert!(dispatcher.next().await.is_none());
+            assert!(dispatcher.next(true).await.is_none());
             assert!(dispatcher.take_cleanups_after_abort(false).is_empty());
         }
 
@@ -1098,11 +1313,11 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 ran(&context, 0);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(1)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
                 assert!(!dispatcher.is_needless_cleanup(NodeIndex::new(1)));
             }
 
@@ -1115,11 +1330,11 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 didnt_run(&context, 0);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(1)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
                 assert!(dispatcher.is_needless_cleanup(NodeIndex::new(1)));
             }
 
@@ -1136,13 +1351,13 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                dispatcher.next().await.unwrap();
-                dispatcher.next().await.unwrap();
+                dispatcher.next(true).await.unwrap();
+                dispatcher.next(true).await.unwrap();
 
                 ran(&context, 0);
                 didnt_run(&context, 1);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(2)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(2)));
                 assert!(!dispatcher.is_needless_cleanup(NodeIndex::new(2)));
             }
 
@@ -1160,11 +1375,11 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 didnt_run(&context, 0);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(1)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
                 assert!(!dispatcher.is_needless_cleanup(NodeIndex::new(1)));
             }
 
@@ -1181,17 +1396,17 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 didnt_run(&context, 0);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(1)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
                 assert!(dispatcher.is_needless_cleanup(NodeIndex::new(1)));
 
                 // Skipped without running
                 didnt_run(&context, 1);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(2)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(2)));
                 assert!(dispatcher.is_needless_cleanup(NodeIndex::new(2)));
             }
 
@@ -1210,13 +1425,13 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(1)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
 
                 // Skipped, or hydrated from the cache, while `s` is running
                 didnt_run(&context, 1);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(2)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(2)));
                 assert!(!dispatcher.is_needless_cleanup(NodeIndex::new(2)));
             }
 
@@ -1235,16 +1450,16 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 dispatcher.mark_never_started(NodeIndex::new(0));
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(1)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
 
                 // Skipped, as the job that it waits on is skipped
                 didnt_run(&context, 1);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(2)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(2)));
                 assert!(dispatcher.is_needless_cleanup(NodeIndex::new(2)));
             }
 
@@ -1256,11 +1471,11 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 didnt_run(&context, 0);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(1)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(1)));
                 assert!(!dispatcher.is_needless_cleanup(NodeIndex::new(1)));
             }
         }
@@ -1276,7 +1491,7 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 ran(&context, 0);
 
@@ -1299,7 +1514,7 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 // Failed, which aborted the pipeline
                 context
@@ -1323,7 +1538,7 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 // Skipped, or hydrated from the cache
                 didnt_run(&context, 0);
@@ -1344,7 +1559,7 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 // Aborted while `d` was running
                 ran(&context, 0);
@@ -1361,7 +1576,7 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 // Aborted before it could start
                 never_started(&context, 0);
@@ -1377,7 +1592,7 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 // Still being terminated
                 assert!(dispatcher.take_cleanups_after_abort(false).is_empty());
@@ -1401,7 +1616,7 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context, completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 // Still running after it should have been terminated
                 assert!(dispatcher.take_cleanups_after_abort(true).is_empty());
@@ -1422,8 +1637,8 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                let first = dispatcher.next().await.unwrap();
-                let second = dispatcher.next().await.unwrap();
+                let first = dispatcher.next(true).await.unwrap();
+                let second = dispatcher.next(true).await.unwrap();
 
                 assert_eq!(
                     FxHashSet::from_iter([first, second]),
@@ -1453,8 +1668,8 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                let first = dispatcher.next().await.unwrap();
-                let second = dispatcher.next().await.unwrap();
+                let first = dispatcher.next(true).await.unwrap();
+                let second = dispatcher.next(true).await.unwrap();
 
                 assert_eq!(
                     FxHashSet::from_iter([first, second]),
@@ -1484,8 +1699,8 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                let first = dispatcher.next().await.unwrap();
-                let second = dispatcher.next().await.unwrap();
+                let first = dispatcher.next(true).await.unwrap();
+                let second = dispatcher.next(true).await.unwrap();
 
                 assert_eq!(
                     FxHashSet::from_iter([first, second]),
@@ -1514,7 +1729,7 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 // Aborted once `d` failed, so neither `s` or `p` ever ran
                 ran(&context, 0);
@@ -1541,8 +1756,8 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                let first = dispatcher.next().await.unwrap();
-                let second = dispatcher.next().await.unwrap();
+                let first = dispatcher.next(true).await.unwrap();
+                let second = dispatcher.next(true).await.unwrap();
 
                 assert_eq!(
                     FxHashSet::from_iter([first, second]),
@@ -1578,7 +1793,7 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 // Aborted once `d` failed, so neither `p1` or `p2` ever ran
                 ran(&context, 0);
@@ -1600,7 +1815,7 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 ran(&context, 0);
 
@@ -1625,7 +1840,7 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                assert_eq!(dispatcher.next().await, Some(NodeIndex::new(0)));
+                assert_eq!(dispatcher.next(true).await, Some(NodeIndex::new(0)));
 
                 ran(&context, 0);
 
@@ -1648,8 +1863,8 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                let first = dispatcher.next().await.unwrap();
-                let second = dispatcher.next().await.unwrap();
+                let first = dispatcher.next(true).await.unwrap();
+                let second = dispatcher.next(true).await.unwrap();
 
                 assert_eq!(
                     FxHashSet::from_iter([first, second]),
@@ -1680,8 +1895,8 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                let first = dispatcher.next().await.unwrap();
-                let second = dispatcher.next().await.unwrap();
+                let first = dispatcher.next(true).await.unwrap();
+                let second = dispatcher.next(true).await.unwrap();
 
                 assert_eq!(
                     FxHashSet::from_iter([first, second]),
@@ -1708,8 +1923,8 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                let first = dispatcher.next().await.unwrap();
-                let second = dispatcher.next().await.unwrap();
+                let first = dispatcher.next(true).await.unwrap();
+                let second = dispatcher.next(true).await.unwrap();
 
                 assert_eq!(
                     FxHashSet::from_iter([first, second]),
@@ -1744,8 +1959,8 @@ mod tests {
                 let (context, completed) = create_job_context().await;
                 let mut dispatcher = create_dispatcher(&action_graph, context.clone(), completed);
 
-                let first = dispatcher.next().await.unwrap();
-                let second = dispatcher.next().await.unwrap();
+                let first = dispatcher.next(true).await.unwrap();
+                let second = dispatcher.next(true).await.unwrap();
 
                 assert_eq!(
                     FxHashSet::from_iter([first, second]),

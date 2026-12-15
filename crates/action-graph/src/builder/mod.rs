@@ -96,6 +96,7 @@ pub struct BuildOutput {
 pub struct BuildReport {
     nodes: FxHashMap<RequestId, Vec<NodeIndex>>,
     partitions: FxHashMap<RequestId, RunPartition>,
+    ci_skipped_targets: FxHashSet<Target>,
 }
 
 impl BuildReport {
@@ -107,6 +108,12 @@ impl BuildReport {
     /// Take ownership of the partition of a `run_tasks` request.
     pub fn take_partition(&mut self, id: RequestId) -> Option<RunPartition> {
         self.partitions.remove(&id)
+    }
+
+    /// Take ownership of the tasks that were skipped, as their `runInCI`
+    /// option doesn't allow them to run in the current environment.
+    pub fn take_ci_skipped_targets(&mut self) -> FxHashSet<Target> {
+        std::mem::take(&mut self.ci_skipped_targets)
     }
 
     /// The nodes that a request inserted, or that already existed for it.
@@ -413,6 +420,7 @@ impl ActionGraphBuilder {
 
         let mut report = BuildReport {
             nodes: assembled.request_nodes,
+            ci_skipped_targets: std::mem::take(&mut plan.ci_skipped_targets),
             ..BuildReport::default()
         };
 

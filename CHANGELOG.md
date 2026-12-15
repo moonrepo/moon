@@ -234,6 +234,16 @@
     so that terminating a task, when the pipeline is aborted, a signal is received, or it times out,
     also terminates the processes it started. Interactive tasks read from the terminal, so they're
     not contained on Unix. Other processes, like those of plugins and VCS, aren't contained.
+  - Reworked how a task's `priority` is applied when every concurrency slot is in use.
+    [#2801](https://github.com/moonrepo/moon/issues/2801)
+    - Tasks no longer queue for a slot as soon as they're ready. Instead, the ready task with the
+      highest priority is chosen once a slot is available. A task that becomes ready later, like the
+      next task in a chain of high priority tasks, no longer waits for every lower priority task
+      that became ready before it.
+    - Dependencies now inherit the priority of the tasks that depend on them, directly or
+      transitively, when it's higher than their own, so that they don't hold those tasks back.
+    - Persistent tasks, and tasks that other tasks only wait on to start, still start without a
+      slot.
 - **Affected**
   - Added an `affectedOnly` setting to file, glob, file group, and project task inputs (as an object
     field, or a URI query). When enabled, the input is only used to determine whether the task is
@@ -299,6 +309,9 @@
     dependencies, which nothing did with only `bun:` configured. A select prompt with the toolchain
     as an option defaults to it, like JavaScript's `packageManager` when it's added for Bun. A
     needed third-party toolchain is reported instead, as it needs a plugin locator.
+  - When `moon run`, `moon exec`, `moon ci`, or `moon check` find no tasks to run, they now list the
+    tasks that were skipped by their `runInCI` option, instead of only reporting that no tasks were
+    found. ([#2497](https://github.com/moonrepo/moon/issues/2497))
 - **Configuration**
   - Added support for parent traversal globs, with a `...` path segment, like `.../package.json`.
     They match the path after `...` in the directory before it (the project root for project
@@ -613,6 +626,14 @@
   instead of `posix_spawn()`, as moon extends a task's `PATH`, which could crash on macOS. The
   command is now resolved to an absolute path before it's spawned.
   ([#2834](https://github.com/moonrepo/moon/issues/2834))
+- Fixed an issue where the `affectedFiles` task option would pass deleted files to the task, as
+  arguments or the `MOON_AFFECTED_FILES` environment variable, which fails commands like linters.
+  Deleted files still mark the task as affected, but are no longer passed.
+  ([#1865](https://github.com/moonrepo/moon/issues/1865))
+- Fixed an issue where `--affected remote` with an explicit `--base` and `--head` would find no
+  changes when the head is behind the base, like when switching from a feature branch back to its
+  target branch, as the merge base is the head itself. The base and head are now diffed directly in
+  this case. ([#2839](https://github.com/moonrepo/moon/issues/2839))
 
 #### 🧩 Plugins
 

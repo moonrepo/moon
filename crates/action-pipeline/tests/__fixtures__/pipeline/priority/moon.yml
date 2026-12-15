@@ -37,3 +37,31 @@ tasks:
     command: echo low
     options:
       priority: low
+
+  # A chain of high priority tasks, alongside low priority leaf tasks
+  chain-1:
+    command: echo chain-1
+    options:
+      priority: high
+  chain-2:
+    command: echo chain-2
+    deps: [chain-1]
+    options:
+      priority: high
+  chain-3:
+    command: echo chain-3
+    deps: [chain-2]
+    options:
+      priority: high
+  leaf-1:
+    command: echo leaf-1
+    options:
+      priority: low
+  leaf-2:
+    command: echo leaf-2
+    options:
+      priority: low
+  leaf-3:
+    command: echo leaf-3
+    options:
+      priority: low

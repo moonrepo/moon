@@ -144,6 +144,9 @@ pub struct TaskPlan {
     pub no_dependencies_tasks: FxHashMap<Target, Vec<TaskDependencyConfig>>,
     pub affected: Option<AffectedTracker>,
     pub cleanup_targets: FxHashSet<Target>,
+    /// Tasks that were skipped, as their `runInCI` option doesn't
+    /// allow them to run in the current environment.
+    pub ci_skipped_targets: FxHashSet<Target>,
     pub passthrough_targets: FxHashSet<Target>,
     pub primary_targets: FxHashSet<Target>,
     pub wait_targets: FxHashSet<Target>,
@@ -217,6 +220,7 @@ pub struct TaskSelector<'query> {
     serial_links: Vec<SerialLink>,
     no_dependencies_tasks: FxHashMap<Target, Vec<TaskDependencyConfig>>,
     cleanup_targets: FxHashSet<Target>,
+    ci_skipped_targets: FxHashSet<Target>,
     passthrough_targets: FxHashSet<Target>,
     primary_targets: FxHashSet<Target>,
     wait_targets: FxHashSet<Target>,
@@ -250,6 +254,7 @@ impl<'query> TaskSelector<'query> {
             serial_links: vec![],
             no_dependencies_tasks: FxHashMap::default(),
             cleanup_targets: FxHashSet::default(),
+            ci_skipped_targets: FxHashSet::default(),
             passthrough_targets: FxHashSet::default(),
             primary_targets: FxHashSet::default(),
             wait_targets: FxHashSet::default(),
@@ -267,6 +272,7 @@ impl<'query> TaskSelector<'query> {
             no_dependencies_tasks: self.no_dependencies_tasks,
             affected: self.affected,
             cleanup_targets: self.cleanup_targets,
+            ci_skipped_targets: self.ci_skipped_targets,
             passthrough_targets: self.passthrough_targets,
             primary_targets: self.primary_targets,
             wait_targets: self.wait_targets,
@@ -706,6 +712,7 @@ impl<'query> TaskSelector<'query> {
         // Only apply CI checks when requested
         if reqs.ci_check && !task.should_run(reqs.ci) {
             self.passthrough_targets.insert(task.target.clone());
+            self.ci_skipped_targets.insert(task.target.clone());
 
             debug!(
                 task_target = task.target.as_str(),

@@ -1,21 +1,18 @@
 import vscode from 'vscode';
 
-import {
-	appendSchemasConfig,
-	runTaskByInput,
-	viewActionGraph,
-	viewProjectGraph,
-	viewTaskGraph,
-} from './commands';
+import { runTaskByInput, viewActionGraph, viewProjectGraph, viewTaskGraph } from './commands';
 import { LastRunProvider } from './lastRunView';
 import { ProjectsProvider } from './projectsView';
 import { Workspace } from './workspace';
+import { registerYamlSchemas } from './yamlSchemas';
 
 export function activate(context: vscode.ExtensionContext) {
 	const workspace = new Workspace();
 	const projectsProvider = new ProjectsProvider(context, workspace, 'category');
 	const tagsProvider = new ProjectsProvider(context, workspace, 'tag');
 	const didChangeEmitter = new vscode.EventEmitter<void>();
+
+	registerYamlSchemas(workspace);
 
 	context.subscriptions.push(
 		vscode.commands.registerCommand('moon.openSettings', () =>
@@ -31,9 +28,6 @@ export function activate(context: vscode.ExtensionContext) {
 			viewProjectGraph(context, workspace),
 		),
 		vscode.commands.registerCommand('moon.viewTaskGraph', () => viewTaskGraph(context, workspace)),
-		vscode.commands.registerCommand('moon.appendSchemasConfig', () =>
-			appendSchemasConfig(context, workspace),
-		),
 
 		// Create a tree view for all moon projects
 		vscode.window.createTreeView('moonProjects', {

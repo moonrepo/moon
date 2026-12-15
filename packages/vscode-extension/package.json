@@ -69,36 +69,6 @@
     "redhat.vscode-yaml"
   ],
   "contributes": {
-    "yamlValidation": [
-      {
-        "fileMatch": "moon.*",
-        "url": "https://moonrepo.dev/schemas/v3/project.json"
-      },
-      {
-        "fileMatch": "template.*",
-        "url": "https://moonrepo.dev/schemas/v3/template.json"
-      },
-      {
-        "fileMatch": ".moon/extensions.*",
-        "url": "https://moonrepo.dev/schemas/v3/extensions.json"
-      },
-      {
-        "fileMatch": ".moon/tasks.*",
-        "url": "https://moonrepo.dev/schemas/v3/tasks.json"
-      },
-      {
-        "fileMatch": ".moon/tasks/**/*",
-        "url": "https://moonrepo.dev/schemas/v3/tasks.json"
-      },
-      {
-        "fileMatch": ".moon/toolchains.*",
-        "url": "https://moonrepo.dev/schemas/v3/toolchains.json"
-      },
-      {
-        "fileMatch": ".moon/workspace.*",
-        "url": "https://moonrepo.dev/schemas/v3/workspace.json"
-      }
-    ],
     "configuration": {
       "id": "moon",
       "type": "object",
@@ -130,10 +100,6 @@
       {
         "command": "moon.openSettings",
         "title": "moon: Open settings"
-      },
-      {
-        "command": "moon.appendSchemasConfig",
-        "title": "moon: Append YAML schemas configuration to settings"
       },
       {
         "command": "moon.runTaskByInput",
@@ -383,7 +349,7 @@
     "npm-run-path": "4.0.1",
     "onetime": "5.1.2",
     "path-key": "3.1.1",
-    "semver": "7.8.4",
+    "semver": "7.8.6",
     "shebang-command": "2.0.0",
     "shebang-regex": "3.0.0",
     "signal-exit": "3.0.7",

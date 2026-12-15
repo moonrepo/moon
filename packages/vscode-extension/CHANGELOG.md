@@ -2,10 +2,14 @@
 
 - Added support for moon v3.
 - Requires VS Code v1.140.0.
+- YAML configs are now validated against the schemas of the moon version that the workspace uses,
+  instead of the schemas of a single moon version. The schemas are generated into the workspace's
+  cache with `moon sync config-schemas`, and the schemas hosted on moonrepo.dev for the moon major
+  version are used until they exist. Workspaces in `.config/moon`, `.yaml` files, and multiple
+  workspace folders are supported.
+- Removed the "Append YAML schemas configuration to settings" command, as the schemas are now
+  applied automatically, and take precedence over the `yaml.schemas` setting.
 - Fixed the action, project, and task graph views rendering an empty panel.
-- Fixed the "Append YAML schemas configuration" command mapping schemas that no longer exist, and
-  pointing to `.moon` for workspaces that use `.config/moon` or a `moon.rootPrefixes` folder. It now
-  also maps `.yaml` files, and removes the stale schemas it previously added.
 - Fixed the extension failing to activate, as its dependencies were not bundled into the package,
   and failing to package, as its icons and stylesheets were missing.
 

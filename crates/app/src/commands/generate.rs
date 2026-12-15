@@ -86,6 +86,7 @@ pub async fn generate(session: MoonSession, args: GenerateArgs) -> SessionResult
     let id = select_identifier(&session.console, &args.id, || {
         Ok(SelectProps {
             label: "Which template to generate?".into(),
+            error: "Unable to generate. No templates found.".into(),
             options: generator
                 .templates
                 .iter()

@@ -33,6 +33,7 @@ pub async fn task(session: MoonSession, args: TaskArgs) -> SessionResult {
     let target = select_target(&session.console, &args.target, || {
         Ok(SelectProps {
             label: "Which task to view?".into(),
+            error: "No tasks available. Have they been configured?".into(),
             options: workspace_graph
                 .get_tasks_unexpanded()?
                 .into_iter()

@@ -30,6 +30,10 @@ async fn select_identifiers_internal<'a, T: Clone>(
     let mut indexes = vec![];
     let mut props = input()?;
 
+    if props.options.is_empty() {
+        return Err(AppError::RequiredIdNoResults(props.error).into());
+    }
+
     props.options.sort_by(|a, d| {
         let av = a.label.as_ref().unwrap_or(&a.value);
         let dv = d.label.as_ref().unwrap_or(&d.value);

@@ -124,6 +124,7 @@ pub async fn exec(session: MoonSession, args: ExecArgs) -> SessionResult {
         let targets = select_targets(&session.console, &[], || {
             Ok(SelectProps {
                 label: "Which task(s) to run?".into(),
+                error: "No tasks available. Have they been configured?".into(),
                 options: workspace_graph
                     .get_tasks_unexpanded()?
                     .into_iter()

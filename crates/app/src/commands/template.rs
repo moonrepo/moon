@@ -28,6 +28,7 @@ pub async fn template(session: MoonSession, args: TemplateArgs) -> SessionResult
     let id = select_identifier(&session.console, &args.id, || {
         Ok(SelectProps {
             label: "Which template to view?".into(),
+            error: "No templates available.".into(),
             options: generator
                 .templates
                 .iter()

@@ -86,4 +86,8 @@ pub enum AppError {
         "An identifier is required and must be explicitly provided as a positional argument in non-TTY environments."
     )]
     RequiredIdNonTTY,
+
+    #[diagnostic(code(app::no_results))]
+    #[error("{0}")]
+    RequiredIdNoResults(String),
 }

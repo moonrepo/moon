@@ -1,6 +1,6 @@
 use crate::task_arg::TaskArg;
 use crate::task_options::TaskOptions;
-use moon_common::path::{WorkspaceRelativeGlob, WorkspaceRelativePathBuf};
+use moon_common::path::{WorkspaceRelativeGlob, WorkspaceRelativePath, WorkspaceRelativePathBuf};
 use moon_common::{Id, cacheable};
 use moon_config::{
     EnvMap, Input, Output, TaskCheck, TaskDependencyConfig, TaskOptionRunInCI, TaskPreset,
@@ -9,7 +9,8 @@ use moon_config::{
 use moon_target::Target;
 use rustc_hash::{FxHashMap, FxHashSet};
 use scc::hash_map::Entry;
-use starbase_utils::glob::{self, GlobWalkOptions, split_patterns};
+use starbase_utils::fs;
+use starbase_utils::glob::{self, GlobSet, GlobWalkOptions, split_patterns};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -465,6 +466,34 @@ impl Task {
         }
 
         Ok(list.into_iter().collect())
+    }
+
+    /// Delete all existing output files. Must only be called once the files
+    /// that will replace them are available.
+    pub fn delete_output_files(&self, workspace_root: &Path) -> miette::Result<()> {
+        for output in self.get_output_files(workspace_root, true)? {
+            // Ignore failures as we don't want to crash the entire pipeline,
+            // and in most cases, these artifacts will just be overwritten
+            // on the next hydration anyways!
+            let _ = fs::remove(output);
+        }
+
+        Ok(())
+    }
+
+    /// Return true if the workspace-relative path is an output,
+    /// or is within an output directory.
+    pub fn is_output_path(&self, path: &WorkspaceRelativePath) -> miette::Result<bool> {
+        if self
+            .output_files
+            .keys()
+            .any(|output| path.starts_with(output))
+        {
+            return Ok(true);
+        }
+
+        Ok(!self.output_globs.is_empty()
+            && GlobSet::new_cached(self.get_output_globs())?.matches(path.as_str()))
     }
 
     /// Return true if the task is a "build" type.

@@ -644,6 +644,12 @@
   the same time could still have the file open for writing. Restoring outputs now waits for
   executable files to be closed before dependent tasks run.
   ([#2836](https://github.com/moonrepo/moon/issues/2836))
+- Fixed an issue where the daemon did not delete a task's existing outputs before restoring them
+  from the cache. This would either fail (and moon would restore the outputs again without the
+  daemon), or leave behind outputs of a previous build. If the daemon is not certain that its
+  version of the task is up to date, it now lets moon restore the outputs instead.
+  ([#2836](https://github.com/moonrepo/moon/issues/2836))
+- Fixed an issue where the daemon did not load the workspace graph until a config file was changed.
 
 #### 🧩 Plugins
 

@@ -1,5 +1,5 @@
 use moon_common::Id;
-use moon_common::path::WorkspaceRelativePathBuf;
+use moon_common::path::{WorkspaceRelativePath, WorkspaceRelativePathBuf};
 use moon_config::Output;
 use moon_task::{Target, Task, TaskFileInput, TaskFileOutput, TaskGlobInput, TaskGlobOutput};
 use rustc_hash::FxHashMap;
@@ -393,6 +393,101 @@ mod task {
             };
 
             assert!(task.has_outputs());
+        }
+    }
+
+    mod output_paths {
+        use super::*;
+        use starbase_sandbox::create_empty_sandbox;
+
+        fn create_task() -> Task {
+            Task {
+                output_files: FxHashMap::from_iter([
+                    (
+                        WorkspaceRelativePathBuf::from("app/out.txt"),
+                        TaskFileOutput::default(),
+                    ),
+                    (
+                        WorkspaceRelativePathBuf::from("app/dist"),
+                        TaskFileOutput::default(),
+                    ),
+                ]),
+                output_globs: FxHashMap::from_iter([
+                    (
+                        WorkspaceRelativePathBuf::from("app/gen/*.js"),
+                        TaskGlobOutput::default(),
+                    ),
+                    (
+                        WorkspaceRelativePathBuf::from("!app/gen/keep.js"),
+                        TaskGlobOutput::default(),
+                    ),
+                ]),
+                ..Default::default()
+            }
+        }
+
+        #[test]
+        fn matches_files_dirs_and_globs() {
+            let task = create_task();
+
+            for path in ["app/out.txt", "app/dist", "app/dist/a/b.js", "app/gen/a.js"] {
+                assert!(
+                    task.is_output_path(WorkspaceRelativePath::new(path))
+                        .unwrap(),
+                    "{path}"
+                );
+            }
+
+            for path in [
+                "out.txt",
+                "app/out.txt.bak",
+                "app/dist-other/a.js",
+                "app/gen/a.css",
+                "app/gen/keep.js",
+                "other/dist/a.js",
+            ] {
+                assert!(
+                    !task
+                        .is_output_path(WorkspaceRelativePath::new(path))
+                        .unwrap(),
+                    "{path}"
+                );
+            }
+        }
+
+        #[test]
+        fn doesnt_match_without_outputs() {
+            assert!(
+                !Task::default()
+                    .is_output_path(WorkspaceRelativePath::new("app"))
+                    .unwrap()
+            );
+        }
+
+        #[test]
+        fn only_deletes_outputs() {
+            let sandbox = create_empty_sandbox();
+
+            for path in [
+                "app/out.txt",
+                "app/dist/a/b.js",
+                "app/gen/a.js",
+                "app/gen/a.css",
+                "app/gen/keep.js",
+                "app/src/index.js",
+            ] {
+                sandbox.create_file(path, "");
+            }
+
+            create_task().delete_output_files(sandbox.path()).unwrap();
+
+            for path in ["app/out.txt", "app/dist", "app/gen/a.js"] {
+                assert!(!sandbox.path().join(path).exists(), "{path}");
+            }
+
+            for path in ["app/gen/a.css", "app/gen/keep.js", "app/src/index.js"] {
+                assert!(sandbox.path().join(path).exists(), "{path}");
+            }
         }
     }
 }

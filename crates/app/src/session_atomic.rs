@@ -1,7 +1,8 @@
 use crate::session::MoonSession;
+use moon_common::format_error_chain;
 use moon_daemon::AtomicDaemonState;
 use tokio::task::JoinHandle;
-use tracing::debug;
+use tracing::{debug, warn};
 
 impl MoonSession {
     pub fn download_extensions(&self) {
@@ -35,6 +36,28 @@ impl MoonSession {
             if let Ok(app_context) = session.get_app_context().await {
                 let mut state = state.write().await;
                 state.app_context = app_context;
+            }
+        })
+    }
+
+    /// Load the graphs for the first time. This doesn't update the context, as a
+    /// config may change while loading, which has updated the context already.
+    pub fn load_graphs(&self, state: AtomicDaemonState) -> JoinHandle<()> {
+        debug!("Loading project and task graphs");
+
+        let session = self.clone();
+
+        tokio::spawn(async move {
+            match session.get_workspace_graph().await {
+                Ok(graph) => {
+                    state.write().await.workspace_graph = graph;
+                }
+                Err(error) => {
+                    warn!(
+                        error = format_error_chain(&error),
+                        "Failed to load project and task graphs"
+                    );
+                }
             }
         })
     }

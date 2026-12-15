@@ -1,5 +1,6 @@
 use crate::daemon_server_error::DaemonServerError;
 use crate::daemon_watcher::{start_file_listener, start_file_watcher};
+use crate::hydrate_task::find_task_to_hydrate;
 use moon_app_context::AppContext;
 use moon_cache_storage::{StorageOptions, TaskManifest, TaskManifestSource, TaskManifestUnpacker};
 use moon_common::path::WorkspaceRelativePathBuf;
@@ -170,7 +171,14 @@ impl MoonDaemon for DaemonService {
     ) -> Result<Response<HydrateTaskOutputsResponse>, Status> {
         self.track_activity("HydrateTaskOutputs");
 
-        let app_context = Arc::clone(&self.state.read().await.app_context);
+        let (app_context, workspace_graph) = {
+            let state = self.state.read().await;
+
+            (
+                Arc::clone(&state.app_context),
+                Arc::clone(&state.workspace_graph),
+            )
+        };
         let request = request.into_inner();
 
         let digest = Digest::from_external(
@@ -203,6 +211,15 @@ impl MoonDaemon for DaemonService {
             .map(|backend| Arc::clone(backend))
             .ok_or_else(|| Status::invalid_argument("Missing storage backend"))?;
 
+        let task = find_task_to_hydrate(
+            &app_context,
+            &workspace_graph,
+            &request.task_target,
+            &digest,
+            &manifest,
+        )
+        .await?;
+
         let source = TaskManifestSource {
             // This is questionable, but we'll see how it pans out
             remote: backend.get_id().contains("remote") || !backend.get_id().contains("local"),
@@ -213,6 +230,11 @@ impl MoonDaemon for DaemonService {
         match storage.hydrate_task_manifest(&digest, source).await {
             Ok(mut maybe_manifest) => {
                 if let Some(manifest) = &mut maybe_manifest {
+                    // Delete existing outputs only after all cache reads succeed,
+                    // as the task re-runs after a miss, and may rely on them
+                    task.delete_output_files(&app_context.workspace_root)
+                        .map_err(|error| Status::unknown(error.to_string()))?;
+
                     TaskManifestUnpacker::new(manifest, app_context.workspace_root.clone())
                         .unpack()
                         .map_err(|error| Status::unknown(error.to_string()))?;

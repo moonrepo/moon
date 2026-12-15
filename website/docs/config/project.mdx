@@ -1449,7 +1449,8 @@ tasks:
 
 When enabled and the [`--affected` option](../run-task#running-based-on-affected-files-only) is
 provided, all affected files that match this task's [`inputs`](#inputs) will be passed as relative
-file paths as command line arguments, and as a `MOON_AFFECTED_FILES` environment variable.
+file paths as command line arguments, and as a `MOON_AFFECTED_FILES` environment variable. Deleted
+files still mark the task as affected, but are not passed.
 
 If there are no affected files, `.` (current directory) will be passed instead for arguments, and an
 empty value for the environment variable. This functionality can be changed with the

@@ -511,7 +511,9 @@ to pass the task's **resolved input files** instead (globs expanded, limited to 
 `ignoreProjectBoundary` is set, then narrowed by `filter`) — with the default `**/*` inputs, that's
 every file in the project.
 
-Files matched only by an `affectedOnly` input are never passed as affected files.
+Files matched only by an `affectedOnly` input are never passed as affected files. Neither are
+deleted files: they still mark the task as affected, but aren't passed, so a task whose only
+affected files were deleted gets the "no results" fallback.
 
 ### Key point
 

@@ -260,6 +260,40 @@ mod task {
         }
 
         #[test]
+        fn excludes_deleted_files() {
+            let sandbox = create_sandbox("files");
+            let root = sandbox.path();
+
+            let task = Task {
+                input_files: FxHashMap::from_iter([
+                    (
+                        WorkspaceRelativePathBuf::from("c.jsx"),
+                        TaskFileInput::default(),
+                    ),
+                    (
+                        WorkspaceRelativePathBuf::from("deleted.jsx"),
+                        TaskFileInput::default(),
+                    ),
+                ]),
+                input_globs: FxHashMap::from_iter([(
+                    WorkspaceRelativePathBuf::from("*.js"),
+                    TaskGlobInput::default(),
+                )]),
+                ..Default::default()
+            };
+
+            let mut files = task
+                .get_affected_files(
+                    root,
+                    &create_changed_files(&["a.js", "deleted.js", "c.jsx", "deleted.jsx"]),
+                )
+                .unwrap();
+            files.sort();
+
+            assert_eq!(files, vec![root.join("a.js"), root.join("c.jsx")]);
+        }
+
+        #[test]
         fn doesnt_match_affected_only_inputs() {
             let sandbox = create_sandbox("files");
             let root = sandbox.path();

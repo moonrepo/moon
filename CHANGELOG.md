@@ -613,6 +613,10 @@
   instead of `posix_spawn()`, as moon extends a task's `PATH`, which could crash on macOS. The
   command is now resolved to an absolute path before it's spawned.
   ([#2834](https://github.com/moonrepo/moon/issues/2834))
+- Fixed an issue where the `affectedFiles` task option would pass deleted files to the task, as
+  arguments or the `MOON_AFFECTED_FILES` environment variable, which fails commands like linters.
+  Deleted files still mark the task as affected, but are no longer passed.
+  ([#1865](https://github.com/moonrepo/moon/issues/1865))
 
 #### 🧩 Plugins
 

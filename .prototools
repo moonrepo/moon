@@ -9,5 +9,5 @@ pkl = "0.27.2"
 # uv = "0.8.13"
 yarn = "4.19.0"
 
-[plugins.tools]
+[plugins]
 pkl = "https://raw.githubusercontent.com/milesj/proto-plugins/refs/heads/master/pkl.toml"

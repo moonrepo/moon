@@ -87,6 +87,16 @@ impl GitTree {
         }
     }
 
+    /// Unlike `is_ignored`, this also checks the file's parent directories, as
+    /// a pattern like `dist/` only matches the directory, and not its files.
+    pub fn is_file_ignored(&self, file: &Path) -> bool {
+        self.ignore.as_ref().is_some_and(|ignore| {
+            // Panics when the file is outside of the tree
+            file.starts_with(&self.work_dir)
+                && ignore.matched_path_or_any_parents(file, false).is_ignore()
+        })
+    }
+
     pub fn is_root(&self) -> bool {
         self.type_of == GitTreeType::Root
     }

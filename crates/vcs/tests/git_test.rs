@@ -1340,3 +1340,57 @@ mod git {
         }
     }
 }
+
+mod ignored {
+    use super::*;
+
+    fn load_git(sandbox: &Sandbox) -> Git {
+        Git::load(sandbox.path(), "master", &["origin".into()]).unwrap()
+    }
+
+    #[test]
+    fn is_file_ignored_checks_parent_dirs() {
+        let sandbox = create_sandbox("vcs");
+        sandbox.enable_git();
+        sandbox.create_file(".gitignore", "dist/\n/build\n*.log\n!keep.log\n");
+
+        let git = load_git(&sandbox);
+        let root = sandbox.path();
+
+        for file in [
+            "debug.log",
+            "dir/debug.log",
+            "dist/a.js",
+            "dir/dist/nested/a.js",
+            "build/a.js",
+        ] {
+            assert!(git.is_file_ignored(&root.join(file)), "{file}");
+        }
+
+        for file in ["a.js", "keep.log", "dir/build/a.js", "distribution/a.js"] {
+            assert!(!git.is_file_ignored(&root.join(file)), "{file}");
+        }
+
+        // Only checks the path itself
+        assert!(!git.is_ignored(&root.join("dist/a.js")));
+    }
+
+    #[test]
+    fn is_file_ignored_handles_files_outside_of_the_repository() {
+        let sandbox = create_sandbox("vcs");
+        sandbox.enable_git();
+        sandbox.create_file(".gitignore", "*.log\n");
+
+        let git = load_git(&sandbox);
+
+        assert!(!git.is_file_ignored(&sandbox.path().parent().unwrap().join("debug.log")));
+    }
+
+    #[test]
+    fn is_file_ignored_without_an_ignore_file() {
+        let sandbox = create_sandbox("vcs");
+        sandbox.enable_git();
+
+        assert!(!load_git(&sandbox).is_file_ignored(&sandbox.path().join("dist/a.js")));
+    }
+}

@@ -248,6 +248,14 @@ impl Git {
         Ok(false)
     }
 
+    /// Return the submodule that contains the path, otherwise the worktree.
+    fn get_tree_for_path(&self, path: &Path) -> &GitTree {
+        self.submodules
+            .iter()
+            .find(|submodule| path.starts_with(&submodule.work_dir))
+            .unwrap_or(&self.worktree)
+    }
+
     /// Resolve the base revision to a commit hash, from the local branch
     /// first, then from each remote, in the same order as the merge base.
     async fn resolve_base_commit(&self, base_revision: &str) -> miette::Result<Option<String>> {
@@ -690,16 +698,11 @@ impl Vcs for Git {
     }
 
     fn is_ignored(&self, file: &Path) -> bool {
-        // Check if this path is within a submodule,
-        // and if so, use the ignore list there
-        for submodule in &self.submodules {
-            if file.starts_with(&submodule.work_dir) {
-                return submodule.is_ignored(file);
-            }
-        }
+        self.get_tree_for_path(file).is_ignored(file)
+    }
 
-        // Otherwise it's within the current worktree
-        self.worktree.is_ignored(file)
+    fn is_file_ignored(&self, file: &Path) -> bool {
+        self.get_tree_for_path(file).is_file_ignored(file)
     }
 
     async fn is_shallow_checkout(&self) -> miette::Result<bool> {

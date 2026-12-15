@@ -125,10 +125,24 @@ impl<'task> TaskHasher<'task> {
 
             // Collect inputs by walking and globbing the file system
             if use_globs {
-                files.extend(
-                    self.task
-                        .get_input_files_with_globs(workspace_root, input_globs)?,
-                );
+                for file in self
+                    .task
+                    .get_input_files_with_globs(workspace_root, input_globs)?
+                {
+                    // Globs also match files that are ignored by the VCS, like
+                    // build artifacts, so skip them like the VCS strategy does.
+                    // Explicit file inputs (`.env`, etc) are always hashed!
+                    if vcs_enabled && self.app_context.vcs.is_file_ignored(&file) {
+                        debug!(
+                            "Not hashing globbed input {} as it's ignored by the VCS",
+                            color::path(&file),
+                        );
+
+                        continue;
+                    }
+
+                    files.insert(file);
+                }
             }
             // Collect inputs by querying VCS which is faster than globbing
             else {

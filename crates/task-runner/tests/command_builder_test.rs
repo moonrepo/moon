@@ -1068,6 +1068,107 @@ mod command_builder {
             assert_eq!(get_args(&command), vec!["arg", "--opt", "./input.txt"]);
         }
 
+        // https://github.com/moonrepo/moon/issues/2517
+        mod vcs_ignored_inputs {
+            use super::*;
+
+            async fn create_args(ignore: &str, inputs: &str, files: &[&str]) -> Vec<String> {
+                let container =
+                    TaskRunnerContainer::new_with_setup("builder", "project", "base", |sandbox| {
+                        sandbox.create_file(".gitignore", ignore);
+                        sandbox.create_file(
+                            "project/moon.yml",
+                            format!(
+                                "tasks:\n  base:\n    command: build\n    toolchain: system\n    inputs: {inputs}\n"
+                            ),
+                        );
+                        sandbox.enable_git();
+
+                        for file in files {
+                            sandbox.create_file(file, "");
+                        }
+                    })
+                    .await;
+
+                let command = container
+                    .create_command_with_config(ActionContext::default(), |task, _| {
+                        task.options.affected_files = Some(TaskOptionAffectedFiles {
+                            pass: TaskOptionAffectedFilesPattern::Enabled(true),
+                            pass_inputs_when_no_match: true,
+                            pass_dot_when_no_results: true,
+                            ..Default::default()
+                        });
+                    })
+                    .await;
+
+                let args = get_args(&command);
+
+                // The environment variable contains the same files
+                assert_eq!(
+                    env::split_paths(get_env(&command, "MOON_AFFECTED_FILES").unwrap())
+                        .map(|path| path.to_str().unwrap().replace("./", ""))
+                        .collect::<Vec<_>>(),
+                    args.iter()
+                        .map(|arg| arg.replace("./", ""))
+                        .collect::<Vec<_>>(),
+                );
+
+                args.into_iter().map(|arg| arg.to_owned()).collect()
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn doesnt_pass_files_matched_by_globs() {
+                let args = create_args(
+                    "dist/\n*.gen.txt\n",
+                    "['**/*.txt']",
+                    &[
+                        "project/dist/nested/out.txt",
+                        "project/src/a.gen.txt",
+                        // Untracked, but not ignored
+                        "project/src/a.txt",
+                    ],
+                )
+                .await;
+
+                assert_eq!(args, ["./input.txt", "./src/a.txt"]);
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn passes_explicit_files() {
+                let args = create_args(
+                    "dist/\n*.gen.txt\n",
+                    "['*.txt', 'a.gen.txt', 'dist/out.txt']",
+                    &[
+                        "project/a.gen.txt",
+                        "project/b.gen.txt",
+                        "project/dist/out.txt",
+                    ],
+                )
+                .await;
+
+                assert_eq!(args, ["./a.gen.txt", "./dist/out.txt", "./input.txt"]);
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn doesnt_pass_affected_only_files_matched_by_globs() {
+                let args = create_args(
+                    "*.gen.txt\n",
+                    "['*.txt', 'file://a.gen.txt?affectedOnly']",
+                    &["project/a.gen.txt"],
+                )
+                .await;
+
+                assert_eq!(args, ["./input.txt"]);
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn passes_dot_if_every_file_is_ignored() {
+                let args = create_args("dist/\n", "['dist/**/*']", &["project/dist/out.txt"]).await;
+
+                assert_eq!(args, ["."]);
+            }
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn can_ignore_project_boundary() {
             let container = TaskRunnerContainer::new("builder", "base").await;

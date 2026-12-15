@@ -355,6 +355,10 @@
   - Hashing a task's toolchains now reads the dependencies root of each toolchain from where the
     action graph placed it, instead of calling the toolchain's plugin to locate it again for every
     task. Hashes are unchanged.
+  - When `hasher.walkStrategy` is `glob`, files matched by a glob input are no longer hashed when
+    they're ignored by the root `.gitignore`, like build artifacts. Explicit file inputs, like
+    `.env`, are still hashed. The default `vcs` strategy already worked this way.
+    [#2517](https://github.com/moonrepo/moon/issues/2517)
   - Compiled glob sets are now cached for the lifetime of the process, and shared everywhere the
     same patterns are matched. Compiling a glob set takes ~175-280µs, while a cached one takes
     ~0.1µs, and previously, the `hasher.ignorePatterns` and `hasher.ignoreMissingPatterns` settings
@@ -630,6 +634,9 @@
   arguments or the `MOON_AFFECTED_FILES` environment variable, which fails commands like linters.
   Deleted files still mark the task as affected, but are no longer passed.
   ([#1865](https://github.com/moonrepo/moon/issues/1865))
+- Fixed an issue where the `affectedFiles.passInputsWhenNoMatch` task option would pass files that
+  match a glob input, but are ignored by the root `.gitignore`, like build artifacts. Explicit file
+  inputs are still passed. ([#2517](https://github.com/moonrepo/moon/issues/2517))
 - Fixed an issue where `--affected remote` with an explicit `--base` and `--head` would find no
   changes when the head is behind the base, like when switching from a feature branch back to its
   target branch, as the merge base is the head itself. The base and head are now diffed directly in

@@ -50,11 +50,24 @@ pub struct TaskRunnerContainer {
 
 impl TaskRunnerContainer {
     pub async fn new_for_project(fixture: &str, project_id: &str, task_id: &str) -> Self {
+        Self::new_with_setup(fixture, project_id, task_id, |_| {}).await
+    }
+
+    /// Setup the sandbox before anything is loaded from it, like the VCS,
+    /// which only reads its ignore file once.
+    pub async fn new_with_setup(
+        fixture: &str,
+        project_id: &str,
+        task_id: &str,
+        setup: impl FnOnce(&Sandbox),
+    ) -> Self {
         // Tasks run in a process group or job object of their own, which
         // requires the signal listener, like the session starts it
         SignalListener::start();
 
         let sandbox = create_sandbox(fixture);
+        setup(&sandbox);
+
         let mut mocker = WorkspaceMocker::new(sandbox.path())
             .load_default_configs()
             .with_global_envs()

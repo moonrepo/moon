@@ -5,7 +5,7 @@ use moon_project::Project;
 use moon_task::Task;
 use moon_task_hasher::{TaskFingerprint, TaskHasher};
 use moon_test_utils::{WorkspaceGraph, WorkspaceMocker};
-use starbase_sandbox::create_sandbox;
+use starbase_sandbox::{Sandbox, create_sandbox};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -625,6 +625,151 @@ mod task_hasher {
                     )),
                     "{id} glob inputs"
                 );
+            }
+        }
+
+        // https://github.com/moonrepo/moon/issues/2517
+        mod vcs_ignored {
+            use super::*;
+
+            async fn assert_inputs(sandbox: &Sandbox, expected: &[&str]) {
+                let (wg, app) = mock_workspace(sandbox.path()).await;
+                let (vcs_config, glob_config) = create_hasher_configs();
+                let project = wg.get_project("root").unwrap();
+                let task = wg.get_task_from_project("root", "check").unwrap();
+
+                for (label, config) in [("vcs", vcs_config), ("glob", glob_config)] {
+                    let result = generate_hash(&project, &task, &wg, &app, &config).await;
+
+                    assert_eq!(get_input_files(result.inputs), expected, "{label} strategy");
+                }
+            }
+
+            fn create_ignore_sandbox(ignore: &str, task: &str) -> Sandbox {
+                let sandbox = create_sandbox("inputs");
+                sandbox.create_file(".gitignore", ignore);
+                sandbox.create_file(
+                    "moon.yml",
+                    format!("tasks:\n  check:\n    command: noop\n{task}"),
+                );
+                sandbox.enable_git();
+                sandbox
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn excludes_files_matched_by_globs() {
+                let sandbox =
+                    create_ignore_sandbox("generated-*.txt\n", "    inputs: ['**/*.txt']\n");
+                sandbox.create_file("generated-root.txt", "");
+                sandbox.create_file("dir/generated-nested.txt", "");
+                // Untracked, but not ignored
+                sandbox.create_file("dir/new.txt", "");
+
+                assert_inputs(
+                    &sandbox,
+                    &[
+                        "1.txt",
+                        "2.txt",
+                        "3.txt",
+                        "dir/abc.txt",
+                        "dir/az.txt",
+                        "dir/new.txt",
+                        "dir/xyz.txt",
+                    ],
+                )
+                .await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn excludes_files_in_ignored_dirs_matched_by_globs() {
+                let sandbox = create_ignore_sandbox(
+                    "dist/\n/build\nnode_modules\n",
+                    "    inputs: ['**/*.txt']\n",
+                );
+                sandbox.create_file("dist/a.txt", "");
+                sandbox.create_file("dir/dist/nested/b.txt", "");
+                sandbox.create_file("build/c.txt", "");
+                sandbox.create_file("node_modules/pkg/d.txt", "");
+
+                assert_inputs(
+                    &sandbox,
+                    &[
+                        "1.txt",
+                        "2.txt",
+                        "3.txt",
+                        "dir/abc.txt",
+                        "dir/az.txt",
+                        "dir/xyz.txt",
+                    ],
+                )
+                .await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn includes_negated_files_matched_by_globs() {
+                let sandbox = create_ignore_sandbox(
+                    "dir/*.txt\n!dir/az.txt\n",
+                    "    inputs: ['dir/*.txt']\n",
+                );
+
+                sandbox.create_file("dir/new.txt", "");
+
+                assert_inputs(&sandbox, &["dir/az.txt"]).await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn includes_explicit_files() {
+                let sandbox = create_ignore_sandbox(
+                    "*.log\ndist/\n",
+                    "    inputs: ['debug.log', 'dist/meta.json', '1.txt']\n",
+                );
+                sandbox.create_file("debug.log", "");
+                sandbox.create_file("dist/meta.json", "{}");
+
+                assert_inputs(&sandbox, &["1.txt", "debug.log", "dist/meta.json"]).await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn includes_explicit_files_also_matched_by_globs() {
+                let sandbox = create_ignore_sandbox(
+                    "generated-*.txt\n",
+                    "    inputs: ['generated-a.txt', '*.txt']\n",
+                );
+                sandbox.create_file("generated-a.txt", "");
+                sandbox.create_file("generated-b.txt", "");
+
+                assert_inputs(&sandbox, &["1.txt", "2.txt", "3.txt", "generated-a.txt"]).await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn includes_env_files() {
+                let sandbox = create_ignore_sandbox(
+                    ".env\n.env.*\n",
+                    "    inputs: ['1.txt']\n    options:\n      envFile: ['.env', '.env.local']\n",
+                );
+                sandbox.create_file(".env", "A=1");
+                sandbox.create_file(".env.local", "B=1");
+
+                assert_inputs(&sandbox, &[".env", ".env.local", "1.txt"]).await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn includes_tracked_files_with_vcs_strategy() {
+                let sandbox =
+                    create_ignore_sandbox("forced-*.txt\n", "    inputs: ['forced-*.txt']\n");
+                sandbox.create_file("forced-a.txt", "");
+                sandbox.create_file("forced-b.txt", "");
+                sandbox.run_git(|cmd| {
+                    cmd.args(["add", "-f", "forced-a.txt"]);
+                });
+
+                let (wg, app) = mock_workspace(sandbox.path()).await;
+                let (vcs_config, _) = create_hasher_configs();
+                let project = wg.get_project("root").unwrap();
+                let task = wg.get_task_from_project("root", "check").unwrap();
+                let result = generate_hash(&project, &task, &wg, &app, &vcs_config).await;
+
+                assert_eq!(get_input_files(result.inputs), ["forced-a.txt"]);
             }
         }
 

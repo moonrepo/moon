@@ -509,7 +509,8 @@ By default, when no files are affected, `.` (current directory) is passed as an 
 `.` isn't already one), and `MOON_AFFECTED_FILES` is set to `.`. Set `passInputsWhenNoMatch: true`
 to pass the task's **resolved input files** instead (globs expanded, limited to the project unless
 `ignoreProjectBoundary` is set, then narrowed by `filter`) — with the default `**/*` inputs, that's
-every file in the project.
+every file in the project. Files that only match a glob aren't passed when they're ignored by the
+root `.gitignore`, so build artifacts in a project's own nested `.gitignore` are still passed.
 
 Files matched only by an `affectedOnly` input are never passed as affected files. Neither are
 deleted files: they still mark the task as affected, but aren't passed, so a task whose only

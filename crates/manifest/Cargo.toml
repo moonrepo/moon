@@ -22,6 +22,10 @@ serde = { workspace = true }
 starbase_utils = { workspace = true, features = ["glob", "json"] }
 thiserror ={ workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true }
+tracing = { workspace = true }
+
 [dev-dependencies]
 starbase_sandbox = { workspace = true }
 

@@ -45,6 +45,29 @@ impl<'owner> TaskManifestUnpacker<'owner> {
             )?;
         }
 
+        #[cfg(target_os = "linux")]
+        self.wait_for_executable_files()?;
+
+        Ok(())
+    }
+
+    // Tasks that depend on these outputs may execute them as soon as we return,
+    // which fails while a process spawned by another task has them open
+    #[cfg(target_os = "linux")]
+    fn wait_for_executable_files(&self) -> miette::Result<()> {
+        let mut output_paths = vec![];
+
+        for file in &self.manifest.files {
+            // Without a mode, the file inherits the permissions of its source
+            if file.digest.is_some()
+                && (file.is_executable || file.unix_mode.is_none_or(|mode| mode & 0o111 != 0))
+            {
+                output_paths.push(self.resolve_abs_path(&file.path)?);
+            }
+        }
+
+        crate::open_writers::wait_for_open_writers(&output_paths);
+
         Ok(())
     }
 

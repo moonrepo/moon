@@ -1,20 +1,6 @@
-use serde::Serialize;
+use moon_pdk_api::{ToolchainDependenciesWorkspace, ToolchainDependenciesWorkspaceRole};
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum DependenciesWorkspaceRole {
-    // Workspace
-    WorkspaceRoot,
-    WorkspaceMember,
-    // Non-workspace
-    PackageRoot,
-}
+pub type DependenciesWorkspaceRole = ToolchainDependenciesWorkspaceRole;
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct DependenciesWorkspace {
-    pub root: PathBuf,
-    // If not a multi-package workspace, will be `None`.
-    // Otherwise will be a list of packages in the workspace.
-    pub members: Option<Vec<String>>,
-}
+pub type DependenciesWorkspace = ToolchainDependenciesWorkspace<PathBuf>;

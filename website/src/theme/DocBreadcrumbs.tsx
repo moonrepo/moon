@@ -123,9 +123,10 @@ export default function DocBreadcrumbs() {
 			<div>
 				<Admonition type="info">
 					<p>
-						Documentation is currently for <a href="/blog/moon-v2.0">moon v2</a> and latest proto.
-						Documentation for moon v1 has been frozen and can be{' '}
-						<a href="https://moonrepo.github.io/website-v1/">found here</a>.
+						Documentation is currently for the upcoming <a href="/blog/moon-v3.0">moon v3</a>.
+						Documentation for older versions has been frozen and can be found here:{' '}
+						<a href="https://github.com/moonrepo/moon/tree/release-2.0/website/docs">v2</a>,
+						<a href="https://github.com/moonrepo/moon/tree/release-1.0/website/docs">v1</a>
 					</p>
 				</Admonition>
 			</div>

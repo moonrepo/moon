@@ -528,7 +528,9 @@ hasher:
 
 Defines the file system walking strategy to utilize when discovering inputs to hash.
 
-- `glob` - Walks the file system using glob patterns.
+- `glob` - Walks the file system using glob patterns. Files that match the root `.gitignore`, or are
+  within a directory that does, are skipped, even when they're tracked. Nested `.gitignore` files are
+  not supported.
 - `vcs` (default) - Calls out to the [VCS](#vcs) to extract files from its working tree.
 
 ```yaml title=".moon/workspace.yml" {2}

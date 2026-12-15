@@ -364,6 +364,14 @@ impl<'task> CommandBuilder<'task> {
         }
     }
 
+    fn is_explicit_input_file(&self, abs_file: &Path) -> bool {
+        abs_file
+            .relative_to(&self.app.workspace_root)
+            .ok()
+            .and_then(|rel_file| self.task.input_files.get(&rel_file))
+            .is_some_and(|params| !params.affected_only)
+    }
+
     #[instrument(skip_all)]
     fn inherit_affected(&mut self, context: &ActionContext) -> miette::Result<()> {
         let Some(affected_options) = &self.task.options.affected_files else {
@@ -392,11 +400,21 @@ impl<'task> CommandBuilder<'task> {
 
         // If we have no files, use the task's inputs instead
         if abs_files.is_empty() && affected_options.pass_inputs_when_no_match {
+            let vcs = &self.app.vcs;
+            let vcs_enabled = vcs.is_enabled();
+
             abs_files = self
                 .task
                 .get_input_files(&self.app.workspace_root)?
                 .into_iter()
                 .filter(filter_files)
+                // Globs also match files that are ignored by the VCS, like build
+                // artifacts, so don't pass them, unless they're an explicit input
+                .filter(|abs_file| {
+                    !vcs_enabled
+                        || !vcs.is_file_ignored(abs_file)
+                        || self.is_explicit_input_file(abs_file)
+                })
                 .collect::<Vec<_>>();
         }
 

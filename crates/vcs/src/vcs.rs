@@ -69,8 +69,13 @@ pub trait Vcs: Debug {
     /// Return true if the repo is currently VCS enabled.
     fn is_enabled(&self) -> bool;
 
-    /// Return true if the provided file path has been ignored.
+    /// Return true if the provided file path has been ignored. Does not check
+    /// whether the path is within an ignored directory.
     fn is_ignored(&self, file: &Path) -> bool;
+
+    /// Return true if the provided file has been ignored, either by its own path,
+    /// or because it's within an ignored directory. The path must be to a file.
+    fn is_file_ignored(&self, file: &Path) -> bool;
 
     /// Return true if the current repository is a shallow checkout.
     async fn is_shallow_checkout(&self) -> miette::Result<bool>;

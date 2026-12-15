@@ -821,11 +821,14 @@ impl ToolchainPlugin {
         };
 
         Ok(Some(DependenciesWorkspace {
+            id: self.id.clone(),
             root: self.to_real_path(&root).to_path_buf(),
+            metadata: self.metadata.clone(),
             members: output
                 .members
                 .map(|members| normalize_member_globs(&self.id, members))
                 .transpose()?,
+            project_role: None,
         }))
     }
 

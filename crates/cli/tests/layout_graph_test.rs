@@ -75,7 +75,7 @@ mod layout_graph {
         );
         assert_eq!(
             json["bindings"]["a"][0]["placement"]["role"],
-            "workspaceMember"
+            "workspace-member"
         );
         assert!(
             json["diagnostics"]

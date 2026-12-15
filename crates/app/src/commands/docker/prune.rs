@@ -133,11 +133,14 @@ impl PruneWorkflow {
                             projects: vec![],
                             toolchain: self.registry.load(&root.toolchain).await?,
                             workspace: DependenciesWorkspace {
+                                id: binding.toolchain.clone(),
                                 root: root.root.to_logical_path(&self.session.workspace_root),
                                 members: match &root.kind {
                                     RootKind::Workspace { members } => Some(members.to_owned()),
                                     RootKind::Package => None,
                                 },
+                                project_role: binding.role(),
+                                ..Default::default()
                             },
                             root,
                         });

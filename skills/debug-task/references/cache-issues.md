@@ -270,12 +270,15 @@ Whether `.gitignore` applies depends on how the inputs were collected:
   so **untracked ignored files are excluded**. This applies to every glob input: project-relative,
   workspace-relative (`/`-prefixed), and those of root-level projects. `.gitignore` does _not_ help
   for tracked files, or for explicitly listed file inputs.
-- **`walkStrategy: 'glob'`** (or without a VCS) — the file system is walked, and `.gitignore` is
-  **not** consulted. Only `.git`/`.svn` directories and `.DS_Store` files (at any depth), and a
-  `node_modules` directory directly in the directory that the glob starts from, are excluded
-  (`node_modules` nested deeper are NOT).
+- **`walkStrategy: 'glob'`** — the file system is walked, and files that match the **root**
+  `.gitignore`, or are within a directory that does, are excluded, even when they're tracked. Nested
+  `.gitignore` files are not consulted, and explicitly listed file inputs are always hashed.
+- **Without a VCS** — the file system is walked, and `.gitignore` is **not** consulted. With both
+  this and `walkStrategy: 'glob'`, only `.git`/`.svn` directories and `.DS_Store` files (at any
+  depth), and a `node_modules` directory directly in the directory that the glob starts from, are
+  otherwise excluded (`node_modules` nested deeper are NOT).
 
-In both cases, task outputs are excluded from their own inputs, and everything else must be handled
+In all cases, task outputs are excluded from their own inputs, and everything else must be handled
 by narrowing `inputs` or adding patterns to the workspace `hasher.ignorePatterns` setting. File
 contents are always hashed by moon itself, never through git.
 

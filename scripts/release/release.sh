@@ -39,17 +39,20 @@ getCorePackageFromTriple() {
   esac
 }
 
-# Check for PLAN environment variable
+# Read the plan from the downloaded artifacts instead of an environment variable,
+# as it contains the changelog, which can exceed the max size of a variable on Linux!
 # Shape: cargo dist manifest --output-format=json -a all
-if [[ -z "${PLAN}" ]]; then
-  echo "Missing dist-manifest PLAN environment variable" >&2
+plan="artifacts/plan-dist-manifest.json"
+
+if [[ ! -f "$plan" ]]; then
+  echo "Missing dist plan at path: $plan" >&2
   exit 1
 fi
 
-# Parse the PLAN JSON and copy each artifact
+# Parse the plan JSON and copy each artifact
 echo "Copying artifacts into packages"
 
-echo "$PLAN" | jq -c '.artifacts[]' | while IFS= read -r artifact; do
+jq -c '.artifacts[]' "$plan" | while IFS= read -r artifact; do
   kind=$(echo "$artifact" | jq -r '.kind')
 
   # Skip non-executable-zip artifacts
@@ -104,7 +107,7 @@ done
 
 # We only want to publish packages relating to the Rust binary
 tag="${NPM_CHANNEL:-latest}"
-version=$(echo "$PLAN" | jq -r '.releases[0].app_version')
+version=$(jq -r '.releases[0].app_version' "$plan")
 
 if [[ "$version" == *alpha* || "$version" == *beta* || "$version" == *rc* ]]; then
   tag="next"

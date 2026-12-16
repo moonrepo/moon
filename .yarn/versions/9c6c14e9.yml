@@ -3,5 +3,5 @@ releases:
   "@moonrepo/visualizer": minor
 
 declined:
-  - "moon-console"
-  - "website"
+  - moon-console
+  - website

@@ -1,6 +1,5 @@
 releases:
   "@moonrepo/report": major
-  "@moonrepo/types": major
   "@moonrepo/visualizer": minor
 
 declined:

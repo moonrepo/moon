@@ -5569,7 +5569,7 @@ dependencies = [
 
 [[package]]
 name = "moon_config"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "httpmock",
  "indexmap",
@@ -5976,7 +5976,7 @@ dependencies = [
 
 [[package]]
 name = "moon_pdk_api"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "bitflags 2.13.2",
  "derive_setters",
@@ -6186,7 +6186,7 @@ dependencies = [
 
 [[package]]
 name = "moon_task"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "miette 7.6.0",
  "moon_common",

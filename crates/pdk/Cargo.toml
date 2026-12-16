@@ -13,9 +13,9 @@ all-features = true
 
 [dependencies]
 moon_common = { version = "3.0.0", path = "../common" }
-moon_pdk_api = { version = "3.0.0", path = "../pdk-api" }
+moon_pdk_api = { version = "3.0.1", path = "../pdk-api" }
 moon_project = { version = "3.0.0", path = "../project" }
-moon_task = { version = "3.0.0", path = "../task" }
+moon_task = { version = "3.0.1", path = "../task" }
 clap = { workspace = true }
 extism-pdk = { workspace = true }
 schematic = { workspace = true, optional = true, features = ["config", "json", "validate"] }

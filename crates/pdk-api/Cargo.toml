@@ -1,6 +1,6 @@
 [package]
 name = "moon_pdk_api"
-version = "3.0.0"
+version = "3.0.1"
 edition = "2024"
 license = "MIT"
 description = "Core APIs for creating moon WASM plugins."
@@ -14,9 +14,9 @@ all-features = true
 [dependencies]
 bitflags = { workspace = true }
 moon_common = { version = "3.0.0", path = "../common" }
-moon_config = { version = "3.0.0", path = "../config" }
+moon_config = { version = "3.0.1", path = "../config" }
 moon_project = { version = "3.0.0", path = "../project" }
-moon_task = { version = "3.0.0", path = "../task" }
+moon_task = { version = "3.0.1", path = "../task" }
 derive_setters = "0.1.9"
 proto_pdk_api = { workspace = true }
 rustc-hash = { workspace = true }

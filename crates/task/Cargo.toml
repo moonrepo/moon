@@ -1,6 +1,6 @@
 [package]
 name = "moon_task"
-version = "3.0.0"
+version = "3.0.1"
 edition = "2024"
 license = "MIT"
 description = "A task within a project."
@@ -10,7 +10,7 @@ publish = true
 
 [dependencies]
 moon_common = { version = "3.0.0", path = "../common" }
-moon_config = { version = "3.0.0", path = "../config" }
+moon_config = { version = "3.0.1", path = "../config" }
 moon_target = { version = "4.0.0", path = "../target" }
 miette = { workspace = true }
 rustc-hash = { workspace = true }

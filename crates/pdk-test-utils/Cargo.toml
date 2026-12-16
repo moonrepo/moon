@@ -12,7 +12,7 @@ publish = true
 all-features = true
 
 [dependencies]
-moon_pdk_api = { version = "3.0.0", path = "../pdk-api" }
+moon_pdk_api = { version = "3.0.1", path = "../pdk-api" }
 moon_target = { version = "4.0.0", path = "../target" }
 extism = { workspace = true }
 proto_core = { workspace = true }

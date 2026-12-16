@@ -5,29 +5,37 @@ use moon_config_schema::pkl_schemas::generate_pkl_schemas;
 #[cfg(feature = "typescript")]
 use moon_config_schema::typescript_types::generate_typescript_types;
 use std::env;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+fn find_website_root(cwd: &Path) -> (PathBuf, bool) {
+    for lookup in ["../moonrepo/website/web", "../website/web"] {
+        let dir = cwd.join(lookup);
+
+        if dir.exists() {
+            return (dir, true);
+        }
+    }
+
+    (cwd.join("website"), false)
+}
 
 fn main() {
     let cwd = env::current_dir().unwrap();
+    let (root, new_site) = find_website_root(&cwd);
+    let static_root = if new_site {
+        root.join("public")
+    } else {
+        root.join("static")
+    };
 
-    generate_json_schemas(cwd.join("website/static/schemas/v3"), Default::default()).unwrap();
+    generate_json_schemas(static_root.join("schemas/v3"), Default::default()).unwrap();
 
-    generate_pkl_schemas(cwd.join("website/static/pkl/v3")).unwrap();
+    generate_pkl_schemas(static_root.join("pkl/v3")).unwrap();
 
     #[cfg(feature = "api-docs")]
-    {
-        for lookup in [
-            "../moonrepo/website/web/content/moon/api",
-            "../website/web/content/moon/api",
-            "temp/moon-api-docs",
-        ] {
-            let dir = cwd.join(lookup);
-
-            if dir.exists() {
-                generate_api_docs(dir).unwrap();
-                break;
-            }
-        }
+    if new_site {
+        generate_api_docs(root.join("content/moon/api")).unwrap();
     }
 
     #[cfg(feature = "typescript")]

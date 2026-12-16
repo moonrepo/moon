@@ -225,6 +225,148 @@ mod unix_modes {
     }
 }
 
+// Linux refuses to execute a file that's open for writing (`ETXTBSY`)
+#[cfg(target_os = "linux")]
+mod executables {
+    use super::*;
+    use std::io;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+
+    // Padded so that writing it takes long enough for a child to be spawned
+    fn create_script() -> Vec<u8> {
+        let mut script = b"#!/bin/sh\nexit 0\n".to_vec();
+        script.resize(1024 * 1024, b'\n');
+        script
+    }
+
+    // A child inherits a copy of every open handle until it calls `exec`, even
+    // of those that close on `exec`, so linger in between to keep them open
+    fn spawn_lingering_child() {
+        let mut command = Command::new("true");
+
+        unsafe {
+            command.pre_exec(|| {
+                thread::sleep(Duration::from_millis(5));
+                Ok(())
+            });
+        }
+
+        command.status().unwrap();
+    }
+
+    // Restore and execute the file many times, while other threads spawn
+    // children, like the pipeline does, and return the failures to execute
+    fn unpack_and_execute_while_spawning(
+        sandbox: &Sandbox,
+        file: TaskManifestFile,
+    ) -> Vec<io::Error> {
+        let output_path = sandbox.path().join(file.path.as_str());
+        let manifest = manifest_with(file);
+        let done = AtomicBool::new(false);
+
+        thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        spawn_lingering_child();
+                    }
+                });
+            }
+
+            let results = (0..100)
+                .map(|_| {
+                    let _ = std::fs::remove_file(&output_path);
+
+                    unpack(sandbox, &manifest)
+                        .map(|_| Command::new(&output_path).stdin(Stdio::null()).status())
+                })
+                .collect::<Vec<_>>();
+
+            // Before asserting anything, otherwise the scope never ends
+            done.store(true, Ordering::Relaxed);
+
+            results
+                .into_iter()
+                .filter_map(|result| result.unwrap().err())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn can_execute_a_file_restored_from_inline_bytes() {
+        let sandbox = create_empty_sandbox();
+        let script = create_script();
+
+        let errors = unpack_and_execute_while_spawning(
+            &sandbox,
+            TaskManifestFile {
+                digest: digest(&script),
+                bytes: Some(Bytes::from(script)),
+                is_executable: true,
+                path: "out/run.sh".into(),
+                unix_mode: Some(0o755),
+                ..Default::default()
+            },
+        );
+
+        assert!(errors.is_empty(), "{} failed: {errors:?}", errors.len());
+    }
+
+    #[test]
+    fn can_execute_a_file_restored_from_its_source_path() {
+        let sandbox = create_empty_sandbox();
+        let script = create_script();
+        sandbox.create_file("cas/blob", std::str::from_utf8(&script).unwrap());
+
+        let errors = unpack_and_execute_while_spawning(
+            &sandbox,
+            TaskManifestFile {
+                digest: digest(&script),
+                is_executable: true,
+                path: "out/run.sh".into(),
+                source_path: Some(sandbox.path().join("cas/blob")),
+                unix_mode: Some(0o755),
+                ..Default::default()
+            },
+        );
+
+        assert!(errors.is_empty(), "{} failed: {errors:?}", errors.len());
+    }
+
+    // This can only fail for a regular user, as root can read any file
+    #[test]
+    fn can_execute_a_file_that_is_not_readable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = create_empty_sandbox();
+
+        // A script has to be readable, so use a binary, which can be padded
+        let mut binary = std::fs::read("/bin/sh").unwrap();
+        binary.resize(binary.len().max(1024 * 1024), 0);
+
+        let errors = unpack_and_execute_while_spawning(
+            &sandbox,
+            TaskManifestFile {
+                digest: digest(&binary),
+                bytes: Some(Bytes::from(binary)),
+                is_executable: true,
+                path: "out/run".into(),
+                unix_mode: Some(0o111),
+                ..Default::default()
+            },
+        );
+
+        assert!(errors.is_empty(), "{} failed: {errors:?}", errors.len());
+
+        let metadata = std::fs::metadata(sandbox.path().join("out/run")).unwrap();
+
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o111);
+    }
+}
+
 mod symlinks {
     use super::*;
 

@@ -1,5 +1,7 @@
 mod helpers;
 mod manifest_error;
+#[cfg(target_os = "linux")]
+mod open_writers;
 mod task_manifest;
 mod task_manifest_packer;
 mod task_manifest_unpacker;

@@ -31,6 +31,8 @@ use std::sync::Arc;
 use std::time::Duration;
 #[cfg(unix)]
 use tokio::sync::{RwLock, broadcast};
+#[cfg(unix)]
+use tokio::task::JoinHandle;
 
 pub fn create_node(task: &Task) -> ActionNode {
     ActionNode::RunTask(Box::new(RunTaskNode::new(task.target.clone())))
@@ -139,11 +141,10 @@ impl TaskRunnerContainer {
         OutputHydrater::new(&self.app_context, &self.task, Some(client)).unwrap()
     }
 
-    /// Connect a client to a daemon, then stop the daemon and remove its
-    /// socket, so every RPC the client makes fails, as if the daemon went
-    /// away in the middle of a run.
+    /// Start a daemon that hasn't loaded its workspace graph yet, and connect
+    /// a client to it. The daemon runs until the sender is used.
     #[cfg(unix)]
-    pub async fn create_unreachable_daemon_client(&self) -> DaemonClient {
+    pub async fn start_daemon(&self) -> (DaemonClient, broadcast::Sender<()>, JoinHandle<()>) {
         let daemon_dir = self.sandbox.path().join("daemon");
         let endpoint = get_endpoint(&daemon_dir);
         let (shutdown_tx, mut shutdown_rx) = broadcast::channel::<()>(1);
@@ -186,10 +187,20 @@ impl TaskRunnerContainer {
 
         assert!(client.status().await.is_ok());
 
+        (client, shutdown_tx, server)
+    }
+
+    /// Connect a client to a daemon, then stop the daemon and remove its
+    /// socket, so every RPC the client makes fails, as if the daemon went
+    /// away in the middle of a run.
+    #[cfg(unix)]
+    pub async fn create_unreachable_daemon_client(&self) -> DaemonClient {
+        let (client, shutdown_tx, server) = self.start_daemon().await;
+
         shutdown_tx.send(()).unwrap();
         server.await.unwrap();
 
-        fs::remove_file(get_sock_path(&daemon_dir)).unwrap();
+        fs::remove_file(get_sock_path(&self.sandbox.path().join("daemon"))).unwrap();
 
         client
     }

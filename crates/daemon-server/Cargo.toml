@@ -8,6 +8,7 @@ publish = false
 moon_app_context = { path = "../app-context" }
 moon_cache_storage = { path = "../cache-storage" }
 moon_common = { path = "../common" }
+moon_config = { path = "../config" }
 moon_daemon_proto = { path = "../daemon-proto" }
 moon_daemon_utils = { path = "../daemon-utils" }
 moon_file_watcher = { path = "../file-watcher" }
@@ -19,7 +20,7 @@ moon_workspace_graph = { path = "../workspace-graph" }
 miette = { workspace = true }
 notify-debouncer-full = { version = "0.8.0", features = ["flume"] }
 rustc-hash = { workspace = true }
-starbase_utils = { workspace = true, features = ["fs-lock"] }
+starbase_utils = { workspace = true, features = ["fs-lock", "json"] }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true, features = ["rt"] }
@@ -29,6 +30,7 @@ tracing = { workspace = true }
 [dev-dependencies]
 moon_daemon_client = { path = "../daemon-client" }
 moon_file_watcher = { path = "../file-watcher" }
+moon_task_hasher = { path = "../task-hasher" }
 moon_test_utils = { path = "../test-utils" }
 async-trait = { workspace = true }
 starbase_sandbox = { workspace = true }

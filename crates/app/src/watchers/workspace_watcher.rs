@@ -43,7 +43,10 @@ impl WorkspaceWatcher {
 
 #[async_trait]
 impl FileWatcher<AtomicDaemonState> for WorkspaceWatcher {
-    async fn on_init(&mut self, _state: AtomicDaemonState) -> miette::Result<()> {
+    async fn on_init(&mut self, state: AtomicDaemonState) -> miette::Result<()> {
+        // The daemon starts with empty graphs, so that it's ready sooner
+        self.graph_handle = Some(self.session.load_graphs(state));
+
         Ok(())
     }
 

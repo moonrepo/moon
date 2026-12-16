@@ -647,6 +647,17 @@
   changes when the head is behind the base, like when switching from a feature branch back to its
   target branch, as the merge base is the head itself. The base and head are now diffed directly in
   this case. ([#2839](https://github.com/moonrepo/moon/issues/2839))
+- Fixed an issue on Linux where a task could fail with "Text file busy" (`ETXTBSY`) when executing
+  an output that was just restored from the cache, as a process that was started for another task at
+  the same time could still have the file open for writing. Restoring outputs now waits for
+  executable files to be closed before dependent tasks run.
+  ([#2836](https://github.com/moonrepo/moon/issues/2836))
+- Fixed an issue where the daemon did not delete a task's existing outputs before restoring them
+  from the cache. This would either fail (and moon would restore the outputs again without the
+  daemon), or leave behind outputs of a previous build. If the daemon is not certain that its
+  version of the task is up to date, it now lets moon restore the outputs instead.
+  ([#2836](https://github.com/moonrepo/moon/issues/2836))
+- Fixed an issue where the daemon did not load the workspace graph until a config file was changed.
 
 #### 🧩 Plugins
 

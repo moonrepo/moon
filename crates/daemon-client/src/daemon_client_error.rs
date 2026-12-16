@@ -33,6 +33,14 @@ pub enum DaemonClientError {
 }
 
 impl DaemonClientError {
+    /// Return true if the daemon chose not to handle the request, because it's
+    /// not certain that it can do so correctly, like when its workspace graph
+    /// is still loading or out of date. This isn't a failure, and the caller
+    /// should do the work itself.
+    pub fn is_declined(&self) -> bool {
+        matches!(self, Self::RpcFailed { error } if error.code() == tonic::Code::FailedPrecondition)
+    }
+
     /// Return true if the failure indicates the daemon endpoint is not
     /// currently accepting connections — missing, refusing, or timing out —
     /// which can mean the daemon is still starting up, restarting, or gone.

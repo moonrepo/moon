@@ -6,11 +6,14 @@
 
 use moon_app_context::AppContext;
 use moon_cache_storage::{TaskManifest, TaskManifestFile};
-use moon_daemon_client::DaemonClient;
+use moon_daemon_client::{DaemonClient, DaemonClientError};
+use moon_daemon_proto::HydrateTaskOutputsResponse;
 use moon_daemon_server::{DaemonService, DaemonState, serve_unix};
 use moon_daemon_utils::endpoint::*;
 use moon_hash::Digest;
+use moon_task_hasher::TaskFingerprint;
 use moon_test_utils::{WorkspaceGraph, WorkspaceMocker};
+use moon_workspace_graph::tasks::{Target, Task};
 use starbase_sandbox::{Sandbox, create_empty_sandbox};
 use starbase_utils::fs;
 use std::sync::Arc;
@@ -28,28 +31,47 @@ struct TestDaemon {
     client: DaemonClient,
     sandbox: Sandbox,
     shutdown_tx: broadcast::Sender<()>,
+    state: Arc<RwLock<DaemonState>>,
 }
 
 impl TestDaemon {
     /// Start a daemon whose app context is shared with the test, so assertions
     /// read the same cache the handlers wrote to.
     async fn start() -> Self {
+        Self::start_with_outputs("['out.txt']").await
+    }
+
+    /// Start a daemon for a workspace with an `app:build` task (in `project`),
+    /// that has the provided outputs.
+    async fn start_with_outputs(outputs: &str) -> Self {
         let sandbox = create_empty_sandbox();
+        sandbox.create_file(
+            ".moon/workspace.yml",
+            "projects:\n  sources:\n    app: 'project'\n",
+        );
+        sandbox.create_file(
+            "project/moon.yml",
+            format!(
+                "fileGroups:\n  gen: ['gen/**/*']\ntasks:\n  build:\n    command: 'noop'\n    outputs: {outputs}\n"
+            ),
+        );
+
         let daemon_dir = sandbox.path().join("daemon");
 
         fs::create_dir_all(&daemon_dir).unwrap();
 
-        let mocker = WorkspaceMocker::new(sandbox.path());
+        let mocker = WorkspaceMocker::new(sandbox.path()).load_default_configs();
         let app_context = Arc::new(mocker.mock_app_context());
+        let state = Arc::new(RwLock::new(DaemonState {
+            app_context: Arc::clone(&app_context),
+            workspace_graph: Arc::new(mocker.mock_workspace_graph().await),
+        }));
 
         let endpoint = get_endpoint(&daemon_dir);
         let (shutdown_tx, mut shutdown_rx) = broadcast::channel::<()>(1);
 
         let service = DaemonService::new(
-            Arc::new(RwLock::new(DaemonState {
-                app_context: Arc::clone(&app_context),
-                workspace_graph: Arc::new(WorkspaceGraph::default()),
-            })),
+            Arc::clone(&state),
             endpoint.clone(),
             std::process::id(),
             shutdown_tx.clone(),
@@ -81,7 +103,51 @@ impl TestDaemon {
             client,
             sandbox,
             shutdown_tx,
+            state,
         }
+    }
+
+    /// Store the task's hash fingerprint, like the client does before it
+    /// hydrates, optionally with a task that differs from the daemon's.
+    async fn store_fingerprint_with(&self, op: impl FnOnce(&mut Task)) -> Digest {
+        let graph = Arc::clone(&self.state.read().await.workspace_graph);
+        let project = graph.get_project("app").unwrap();
+        let mut task = graph
+            .get_task(&Target::parse("app:build").unwrap())
+            .unwrap()
+            .as_ref()
+            .to_owned();
+
+        op(&mut task);
+
+        self.app_context
+            .cache_engine
+            .objects_storage
+            .store_hash_fingerprint("app:build", TaskFingerprint::new(&project, &task))
+            .await
+            .unwrap()
+    }
+
+    async fn store_fingerprint(&self) -> Digest {
+        self.store_fingerprint_with(|_| {}).await
+    }
+
+    async fn hydrate(&self, digest: &Digest) -> miette::Result<HydrateTaskOutputsResponse> {
+        self.client
+            .clone()
+            .hydrate_task_outputs(
+                "app:build".into(),
+                digest.to_owned(),
+                self.load_source_manifest(digest).await,
+                true,
+                false,
+                LOCAL_BACKEND.into(),
+            )
+            .await
+    }
+
+    fn read(&self, path: &str) -> Option<String> {
+        std::fs::read_to_string(self.sandbox.path().join(path)).ok()
     }
 
     async fn manifest_exists(&self, digest: &Digest) -> bool {
@@ -388,7 +454,7 @@ mod hydrate {
     #[tokio::test(flavor = "multi_thread")]
     async fn unpacks_outputs_into_the_workspace() {
         let daemon = TestDaemon::start().await;
-        let action = action_digest();
+        let action = daemon.store_fingerprint().await;
 
         daemon.seed(&action, manifest_with_output(b"output")).await;
 
@@ -400,8 +466,8 @@ mod hydrate {
             .clone()
             .hydrate_task_outputs(
                 "app:build".into(),
-                action,
-                daemon.load_source_manifest(&action_digest()).await,
+                action.clone(),
+                daemon.load_source_manifest(&action).await,
                 true,
                 false,
                 LOCAL_BACKEND.into(),
@@ -420,7 +486,7 @@ mod hydrate {
         // to come back — but the file bytes were just written to disk, and
         // shipping them again would double the payload for nothing.
         let daemon = TestDaemon::start().await;
-        let action = action_digest();
+        let action = daemon.store_fingerprint().await;
 
         let mut manifest = manifest_with_output(b"output");
         manifest.stdout_bytes = Some(b"built ok".as_slice().into());
@@ -433,8 +499,8 @@ mod hydrate {
             .clone()
             .hydrate_task_outputs(
                 "app:build".into(),
-                action,
-                daemon.load_source_manifest(&action_digest()).await,
+                action.clone(),
+                daemon.load_source_manifest(&action).await,
                 true,
                 false,
                 LOCAL_BACKEND.into(),
@@ -457,7 +523,7 @@ mod hydrate {
         // The console output is shipped back inline, so the client must
         // accept a response over tonic's default limit too
         let daemon = TestDaemon::start().await;
-        let action = action_digest();
+        let action = daemon.store_fingerprint().await;
         let stdout = vec![b'x'; OVER_DEFAULT_LIMIT];
 
         let mut manifest = manifest_with_output(b"output");
@@ -471,8 +537,8 @@ mod hydrate {
             .clone()
             .hydrate_task_outputs(
                 "app:build".into(),
-                action,
-                daemon.load_source_manifest(&action_digest()).await,
+                action.clone(),
+                daemon.load_source_manifest(&action).await,
                 true,
                 false,
                 LOCAL_BACKEND.into(),
@@ -502,7 +568,7 @@ mod hydrate {
             .clone()
             .hydrate_task_outputs(
                 "app:build".into(),
-                action_digest(),
+                daemon.store_fingerprint().await,
                 manifest,
                 true,
                 false,
@@ -527,7 +593,7 @@ mod hydrate {
     #[tokio::test(flavor = "multi_thread")]
     async fn rejects_an_unknown_backend_id() {
         let daemon = TestDaemon::start().await;
-        let action = action_digest();
+        let action = daemon.store_fingerprint().await;
 
         daemon.seed(&action, manifest_with_output(b"output")).await;
 
@@ -536,8 +602,8 @@ mod hydrate {
             .clone()
             .hydrate_task_outputs(
                 "app:build".into(),
-                action,
-                daemon.load_source_manifest(&action_digest()).await,
+                action.clone(),
+                daemon.load_source_manifest(&action).await,
                 true,
                 false,
                 "does-not-exist".into(),
@@ -548,5 +614,168 @@ mod hydrate {
         // falls back to hydrating in-process.
         assert!(result.is_err());
         assert!(!daemon.sandbox.path().join("project/out.txt").exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn replaces_existing_outputs() {
+        // Restoring from the local cache never overwrites a file
+        let daemon = TestDaemon::start().await;
+        let action = daemon.store_fingerprint().await;
+
+        daemon.seed(&action, manifest_with_output(b"output")).await;
+        daemon.sandbox.create_file("project/out.txt", "previous");
+
+        assert!(daemon.hydrate(&action).await.unwrap().hydrated);
+        assert_eq!(daemon.read("project/out.txt").unwrap(), "output");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn deletes_outputs_that_are_not_restored() {
+        let daemon = TestDaemon::start_with_outputs("['out.txt', 'old.txt', 'dist/**/*']").await;
+        let action = daemon.store_fingerprint().await;
+
+        daemon.seed(&action, manifest_with_output(b"output")).await;
+        daemon.sandbox.create_file("project/old.txt", "previous");
+        daemon
+            .sandbox
+            .create_file("project/dist/old.js", "previous");
+        daemon.sandbox.create_file("project/src/index.js", "source");
+
+        assert!(daemon.hydrate(&action).await.unwrap().hydrated);
+        assert_eq!(daemon.read("project/out.txt").unwrap(), "output");
+        assert_eq!(daemon.read("project/old.txt"), None);
+        assert_eq!(daemon.read("project/dist/old.js"), None);
+        assert_eq!(daemon.read("project/src/index.js").unwrap(), "source");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn keeps_existing_outputs_when_the_blobs_are_unavailable() {
+        // The task re-runs after a miss, and may rely on its previous outputs
+        let daemon = TestDaemon::start().await;
+
+        let mut manifest = manifest_with_output(b"never-stored");
+        manifest.files[0].bytes = None;
+
+        daemon.sandbox.create_file("project/out.txt", "previous");
+
+        let response = daemon
+            .client
+            .clone()
+            .hydrate_task_outputs(
+                "app:build".into(),
+                daemon.store_fingerprint().await,
+                manifest,
+                true,
+                false,
+                LOCAL_BACKEND.into(),
+            )
+            .await
+            .unwrap();
+
+        assert!(!response.hydrated);
+        assert_eq!(daemon.read("project/out.txt").unwrap(), "previous");
+    }
+
+    // The daemon deletes files based on its own workspace graph, which may be
+    // out of date, so it has to leave everything as is when it's not certain
+    mod declines {
+        use super::*;
+
+        async fn assert_declined(daemon: &TestDaemon, action: &Digest) {
+            daemon.seed(action, manifest_with_output(b"output")).await;
+            daemon.sandbox.create_file("project/out.txt", "previous");
+
+            let error = daemon.hydrate(action).await.unwrap_err();
+
+            assert!(
+                error
+                    .downcast_ref::<DaemonClientError>()
+                    .is_some_and(|error| error.is_declined()),
+                "{error:?}"
+            );
+            assert_eq!(daemon.read("project/out.txt").unwrap(), "previous");
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn when_the_graph_is_not_loaded() {
+            let daemon = TestDaemon::start().await;
+            let action = daemon.store_fingerprint().await;
+
+            daemon.state.write().await.workspace_graph = Arc::new(WorkspaceGraph::default());
+
+            assert_declined(&daemon, &action).await;
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn when_the_outputs_are_different() {
+            let daemon = TestDaemon::start_with_outputs("['out.txt', 'src/**/*']").await;
+            let action = daemon
+                .store_fingerprint_with(|task| {
+                    task.outputs.pop();
+                })
+                .await;
+
+            daemon.sandbox.create_file("project/src/index.js", "source");
+
+            assert_declined(&daemon, &action).await;
+            assert_eq!(daemon.read("project/src/index.js").unwrap(), "source");
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn when_the_fingerprint_is_missing() {
+            let daemon = TestDaemon::start().await;
+
+            assert_declined(&daemon, &action_digest()).await;
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn when_the_fingerprint_is_for_another_task() {
+            let daemon = TestDaemon::start().await;
+            let action = daemon
+                .store_fingerprint_with(|task| {
+                    task.target = Target::parse("app:other").unwrap();
+                })
+                .await;
+
+            assert_declined(&daemon, &action).await;
+        }
+
+        // What these expand to isn't part of the fingerprint
+        #[tokio::test(flavor = "multi_thread")]
+        async fn when_the_outputs_have_tokens() {
+            for outputs in [
+                "['out.txt', '@group(gen)']",
+                "['out.txt', '$MOON_TEST_DIR/file.txt']",
+                "['out.txt', '$projectName/**/*']",
+            ] {
+                let daemon = TestDaemon::start_with_outputs(outputs).await;
+                let action = daemon.store_fingerprint().await;
+
+                assert_declined(&daemon, &action).await;
+            }
+        }
+
+        // Like when the project was moved to another directory
+        #[tokio::test(flavor = "multi_thread")]
+        async fn when_restoring_files_outside_of_the_outputs() {
+            let daemon = TestDaemon::start().await;
+            let action = daemon.store_fingerprint().await;
+
+            let mut manifest = manifest_with_output(b"output");
+            manifest.files[0].path = "moved/out.txt".into();
+
+            daemon.seed(&action, manifest).await;
+            daemon.sandbox.create_file("project/out.txt", "previous");
+
+            let error = daemon.hydrate(&action).await.unwrap_err();
+
+            assert!(
+                error
+                    .downcast_ref::<DaemonClientError>()
+                    .is_some_and(|error| error.is_declined())
+            );
+            assert_eq!(daemon.read("project/out.txt").unwrap(), "previous");
+            assert_eq!(daemon.read("moved/out.txt"), None);
+        }
     }
 }

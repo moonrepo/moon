@@ -3,9 +3,8 @@ use crate::task_runner_error::TaskRunnerError;
 use moon_app_context::AppContext;
 use moon_cache::{StorageOptions, TaskManifest, TaskManifestSource, TaskManifestUnpacker};
 use moon_common::{format_error_chain, path::WorkspaceRelativePath};
-use moon_daemon_client::DaemonClient;
+use moon_daemon_client::{DaemonClient, DaemonClientError};
 use moon_task::Task;
-use starbase_utils::{fs, glob::GlobSet};
 use std::fmt::{self, Debug};
 use std::sync::Arc;
 use tracing::{debug, instrument, warn};
@@ -36,7 +35,6 @@ pub enum HydrateOutcome {
 pub struct OutputHydrater<'task> {
     app_context: &'task Arc<AppContext>,
     task: &'task Arc<Task>,
-    task_output_globset: Arc<GlobSet<'static>>,
     daemon_client: Option<DaemonClient>,
 }
 
@@ -47,7 +45,6 @@ impl OutputHydrater<'_> {
         daemon_client: Option<DaemonClient>,
     ) -> miette::Result<OutputHydrater<'task>> {
         Ok(OutputHydrater {
-            task_output_globset: GlobSet::new_cached(task.get_output_globs())?,
             task,
             app_context,
             daemon_client,
@@ -125,6 +122,18 @@ impl OutputHydrater<'_> {
                                     Some(TaskManifest::from_bazel_action_result(action_result)?);
                             }
                         }
+                        Err(error)
+                            if error
+                                .downcast_ref::<DaemonClientError>()
+                                .is_some_and(|error| error.is_declined()) =>
+                        {
+                            debug!(
+                                task_target,
+                                hash,
+                                error = format_error_chain(&error),
+                                "Daemon declined to hydrate task outputs, hydrating in-process instead"
+                            );
+                        }
                         Err(error) => {
                             warn!(
                                 task_target,
@@ -153,7 +162,8 @@ impl OutputHydrater<'_> {
                         // Delete existing outputs only after all cache reads succeed.
                         // A failed read is a cache miss and must not remove outputs
                         // that the task may rely on recreating.
-                        self.delete_existing_outputs()?;
+                        self.task
+                            .delete_output_files(&self.app_context.workspace_root)?;
 
                         TaskManifestUnpacker::new(
                             manifest,
@@ -173,20 +183,6 @@ impl OutputHydrater<'_> {
         }
     }
 
-    fn delete_existing_outputs(&self) -> miette::Result<()> {
-        for output in self
-            .task
-            .get_output_files(&self.app_context.workspace_root, true)?
-        {
-            // Ignore failures as we don't want to crash the entire pipeline,
-            // and in most cases, these artifacts will just be overwritten
-            // on the next hydration anyways!
-            let _ = fs::remove(output);
-        }
-
-        Ok(())
-    }
-
     fn validate_output_paths(&self, manifest: &TaskManifest) -> miette::Result<()> {
         for file in &manifest.files {
             if file.digest.is_some() {
@@ -202,18 +198,7 @@ impl OutputHydrater<'_> {
     }
 
     fn validate_output_path(&self, rel_path: &WorkspaceRelativePath) -> miette::Result<()> {
-        if self.task.output_files.contains_key(rel_path) {
-            return Ok(());
-        }
-
-        for declared_output in self.task.output_files.keys() {
-            if rel_path.starts_with(declared_output) {
-                return Ok(());
-            }
-        }
-
-        if !self.task.output_globs.is_empty() && self.task_output_globset.matches(rel_path.as_str())
-        {
+        if self.task.is_output_path(rel_path)? {
             return Ok(());
         }
 

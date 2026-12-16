@@ -598,5 +598,39 @@ mod output_hydrater {
                 "contents"
             );
         }
+
+        #[cfg(unix)]
+        #[tokio::test(flavor = "multi_thread")]
+        async fn falls_back_to_in_process_if_daemon_declines() {
+            let container = TaskRunnerContainer::new("archive", "file-outputs").await;
+            container
+                .sandbox
+                .create_file("project/file.txt", "contents");
+
+            let mut state = container.create_state();
+            setup_cas_state(&mut state);
+
+            let source = archive_and_load(&container, &state).await;
+
+            container
+                .sandbox
+                .create_file("project/file.txt", "previous");
+
+            // Its graph isn't loaded, so it doesn't know about the task
+            let (client, _shutdown_tx, _server) = container.start_daemon().await;
+
+            assert_hydrated(
+                container
+                    .create_hydrator_with_daemon(client)
+                    .hydrate(HydrateFrom::Storage(Box::new(source)), "hash123", &state)
+                    .await
+                    .unwrap(),
+            );
+
+            assert_eq!(
+                fs::read_to_string(container.sandbox.path().join("project/file.txt")).unwrap(),
+                "contents"
+            );
+        }
     }
 }

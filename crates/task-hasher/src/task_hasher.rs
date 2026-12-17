@@ -10,8 +10,16 @@ use moon_project::Project;
 use moon_task::{Target, Task};
 use rustc_hash::{FxHashMap, FxHashSet};
 use starbase_utils::glob::{GlobSet, partition_patterns};
-use std::path::{Path, PathBuf};
+use std::fs::Metadata;
+use std::path::Path;
 use tracing::{debug, warn};
+
+#[derive(Default)]
+struct InputCandidates {
+    paths: FxHashSet<WorkspaceRelativePathBuf>,
+    // Only explicitly configured paths have missing-file diagnostics.
+    explicit: FxHashMap<WorkspaceRelativePathBuf, Option<bool>>,
+}
 
 // Hash all inputs for a task, but exclude outputs and moon specific configuration files!
 pub struct TaskHasher<'task> {
@@ -80,14 +88,9 @@ impl<'task> TaskHasher<'task> {
     }
 
     pub async fn hash_inputs(&mut self) -> miette::Result<()> {
-        let absolute_inputs = self.aggregate_inputs().await?;
-        let processed_inputs = self.process_inputs(absolute_inputs)?;
-
-        if !processed_inputs.is_empty() && self.app_context.vcs.is_enabled() {
-            let files = processed_inputs.into_iter().collect::<Vec<_>>();
-
-            self.fingerprint.inputs = self.app_context.hash_files(&files).await?;
-        }
+        let vcs_enabled = self.app_context.vcs.is_enabled();
+        let inputs = self.aggregate_inputs(vcs_enabled).await?;
+        self.process_inputs(inputs, vcs_enabled).await?;
 
         if !self.task.input_env.is_empty() {
             let bag = GlobalEnvBag::instance();
@@ -100,9 +103,8 @@ impl<'task> TaskHasher<'task> {
         Ok(())
     }
 
-    async fn aggregate_inputs(&mut self) -> miette::Result<FxHashSet<PathBuf>> {
-        let mut files = FxHashSet::default();
-        let vcs_enabled = self.app_context.vcs.is_enabled();
+    async fn aggregate_inputs(&self, vcs_enabled: bool) -> miette::Result<InputCandidates> {
+        let mut inputs = InputCandidates::default();
         let workspace_root = &self.app_context.workspace_root;
         let use_globs =
             matches!(self.hasher_config.walk_strategy, HasherWalkStrategy::Glob) || !vcs_enabled;
@@ -126,7 +128,8 @@ impl<'task> TaskHasher<'task> {
         // Inputs that are only used to determine affected status are not hashed
         for (file, params) in &self.task.input_files {
             if !params.affected_only {
-                files.insert(file.to_logical_path(workspace_root));
+                inputs.paths.insert(file.clone());
+                inputs.explicit.insert(file.clone(), params.optional);
             }
         }
 
@@ -140,12 +143,16 @@ impl<'task> TaskHasher<'task> {
         if !input_globs.is_empty() {
             // Collect inputs by walking and globbing the file system
             if use_globs {
-                files.extend(
-                    self.task
-                        .get_input_files_with_globs(workspace_root, input_globs)?
-                        .into_iter()
-                        .filter(|file| !is_ignored(file)),
-                );
+                for file in self
+                    .task
+                    .get_input_files_with_globs(workspace_root, input_globs)?
+                {
+                    if !is_ignored(&file) {
+                        inputs
+                            .paths
+                            .insert(file.relative_to(workspace_root).into_diagnostic()?);
+                    }
+                }
             }
             // Collect inputs by querying VCS which is faster than globbing
             else {
@@ -169,33 +176,43 @@ impl<'task> TaskHasher<'task> {
                 }
 
                 for scope in scopes {
-                    for file in self.app_context.vcs.get_file_tree(&scope).await? {
-                        files.insert(file.to_logical_path(workspace_root));
-                    }
+                    let paths = self
+                        .app_context
+                        .vcs
+                        .get_file_tree_candidates(&scope)
+                        .await?;
+                    inputs.paths.extend(paths.iter().cloned());
                 }
             }
         }
 
-        // Include local file changes so that development builds work.
-        // Also run this LAST as it should take highest precedence!
         if vcs_enabled {
-            for local_file in self.app_context.vcs.get_changed_files().await?.all() {
-                let abs_file = local_file.to_logical_path(workspace_root);
+            for file in self
+                .app_context
+                .vcs
+                .get_changed_files()
+                .await?
+                .files
+                .into_keys()
+            {
+                // A changed path might have been deleted, including a required
+                // input from another project. Let the hash worker check whether
+                // it still exists, as a staged deletion may have been recreated.
+                if let Some(optional) = inputs.explicit.get_mut(&file) {
+                    *optional = Some(true);
+                }
 
-                // Deleted files are listed in `git status` but are
-                // not valid inputs, so avoid hashing them!
-                if abs_file.exists() {
-                    // Tracked files can also match an ignore pattern
-                    if local_file.starts_with(&self.project.source) && !is_ignored(&abs_file) {
-                        files.insert(abs_file);
-                    }
-                } else {
-                    files.remove(&abs_file);
+                // Cross-project inputs are already covered by the candidates.
+                // Only local changes can add new paths.
+                if file.starts_with(&self.project.source)
+                    && (!use_globs || !is_ignored(&file.to_logical_path(workspace_root)))
+                {
+                    inputs.paths.insert(file);
                 }
             }
         }
 
-        Ok(files)
+        Ok(inputs)
     }
 
     fn is_valid_input_source(
@@ -232,11 +249,12 @@ impl<'task> TaskHasher<'task> {
             || sources_globset.matches(workspace_relative_path.as_str())
     }
 
-    fn process_inputs(
+    async fn process_inputs(
         &mut self,
-        inputs: FxHashSet<PathBuf>,
-    ) -> miette::Result<FxHashSet<WorkspaceRelativePathBuf>> {
-        let mut files = FxHashSet::default();
+        inputs: InputCandidates,
+        vcs_enabled: bool,
+    ) -> miette::Result<()> {
+        let InputCandidates { paths, explicit } = inputs;
         let ignore = GlobSet::new_cached(&self.hasher_config.ignore_patterns)?;
         let ignore_missing = GlobSet::new_cached(&self.hasher_config.ignore_missing_patterns)?;
         let globset = self.task.create_globset_without_affected_only()?;
@@ -247,68 +265,76 @@ impl<'task> TaskHasher<'task> {
             || !self.task.input_globs.is_empty()
             || !self.task.output_globs.is_empty();
 
-        for abs_path in inputs {
-            // We need to use relative paths from the workspace root
-            // so that it works the same across all machines
-            let rel_path = abs_path
-                .relative_to(&self.app_context.workspace_root)
-                .into_diagnostic()?;
+        let files = paths
+            .into_iter()
+            .filter(|path| {
+                (!has_filters || self.is_valid_input_source(&globset, path))
+                    && (explicit.contains_key(path) || !ignore.is_included(path.as_str()))
+            })
+            .collect::<Vec<_>>();
 
-            if has_filters && !self.is_valid_input_source(&globset, &rel_path) {
-                continue;
-            }
+        let has_missing_patterns = !self.hasher_config.ignore_missing_patterns.is_empty();
+        let warn_missing = self.hasher_config.warn_on_missing_inputs;
+        let target = self.task.target.clone();
 
-            if !abs_path.exists() {
-                if let Some(params) = self.task.input_files.get(&rel_path) {
-                    match params.optional {
-                        Some(true) => continue,
-                        Some(false) => {
-                            return Err(TaskHasherError::MissingInputFile {
-                                path: rel_path.to_string(),
-                                target: self.task.target.clone(),
-                            }
-                            .into());
+        let validate = move |path: &WorkspaceRelativePath, metadata: Option<&Metadata>| {
+            let Some(optional) = explicit.get(path) else {
+                // Git candidates may include deleted files and submodule
+                // directories. The hasher silently skips both.
+                return Ok(vcs_enabled);
+            };
+
+            let Some(metadata) = metadata else {
+                match optional {
+                    Some(true) => return Ok(false),
+                    Some(false) => {
+                        return Err(TaskHasherError::MissingInputFile {
+                            path: path.to_string(),
+                            target: target.clone(),
                         }
-                        _ => {}
-                    };
+                        .into());
+                    }
+                    None => {}
                 }
 
-                if self.hasher_config.warn_on_missing_inputs
-                    && (self.hasher_config.ignore_missing_patterns.is_empty()
-                        || !ignore_missing.is_included(rel_path.as_str()))
+                if warn_missing
+                    && (!has_missing_patterns || !ignore_missing.is_included(path.as_str()))
                 {
                     warn!(
                         "Attempted to hash input {} but it does not exist, skipping",
-                        color::rel_path(&rel_path),
+                        color::rel_path(path),
                     );
                 }
+                return Ok(false);
+            };
 
-                continue;
-            }
-
-            // Patterns are workspace relative, so never match against the absolute
-            // path, otherwise parent directories (e.g. nested worktrees) would match
-            if ignore.is_included(rel_path.as_str()) {
+            // An explicit required file must exist even if ignored. Check
+            // the ignore patterns before warning about non-file inputs.
+            if ignore.is_included(path.as_str()) {
                 debug!(
                     "Not hashing input {} as it matches an ignore pattern",
-                    color::rel_path(&rel_path),
+                    color::rel_path(path),
                 );
-
-                continue;
+                return Ok(false);
             }
 
-            if !abs_path.is_file() {
+            if !metadata.is_file() {
                 warn!(
                     "Attempted to hash input {} but only files can be hashed, try using a glob instead",
-                    color::rel_path(&rel_path),
+                    color::rel_path(path),
                 );
-
-                continue;
             }
 
-            files.insert(rel_path);
-        }
+            Ok(vcs_enabled)
+        };
 
-        Ok(files)
+        self.fingerprint.inputs = self
+            .app_context
+            .cache_engine
+            .file_hasher
+            .hash_files_with_filter(&self.app_context.workspace_root, files, validate)
+            .await?;
+
+        Ok(())
     }
 }

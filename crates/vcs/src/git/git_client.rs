@@ -14,6 +14,7 @@ use moon_common::path::{
     locate_config_dir,
 };
 use moon_process::{Arg, Command, find_command_on_path, output_to_trimmed_string};
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::OnceCell;
@@ -39,6 +40,8 @@ enum GitConfigAction {
     Set(String, String),
     Unset(String),
 }
+
+type FileListing = Arc<[WorkspaceRelativePathBuf]>;
 
 #[derive(Debug)]
 pub struct Git {
@@ -67,6 +70,10 @@ pub struct Git {
     /// checkout cannot change while a run is in progress, and rebuilding
     /// the map is expensive when many files have changed.
     changed_files_cache: OnceCell<ChangedFiles>,
+
+    /// Only concurrent requests share a listing. Completed command output
+    /// follows the process cache's own lifetime and invalidation rules.
+    pending_listings: scc::HashMap<WorkspaceRelativePathBuf, Arc<OnceCell<FileListing>>>,
 }
 
 impl Git {
@@ -213,6 +220,7 @@ impl Git {
             workspace_root: workspace_root.to_path_buf(),
             worktree: Arc::new(worktree),
             changed_files_cache: OnceCell::new(),
+            pending_listings: scc::HashMap::new(),
         })
     }
 
@@ -254,6 +262,42 @@ impl Git {
             .iter()
             .find(|submodule| path.starts_with(&submodule.work_dir))
             .unwrap_or(&self.worktree)
+    }
+
+    async fn list_file_candidates(
+        &self,
+        dir: &WorkspaceRelativePath,
+    ) -> miette::Result<FileListing> {
+        let abs_dir = dir.to_logical_path(&self.workspace_root);
+        let tree = self.get_tree_for_path(&abs_dir);
+        let target_dir = abs_dir.relative_to(&tree.work_dir).into_diagnostic()?;
+
+        // git ls-files does not recurse into submodules. Query each submodule
+        // below the requested directory from its own worktree root.
+        let mut subtrees = JoinSet::new();
+        for submodule in &self.submodules {
+            if submodule.work_dir != tree.work_dir && submodule.work_dir.starts_with(&abs_dir) {
+                let submodule = Arc::clone(submodule);
+                subtrees.spawn(async move {
+                    submodule
+                        .exec_ls_file_candidates(WorkspaceRelativePath::new("."))
+                        .await
+                });
+            }
+        }
+
+        let mut paths = tree.exec_ls_file_candidates(&target_dir).await?;
+        while let Some(result) = subtrees.join_next().await {
+            paths.extend(result.into_diagnostic()??);
+        }
+
+        let mut new_paths = Vec::with_capacity(paths.len());
+
+        for path in paths {
+            new_paths.push(path.relative_to(&self.workspace_root).into_diagnostic()?);
+        }
+
+        Ok(new_paths.into())
     }
 
     /// Resolve the base revision to a commit hash, from the local branch
@@ -409,40 +453,38 @@ impl Vcs for Git {
         &self,
         dir: &WorkspaceRelativePath,
     ) -> miette::Result<Vec<WorkspaceRelativePathBuf>> {
-        let abs_dir = dir.to_logical_path(&self.workspace_root);
-        let tree = self
-            .submodules
+        let candidates = self.get_file_tree_candidates(dir).await?;
+
+        Ok(candidates
             .iter()
-            .find(|submodule| abs_dir.starts_with(&submodule.work_dir))
-            .unwrap_or(&self.worktree);
-        let target_dir = abs_dir.relative_to(&tree.work_dir).into_diagnostic()?;
+            .filter(|path| path.to_logical_path(&self.workspace_root).is_file())
+            .cloned()
+            .collect())
+    }
 
-        // git ls-files does not recurse into submodules. Query each submodule
-        // below the requested directory from its own worktree root.
-        let mut subtrees = JoinSet::new();
-        for submodule in &self.submodules {
-            if submodule.work_dir != tree.work_dir && submodule.work_dir.starts_with(&abs_dir) {
-                let submodule = Arc::clone(submodule);
-                subtrees.spawn(async move {
-                    submodule
-                        .exec_ls_files(WorkspaceRelativePath::new("."))
-                        .await
+    async fn get_file_tree_candidates(
+        &self,
+        dir: &WorkspaceRelativePath,
+    ) -> miette::Result<FileListing> {
+        let pending = Arc::clone(
+            self.pending_listings
+                .entry_sync(dir.to_owned())
+                .or_default()
+                .get(),
+        );
+
+        pending
+            .get_or_try_init(|| async {
+                // Release this slot on success, failure, or cancellation. A waiter
+                // retrying an interrupted listing must not remove a newer request.
+                let _remove = DropGuard::new((), |_| {
+                    self.pending_listings
+                        .remove_if_sync(dir, |entry| Arc::ptr_eq(entry, &pending));
                 });
-            }
-        }
-
-        let mut paths = tree.exec_ls_files(&target_dir).await?;
-        while let Some(result) = subtrees.join_next().await {
-            paths.extend(result.into_diagnostic()??);
-        }
-
-        let mut new_paths = vec![];
-
-        for path in paths {
-            new_paths.push(path.relative_to(&self.workspace_root).into_diagnostic()?);
-        }
-
-        Ok(new_paths)
+                self.list_file_candidates(dir).await
+            })
+            .await
+            .cloned()
     }
 
     fn get_repository_root(&self) -> miette::Result<PathBuf> {

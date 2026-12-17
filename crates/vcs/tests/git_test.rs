@@ -313,6 +313,7 @@ mod git {
             for scope in [".", "vendor"] {
                 let list = git.get_file_tree(RelativePath::new(scope)).await.unwrap();
                 assert!(list.contains(&RelativePathBuf::from("vendor/member/visible.json")));
+                assert!(!list.contains(&RelativePathBuf::from("vendor/member")));
                 assert!(!list.contains(&RelativePathBuf::from("vendor/member/ignored.json")));
             }
         }
@@ -783,6 +784,41 @@ mod git {
 
     mod file_tree {
         use super::*;
+
+        #[tokio::test]
+        async fn candidates_include_deleted_entries_but_the_file_tree_does_not() {
+            let (sandbox, git) = create_git_sandbox("vcs");
+            fs::remove_file(sandbox.path().join("foo/file1.txt")).unwrap();
+            sandbox.create_file("foo/file2.txt", "changed");
+            let dir = RelativePath::new("foo");
+
+            let candidates = git.get_file_tree_candidates(dir).await.unwrap();
+            assert_eq!(
+                &*candidates,
+                &[
+                    RelativePathBuf::from("foo/file1.txt"),
+                    RelativePathBuf::from("foo/file2.txt"),
+                    RelativePathBuf::from("foo/file3.txt"),
+                ]
+            );
+            assert_eq!(git.get_file_tree(dir).await.unwrap(), &candidates[1..]);
+        }
+
+        #[tokio::test]
+        async fn only_shares_listings_while_they_are_in_flight() {
+            let (sandbox, git) = create_git_sandbox("vcs");
+            let dir = RelativePath::new("foo");
+            let (first, second) = tokio::try_join!(
+                git.get_file_tree_candidates(dir),
+                git.get_file_tree_candidates(dir),
+            )
+            .unwrap();
+            assert!(Arc::ptr_eq(&first, &second));
+
+            sandbox.create_file("foo/new.txt", "");
+            let next = git.get_file_tree_candidates(dir).await.unwrap();
+            assert!(next.contains(&RelativePathBuf::from("foo/new.txt")));
+        }
 
         #[tokio::test]
         async fn returns_from_dir() {

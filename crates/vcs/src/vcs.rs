@@ -4,6 +4,7 @@ use miette::IntoDiagnostic;
 use moon_common::path::{WorkspaceRelativePath, WorkspaceRelativePathBuf};
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use version_spec::{MatchesVersion, Requirement, Version};
 
 #[derive(Default)]
@@ -32,6 +33,13 @@ pub trait Vcs: Debug {
         &self,
         dir: &WorkspaceRelativePath,
     ) -> miette::Result<Vec<WorkspaceRelativePathBuf>>;
+
+    /// List candidate paths without probing the filesystem. Callers must
+    /// handle deleted files and directories (such as Git submodules).
+    async fn get_file_tree_candidates(
+        &self,
+        dir: &WorkspaceRelativePath,
+    ) -> miette::Result<Arc<[WorkspaceRelativePathBuf]>>;
 
     /// Return an absolute path to the repository root.
     fn get_repository_root(&self) -> miette::Result<PathBuf>;

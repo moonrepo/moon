@@ -246,6 +246,101 @@ mod cache_engine {
         }
 
         #[tokio::test]
+        async fn retries_a_failed_read() {
+            let sandbox = create_empty_sandbox();
+            sandbox.create_file("a.txt", "hello");
+            let path = sandbox.path().join("a.txt");
+            backdate(&path, 60);
+            let hasher = FileHasher::default();
+
+            // Remove the input between the metadata check and opening it.
+            let result = hasher
+                .hash_files_with_filter(sandbox.path(), vec![rel("a.txt")], move |_, meta| {
+                    assert!(meta.unwrap().is_file());
+                    std::fs::remove_file(&path).unwrap();
+                    Ok(true)
+                })
+                .await;
+            assert!(result.is_err());
+            assert_eq!(hasher.memoized_count(), 0);
+
+            sandbox.create_file("a.txt", "world");
+            let hashes = hasher
+                .hash_files(sandbox.path(), &[rel("a.txt")])
+                .await
+                .unwrap();
+            assert_eq!(
+                hashes[&rel("a.txt")],
+                starbase_utils::hash::sha256::from_bytes(b"world")
+            );
+        }
+
+        #[tokio::test]
+        async fn rechecks_an_edit_after_cancelling_a_concurrent_hash() {
+            use std::sync::{Arc, Barrier};
+            use tokio::sync::Notify;
+
+            let sandbox = create_empty_sandbox();
+            sandbox.create_file("a.txt", "hello");
+            backdate(&sandbox.path().join("a.txt"), 60);
+            let hasher = Arc::new(FileHasher::default());
+            let files = [rel("a.txt")];
+            let before = hasher.hash_files(sandbox.path(), &files).await.unwrap();
+
+            // A blocking worker may still hold the path lock after the caller
+            // is cancelled. Edit the file while it has the old metadata.
+            let started = Arc::new(Notify::new());
+            let resume = Arc::new(Barrier::new(2));
+            let pending = tokio::spawn({
+                let hasher = Arc::clone(&hasher);
+                let started = Arc::clone(&started);
+                let resume = Arc::clone(&resume);
+                let root = sandbox.path().to_owned();
+                async move {
+                    hasher
+                        .hash_files_with_filter(&root, vec![rel("a.txt")], move |_, _| {
+                            started.notify_one();
+                            resume.wait();
+                            Ok(true)
+                        })
+                        .await
+                }
+            });
+            started.notified().await;
+            pending.abort();
+            let cancelled = pending.await.unwrap_err();
+            sandbox.create_file("a.txt", "world");
+            resume.wait();
+            assert!(cancelled.is_cancelled());
+
+            let after = hasher.hash_files(sandbox.path(), &files).await.unwrap();
+            assert_ne!(before, after);
+            assert_eq!(
+                after[&rel("a.txt")],
+                starbase_utils::hash::sha256::from_bytes(b"world")
+            );
+        }
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn follows_file_symlinks_and_skips_broken_and_directory_links() {
+            use std::os::unix::fs::symlink;
+
+            let sandbox = create_empty_sandbox();
+            sandbox.create_file("a.txt", "hello");
+            symlink("a.txt", sandbox.path().join("link")).unwrap();
+            symlink("missing", sandbox.path().join("broken")).unwrap();
+            symlink(".", sandbox.path().join("dir")).unwrap();
+            let files = [rel("a.txt"), rel("link"), rel("broken"), rel("dir")];
+            let hashes = FileHasher::default()
+                .hash_files(sandbox.path(), &files)
+                .await
+                .unwrap();
+            assert_eq!(hashes.len(), 2);
+            assert_eq!(hashes[&rel("link")], hashes[&rel("a.txt")]);
+        }
+
+        #[tokio::test]
         async fn hashes_large_files_across_buffers() {
             let sandbox = create_empty_sandbox();
             let content = "x".repeat(64 * 1024 * 3 + 123);

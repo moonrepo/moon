@@ -241,17 +241,26 @@ impl GitTree {
         Ok(output_to_trimmed_string(&output.stdout))
     }
 
+    pub async fn exec_ls_files(&self, dir: &RelativePath) -> miette::Result<Vec<PathBuf>> {
+        let mut paths = self.exec_ls_file_candidates(dir).await?;
+        paths.retain(|path| path.is_file());
+        Ok(paths)
+    }
+
     // https://git-scm.com/docs/git-ls-files
     //
     // Requirements:
     //  Root/Worktree:
     //    - Run at the worktree root.
-    //    - Includes submodule dir in this list, which causes problems as
-    //      we need files, so filter it out.
+    //    - Includes submodule directories and deleted index entries.
+    //      Let callers filter by name before checking the file type.
     //  Submodule:
     //    - Run in the submodule root.
     #[instrument(skip(self))]
-    pub async fn exec_ls_files(&self, dir: &RelativePath) -> miette::Result<Vec<PathBuf>> {
+    pub(super) async fn exec_ls_file_candidates(
+        &self,
+        dir: &RelativePath,
+    ) -> miette::Result<Vec<PathBuf>> {
         let mut args = vec![
             "--literal-pathspecs",
             "ls-files",
@@ -292,13 +301,7 @@ impl GitTree {
             }
 
             // Paths are relative from the cwd
-            let path = self.work_dir.join(file);
-
-            // Do not include directories, which will be included in this list
-            // when git encounters a submodule (it doesn't traverse into it)
-            if path.is_file() {
-                paths.push(path);
-            }
+            paths.push(self.work_dir.join(file));
         }
 
         Ok(paths)

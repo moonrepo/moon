@@ -367,7 +367,17 @@ impl<'proj> TasksBuilder<'proj> {
         let mut has_configured_inputs = false;
         let mut has_set_type = false;
 
-        for (index, link) in chain.iter().enumerate() {
+        // Only links that define a field participate in its merge chain,
+        // otherwise preserve would keep the value of a link that has none
+        let mut checks_index = 0;
+        let mut deps_index = 0;
+        let mut env_index = 0;
+        let mut inputs_index = 0;
+        let mut outputs_index = 0;
+        let mut tags_index = 0;
+        let mut toolchains_index = 0;
+
+        for link in &chain {
             let config = link.config;
 
             if config.script.is_some() {
@@ -379,9 +389,10 @@ impl<'proj> TasksBuilder<'proj> {
                     task.checks,
                     checks.to_owned(),
                     task.options.merge_checks,
-                    index,
+                    checks_index,
                     true,
                 );
+                checks_index += 1;
             }
 
             if let Some(deps) = &config.deps {
@@ -399,9 +410,10 @@ impl<'proj> TasksBuilder<'proj> {
                         deps
                     },
                     task.options.merge_deps,
-                    index,
+                    deps_index,
                     true,
                 );
+                deps_index += 1;
             }
 
             if let Some(env) = &config.env {
@@ -409,9 +421,10 @@ impl<'proj> TasksBuilder<'proj> {
                     task.env,
                     env.to_owned(),
                     task.options.merge_env,
-                    index,
+                    env_index,
                     true,
                 );
+                env_index += 1;
             }
 
             // Inherit global inputs as normal inputs, but do not consider them a configured input
@@ -434,9 +447,10 @@ impl<'proj> TasksBuilder<'proj> {
                     task.inputs,
                     inputs.to_owned(),
                     task.options.merge_inputs,
-                    index,
+                    inputs_index,
                     true,
                 );
+                inputs_index += 1;
             }
 
             if let Some(outputs) = &config.outputs {
@@ -444,9 +458,10 @@ impl<'proj> TasksBuilder<'proj> {
                     task.outputs,
                     outputs.to_owned(),
                     task.options.merge_outputs,
-                    index,
+                    outputs_index,
                     true,
                 );
+                outputs_index += 1;
             }
 
             if let Some(tags) = &config.tags {
@@ -454,9 +469,10 @@ impl<'proj> TasksBuilder<'proj> {
                     task.tags,
                     tags.to_owned(),
                     task.options.merge_tags,
-                    index,
+                    tags_index,
                     true,
                 );
+                tags_index += 1;
             }
 
             if let Some(toolchains) = &config.toolchains {
@@ -464,9 +480,10 @@ impl<'proj> TasksBuilder<'proj> {
                     task.toolchains,
                     toolchains.to_owned_list(),
                     task.options.merge_toolchains,
-                    index,
+                    toolchains_index,
                     true,
                 );
+                toolchains_index += 1;
             }
 
             if config.description.is_some() {

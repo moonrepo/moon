@@ -1,0 +1,29 @@
+tasks:
+  undefined:
+    command: noop
+
+  defined:
+    extends: undefined
+    checks: ['echo global']
+    deps: ['global:build']
+    env:
+      KEY1: 'value1'
+      KEY2: 'value2'
+    inputs: ['global']
+    outputs: ['global']
+    tags: ['global']
+    toolchains: ['global']
+
+  all:
+    extends: defined
+    checks: ['echo local']
+    deps: ['local:build']
+    env:
+      KEY1: 'overwrite'
+      LOCAL: 'true'
+    inputs: ['local']
+    outputs: ['local']
+    tags: ['local']
+    toolchains: ['local']
+    options:
+      merge: preserve

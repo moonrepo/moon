@@ -256,16 +256,18 @@ impl GitTree {
             "--literal-pathspecs",
             "ls-files",
             "--full-name",
+            // Includes modified files, so `--modified` isn't needed, as it
+            // would only list them again, after checking every tracked file
+            // under the directory's parent, and not just those in the directory
             "--cached",
-            "--modified",
             // Includes untracked files
             "--others",
             "--exclude-standard",
             // We use this option so that file names with special characters
             // are displayed as-is and are not quoted/escaped
             "-z",
-            // This doesn't work with the `--modified` and `--others`
-            // flags, so we need to drill into each submodule manually
+            // This doesn't work with the `--others` flag,
+            // so we need to drill into each submodule manually
             // "--recurse-submodules",
             "--",
         ];
@@ -283,8 +285,8 @@ impl GitTree {
         let mut seen = FxHashSet::default();
 
         for file in files_output.split('\0') {
-            // Files are listed once for each criteria above that they
-            // match, so any duplicates must be filtered out
+            // Files with conflicts are listed once for each stage,
+            // so any duplicates must be filtered out
             if file.is_empty() || !seen.insert(file) {
                 continue;
             }

@@ -2504,6 +2504,50 @@ tasks:
 
             assert_eq!(task.toolchains, vec!["global"]);
         }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn preserves_first_defined() {
+            let sandbox = create_sandbox("builder");
+            let container = TasksBuilderContainer::new(sandbox.path());
+
+            let tasks = container.build_tasks("merge-preserve-undefined").await;
+
+            let task = tasks.get("all").unwrap();
+
+            assert_eq!(task.checks.len(), 1);
+            assert_eq!(task.checks[0].get_script(), "echo global");
+
+            assert_eq!(
+                task.deps,
+                vec![TaskDependencyConfig::new(
+                    Target::parse("global:build").unwrap()
+                )]
+            );
+
+            assert_eq!(
+                task.env,
+                EnvMap::from_iter([
+                    ("KEY1".into(), Some("value1".into())),
+                    ("KEY2".into(), Some("value2".into())),
+                ])
+            );
+
+            assert_eq!(
+                task.inputs,
+                vec![
+                    Input::File(stub_file_input("global")),
+                    Input::Glob(stub_glob_input(
+                        "/.moon/{extensions,toolchains}.{yml,yaml,jsonc,json,pkl,hcl,toml}"
+                    )),
+                ]
+            );
+
+            assert_eq!(task.outputs, vec![Output::File(stub_file_output("global"))]);
+
+            assert_eq!(task.tags, vec![Id::raw("global")]);
+
+            assert_eq!(task.toolchains, vec!["global"]);
+        }
     }
 
     mod project_settings {

@@ -658,6 +658,9 @@
   version of the task is up to date, it now lets moon restore the outputs instead.
   ([#2836](https://github.com/moonrepo/moon/issues/2836))
 - Fixed an issue where the daemon did not load the workspace graph until a config file was changed.
+- Fixed an issue where the `preserve` merge strategy would drop a task's `checks`, `deps`, `env`,
+  `inputs`, `outputs`, `tags`, and `toolchains` when the first config in the inheritance chain did
+  not define them. The first defined value is now preserved, like `args`.
 
 #### 🧩 Plugins
 

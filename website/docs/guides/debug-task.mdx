@@ -100,7 +100,7 @@ as follows:
 1. First, we gather changed files from the local checkout, which is typically
    `git status --porcelain --untracked-files` (from the `moon_process` module).
 2. Secondly, we gather all files from the project directory, using the
-   `git ls-files --full-name --cached --modified --others --exclude-standard <path> --deduplicate`
+   `git ls-files --full-name --cached --others --exclude-standard <path> --deduplicate`
    command (also from the `moon_process` module), or by globbing the file system, based on the
    [`hasher.walkStrategy`](../config/workspace#walkstrategy) setting. This command can also be ran
    locally to verify the output.

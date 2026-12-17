@@ -53,6 +53,14 @@ tasks:
       - file: 'dist/file.bin'
         optional: true
 
+  overlapping-outputs:
+    command: noop
+    outputs:
+      - 'required.bin'
+      - '*.txt'
+      - file: 'a.txt'
+        optional: true
+
   negated-outputs-only:
     command: noop
     outputs:

@@ -3,8 +3,7 @@ mod utils;
 use moon_blob::Blob;
 use moon_cache::CacheMode;
 use moon_env_var::GlobalEnvBag;
-use moon_hash::Digest;
-use moon_task_runner::output_archiver::ArchiveOutcome;
+use moon_hash::{ContentHash, Digest};
 use std::fs;
 use utils::*;
 
@@ -45,7 +44,34 @@ mod output_archiver {
             let mut state = container.create_state();
             setup_state(&mut state);
 
-            let _ = archiver.archive("hash123", &state).await.unwrap();
+            let outcome = archiver.archive("hash123", &state).await.unwrap();
+
+            assert_eq!(
+                outcome.output_globs_hash,
+                Some(ContentHash::hash_bytes("").unwrap().to_string())
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn literal_output_does_not_satisfy_a_required_glob() {
+            let container = TaskRunnerContainer::new("archive", "overlapping-outputs").await;
+            container.sandbox.create_file("project/required.bin", "");
+
+            let archiver = container.create_archiver();
+            assert!(!archiver.has_outputs_been_created().unwrap());
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn packs_overlapping_outputs_once() {
+            let container = TaskRunnerContainer::new("archive", "overlapping-outputs").await;
+            container.sandbox.create_file("project/required.bin", "");
+            container.sandbox.create_file("project/a.txt", "");
+            container.sandbox.create_file("project/b.txt", "");
+
+            assert_eq!(
+                container.archive_and_list_paths().await,
+                ["project/a.txt", "project/b.txt", "project/required.bin"]
+            );
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -57,10 +83,7 @@ mod output_archiver {
             let mut state = container.create_state();
             setup_state(&mut state);
 
-            assert!(matches!(
-                archiver.archive("hash123", &state).await.unwrap(),
-                ArchiveOutcome::Queued
-            ));
+            assert!(archiver.archive("hash123", &state).await.unwrap().queued);
             container.flush_storage().await;
 
             assert!(container.manifest_exists(&state.digest).await);
@@ -148,10 +171,7 @@ mod output_archiver {
             let mut state = container.create_state();
             setup_state(&mut state);
 
-            assert!(matches!(
-                archiver.archive("hash123", &state).await.unwrap(),
-                ArchiveOutcome::Skipped
-            ));
+            assert!(!archiver.archive("hash123", &state).await.unwrap().queued);
 
             assert!(!container.manifest_exists(&state.digest).await);
 
@@ -172,10 +192,7 @@ mod output_archiver {
             let mut state = container.create_state();
             setup_state(&mut state);
 
-            assert!(matches!(
-                archiver.archive("hash123", &state).await.unwrap(),
-                ArchiveOutcome::Skipped
-            ));
+            assert!(!archiver.archive("hash123", &state).await.unwrap().queued);
 
             assert!(!container.manifest_exists(&state.digest).await);
 
@@ -197,10 +214,7 @@ mod output_archiver {
             let mut state = container.create_state();
             setup_state(&mut state);
 
-            assert!(matches!(
-                archiver.archive("hash123", &state).await.unwrap(),
-                ArchiveOutcome::Queued
-            ));
+            assert!(archiver.archive("hash123", &state).await.unwrap().queued);
             container.flush_storage().await;
 
             // The shared content lives at exactly one CAS hash.
@@ -222,10 +236,7 @@ mod output_archiver {
             let mut state = container.create_state();
             setup_state(&mut state);
 
-            assert!(matches!(
-                archiver.archive("hash123", &state).await.unwrap(),
-                ArchiveOutcome::Queued
-            ));
+            assert!(archiver.archive("hash123", &state).await.unwrap().queued);
             container.flush_storage().await;
 
             let empty = Blob::from_bytes(vec![]).unwrap();
@@ -248,10 +259,7 @@ mod output_archiver {
             let mut state = container.create_state();
             setup_state(&mut state);
 
-            assert!(matches!(
-                archiver.archive("hash123", &state).await.unwrap(),
-                ArchiveOutcome::Queued
-            ));
+            assert!(archiver.archive("hash123", &state).await.unwrap().queued);
             container.flush_storage().await;
 
             let blob = Blob::from_bytes(b"contents".to_vec()).unwrap();

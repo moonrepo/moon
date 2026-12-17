@@ -39,11 +39,15 @@ impl Digest {
 
     pub fn from_file<T: AsRef<Path>>(path: T) -> miette::Result<Self> {
         let metadata = fs::metadata(path.as_ref())?;
-        let size = metadata.len() as i64;
 
+        Self::from_file_with_size(path, metadata.len())
+    }
+
+    /// Hash a file whose size was already read while inspecting its metadata.
+    pub fn from_file_with_size(path: impl AsRef<Path>, size: u64) -> miette::Result<Self> {
         Ok(Digest {
             hash: ContentHash::hash_file(path)?,
-            size,
+            size: size as i64,
         })
     }
 

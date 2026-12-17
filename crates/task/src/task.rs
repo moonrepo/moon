@@ -449,23 +449,34 @@ impl Task {
         workspace_root: &Path,
         include_non_globs: bool,
     ) -> miette::Result<Vec<PathBuf>> {
-        let mut list = FxHashSet::default();
-
-        if include_non_globs {
-            for file in self.output_files.keys() {
-                list.insert(file.to_logical_path(workspace_root));
-            }
-        }
-
-        if !self.output_globs.is_empty() {
-            list.extend(glob::walk_fast_with_options(
+        // The walker already deduplicates overlapping globs.
+        let matches = if self.output_globs.is_empty() {
+            vec![]
+        } else {
+            glob::walk_fast_with_options(
                 workspace_root,
                 self.get_output_globs(),
                 GlobWalkOptions::default().files(),
-            )?);
+            )?
+        };
+
+        if include_non_globs {
+            Ok(self.merge_output_files(workspace_root, matches))
+        } else {
+            Ok(matches)
+        }
+    }
+
+    /// Combine literal outputs with an existing glob walk, packing each path once.
+    pub fn merge_output_files(&self, workspace_root: &Path, matches: Vec<PathBuf>) -> Vec<PathBuf> {
+        let mut list = FxHashSet::default();
+
+        for file in self.output_files.keys() {
+            list.insert(file.to_logical_path(workspace_root));
         }
 
-        Ok(list.into_iter().collect())
+        list.extend(matches);
+        list.into_iter().collect()
     }
 
     /// Delete all existing output files. Must only be called once the files

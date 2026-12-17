@@ -1,9 +1,9 @@
 # Reducing system calls in moon
 
 The original audit at `87a43f1058` identified task input metadata and automatic daemon cleanup as
-the biggest opportunities. The [input hashing](#input-hashing-results),
-[automatic cleanup](#automatic-cleanup-results) and [workspace graph](#workspace-graph-results)
-changes are implemented and measured. Output archiving remains open.
+the biggest opportunities. The changes to [input hashing](#input-hashing-results),
+[automatic cleanup](#automatic-cleanup-results), [workspace graph](#workspace-graph-results) and
+[output archiving](#output-archiving-results) are implemented and measured.
 
 | Priority | Workload                                          | Observed work                                           | Proposed acceptance target                        |
 | -------- | ------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------- |
@@ -122,6 +122,29 @@ for configured projects and from 800 to 400 for configless projects.
 
 Debug logs confirmed cache hits with no project config load attempts on the new build. Both builds
 returned byte-for-byte identical query output. Median elapsed times ranged from 118.3 to 121.2 ms.
+
+## Output archiving results
+
+Compared optimized dev builds of `0c7f7b3e1b` and the output archiving changes on macOS arm64. One
+task copied 500 distinct files to `out/` and declared `out/**/*.txt`. The daemon and telemetry were
+disabled. Unix calls and elapsed times are medians of five fresh CLI processes per build. Unix
+counts exclude subprocesses and Mach traps. File operations were counted separately.
+
+| Run                         | Unix before | Unix after | Output glob walks | Elapsed before | Elapsed after |
+| --------------------------- | ----------: | ---------: | ----------------: | -------------: | ------------: |
+| Empty cache and no outputs  |      16,067 |     14,327 |             3 → 1 |      433.92 ms |     433.97 ms |
+| Cached with outputs present |       6,483 |      6,489 |             1 → 1 |      118.08 ms |     119.38 ms |
+| Cached with outputs removed |      11,734 |     11,712 |             1 → 1 |      224.15 ms |     222.96 ms |
+
+The cold run made **10.8% fewer Unix calls** with no measurable wall-time improvement. Regular file
+metadata calls fell **75%**, from 1,500 `stat` and 500 `lstat` calls to 500 `lstat` calls. Each walk
+also issued one `lstat` on the output directory. Both builds opened 500 output files. Output
+operations on cache hits and restores were unchanged.
+
+With fixed file mtimes, both builds produced identical output path hashes and ordered manifests
+apart from the two upload timestamps. Restored contents, permissions, mtimes and symlink targets
+matched for the 500-file case and a mixed fixture with a directory, overlapping literal and glob
+outputs, a missing optional file, an exclusion, a symlink, and read-only and executable files.
 
 ## Original audit measurements
 
@@ -242,18 +265,17 @@ modified files is unchanged.
   stores one graph blob. Per-node caching from the [graph cache design](./WS_GRAPH_NODE_CACHE.md) is
   separate work.
 
-#### Output archiving (open)
+#### Output archiving (implemented)
 
-- After a build, [OutputArchiver](../../crates/task-runner/src/output_archiver.rs#L130) validates
-  globs and enumerates again for packing.
-  [TaskRunner](../../crates/task-runner/src/task_runner.rs#L903) then records the output path hash.
-  Share one post-execution listing across those steps, keeping literals, optional paths and glob
-  matches distinct. Discard it before any restore or new command.
-  [TaskManifestPacker](../../crates/manifest/src/task_manifest_packer.rs#L79) can classify a regular
-  file with `symlink_metadata` and pass its size into
-  [digest creation](../../crates/hash/src/digest.rs#L40). Keep the symlink branch's target checks,
-  permissions, mtimes and atomic cache writes. Compare complete manifests and restored trees,
-  including missing optional outputs and read-only files.
+- [OutputArchiver](../../crates/task-runner/src/output_archiver.rs#L44) walks the output globs once
+  after execution. It validates the matches, hashes their paths along with existing optional files,
+  then [merges literal paths](../../crates/task/src/task.rs#L471) for packing.
+  [TaskRunner](../../crates/task-runner/src/task_runner.rs#L885) records the hash even when cache
+  writes are disabled. Restore checks and subsequent commands always get a fresh listing.
+- [TaskManifestPacker](../../crates/manifest/src/task_manifest_packer.rs#L80) uses one
+  `symlink_metadata` lookup to classify a regular file, record its permissions and mtime, and supply
+  its size for [digest creation](../../crates/hash/src/digest.rs#L40). Symlinks still require a
+  separate target check. Atomic cache writes are unchanged.
 
 ## Repeating the audit
 

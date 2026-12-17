@@ -8,7 +8,7 @@ use moon_config::{
     TaskCheckRequirementConfig, TaskOptionLock,
 };
 use moon_env_var::GlobalEnvBag;
-use moon_hash::{ContentHasher, Digest};
+use moon_hash::{ContentHash, ContentHasher, Digest};
 use moon_task::Target;
 use moon_task_runner::TaskRunner;
 use moon_task_runner::output_hydrater::HydrateFrom;
@@ -2587,6 +2587,37 @@ mod task_runner {
 
     mod archive {
         use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn records_fresh_output_paths_even_when_cache_writes_are_skipped() {
+            let container = TaskRunnerContainer::new("archive", "overlapping-outputs").await;
+            container.sandbox.create_file("project/required.bin", "");
+            container.sandbox.create_file("project/a.txt", "");
+            container.sandbox.create_file("project/b.txt", "");
+
+            let mut runner = container.create_runner();
+            runner.state.digest = Digest::from_bytes(b"hash123").unwrap();
+            assert!(runner.archive("hash123").await.unwrap());
+
+            // The path hash tracks optional files independently of glob matches.
+            assert_eq!(
+                runner.cache.data.output_globs_hash,
+                ContentHash::hash_bytes("project/a.txt\0project/a.txt\0project/b.txt")
+                    .unwrap()
+                    .to_string()
+            );
+
+            std::fs::remove_file(container.sandbox.path().join("project/a.txt")).unwrap();
+            runner.state.local_cache_writable = false;
+            runner.state.remote_cache_writable = false;
+            assert!(!runner.archive("hash123").await.unwrap());
+            assert_eq!(
+                runner.cache.data.output_globs_hash,
+                ContentHash::hash_bytes("project/b.txt")
+                    .unwrap()
+                    .to_string()
+            );
+        }
 
         #[tokio::test(flavor = "multi_thread")]
         async fn creates_a_passed_operation_if_archived() {

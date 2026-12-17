@@ -1,6 +1,6 @@
 use crate::checks_runner::ChecksRunner;
 use crate::command_builder::CommandBuilder;
-use crate::output_archiver::{ArchiveOutcome, OutputArchiver};
+use crate::output_archiver::OutputArchiver;
 use crate::output_hydrater::{HydrateFrom, HydrateOutcome, OutputHydrater};
 use crate::run_state::*;
 use crate::task_executor::TaskExecutor;
@@ -882,29 +882,22 @@ impl<'task> TaskRunner<'task> {
 
         debug!(task_target, "Running cache archiving operation");
 
-        let archived = match self.archiver.archive(hash, &self.state).await? {
-            ArchiveOutcome::Skipped => {
-                debug!(task_target, "Nothing to archive");
+        let outcome = self.archiver.archive(hash, &self.state).await?;
 
-                operation.finish(ActionStatus::Skipped);
+        if outcome.queued {
+            debug!(task_target, "Enqueued cache archiving operation");
 
-                false
-            }
-            ArchiveOutcome::Queued => {
-                debug!(task_target, "Enqueued cache archiving operation");
+            operation.finish(ActionStatus::Passed);
+        } else {
+            debug!(task_target, "Nothing to archive");
 
-                operation.finish(ActionStatus::Passed);
+            operation.finish(ActionStatus::Skipped);
+        }
 
-                true
-            }
-        };
-
-        // Outputs were just created by the task, so record them
-        self.record_output_globs()?;
-
+        self.cache.data.output_globs_hash = outcome.output_globs_hash.unwrap_or_default();
         self.operations.push(operation);
 
-        Ok(archived)
+        Ok(outcome.queued)
     }
 
     #[instrument(skip(self))]

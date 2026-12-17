@@ -14,7 +14,7 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.bdf6ac82.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.c28ea7a2.js" defer="defer"></script>
 <script src="/assets/js/main.abac6459.js" defer="defer"></script>
 </head>
 <body>
@@ -90,7 +90,7 @@ as follows:</p>
 <li class="">First, we gather changed files from the local checkout, which is typically
 <code>git status --porcelain --untracked-files</code> (from the <code>moon_process</code> module).</li>
 <li class="">Secondly, we gather all files from the project directory, using the
-<code>git ls-files --full-name --cached --modified --others --exclude-standard &lt;path&gt; --deduplicate</code>
+<code>git ls-files --full-name --cached --others --exclude-standard &lt;path&gt; --deduplicate</code>
 command (also from the <code>moon_process</code> module), or by globbing the file system, based on the
 <a class="" href="/docs/config/workspace#walkstrategy"><code>hasher.walkStrategy</code></a> setting. This command can also be ran
 locally to verify the output.</li>

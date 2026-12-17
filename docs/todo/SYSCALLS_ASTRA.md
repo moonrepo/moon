@@ -1,10 +1,9 @@
 # Reducing system calls in moon
 
 The original audit at `87a43f1058` identified task input metadata and automatic daemon cleanup as
-the biggest opportunities. **Input hashing, concurrent reads and automatic daemon cleanup are
-implemented.** See the [input hashing results](#input-hashing-results) and
-[automatic cleanup results](#automatic-cleanup-results). Graph validation and output archiving
-remain open.
+the biggest opportunities. The [input hashing](#input-hashing-results),
+[automatic cleanup](#automatic-cleanup-results) and [workspace graph](#workspace-graph-results)
+changes are implemented and measured. Output archiving remains open.
 
 | Priority | Workload                                          | Observed work                                           | Proposed acceptance target                        |
 | -------- | ------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------- |
@@ -103,6 +102,26 @@ daemon still opened 1,500 manifests and checked state files 4,503 times across t
 A separate check started a protocol 2 daemon with the same moon version, connected with the new
 client and confirmed it replaced the old daemon and reused the cached result. Both explicit clean
 commands removed stale state within the interval.
+
+## Workspace graph results
+
+Compared optimized dev builds of `81a4b773e1` and the workspace graph changes on macOS arm64. Each
+row covers a warm `moon query projects` on 200 projects matched by `packages/*`, with the daemon and
+telemetry disabled. Unix calls are medians of five fresh CLI processes per build, excluding
+subprocesses and Mach traps. Project config file operations were counted separately.
+
+| Project configs                               | Unix before | Unix after | Reduction |  Config stats | Config opens |
+| --------------------------------------------- | ----------: | ---------: | --------: | ------------: | -----------: |
+| `moon.yml` containing `{}`                    |      12,600 |      8,971 |     28.8% | 1,800 → 1,400 |    400 → 200 |
+| No config                                     |      10,090 |      7,873 |     22.0% | 2,800 → 1,400 |        0 → 0 |
+| `moon.yml` and `moon.toml` with different IDs |      13,472 |     10,032 |     25.5% | 1,800 → 1,400 |    600 → 400 |
+
+All three workloads used seven config probes per project. Each existing config was opened once for
+hashing, including the shadowed TOML file. Other `stat` calls under `packages/` fell from 600 to 400
+for configured projects and from 800 to 400 for configless projects.
+
+Debug logs confirmed cache hits with no project config load attempts on the new build. Both builds
+returned byte-for-byte identical query output. Median elapsed times ranged from 118.3 to 121.2 ms.
 
 ## Original audit measurements
 
@@ -203,14 +222,28 @@ modified files is unchanged.
 
 ### 4. Reuse graph and output discovery
 
-- [WorkspaceBuilder::new_with_cache](../../crates/workspace/src/workspace_builder.rs#L85) preloads
-  and parses configs before validating the graph.
-  [ProjectsBuilder](../../crates/workspace/src/projects_builder.rs#L766) adds all seven candidate
-  names to the fingerprint. A configless project probes each name twice. Share the discovery pass
-  with fingerprinting and defer parsing on a hit, following the
-  [workspace graph cache design](./WS_GRAPH_NODE_CACHE.md). Retain extension precedence, all
-  invalidation inputs, ID overrides and missing-root checks. Test config addition, removal, rename,
-  higher-priority extensions and plugin inputs. Target seven probes per configless project.
+#### Workspace graph (implemented)
+
+- [WorkspaceBuilder::new_with_cache](../../crates/workspace/src/workspace_builder.rs#L83) locates
+  sources and validates the whole graph before parsing static project configs. The fingerprint now
+  uses sorted pairs of inferred IDs and sources. This causes a one-time miss for older graphs and
+  keeps distinct source directories that share an inferred ID. Explicitly configured roots must
+  exist even when no config is present. The
+  [glob walk](../../crates/workspace/src/projects_locator.rs#L44) uses one metadata lookup per match
+  to classify files and detect dangling symlinks. The cached graph must match the source set and
+  include the default project under its final ID.
+- [Config discovery](../../crates/workspace/src/workspace_cache.rs#L278) uses the paths observed by
+  the file hasher. All seven candidate names contribute to invalidation, including lower-priority
+  configs. On a miss, the builder loads the first existing name in extension order and applies ID
+  overrides before checking for duplicates. Active Pkl configs can import other files, so the
+  fingerprint also includes a digest of their evaluated values. The builder reuses those values.
+- [Plugin input refresh](../../crates/workspace/src/workspace_cache.rs#L114) preserves config,
+  toolchain and inheritance hashes when plugins change the inputs they report. The cache still
+  stores one graph blob. Per-node caching from the [graph cache design](./WS_GRAPH_NODE_CACHE.md) is
+  separate work.
+
+#### Output archiving (open)
+
 - After a build, [OutputArchiver](../../crates/task-runner/src/output_archiver.rs#L130) validates
   globs and enumerates again for packing.
   [TaskRunner](../../crates/task-runner/src/task_runner.rs#L903) then records the output path hash.
@@ -236,9 +269,9 @@ modified files is unchanged.
   distinct seed files into `out/`, declare `out/**/*.txt`, and compare an empty cache, a rerun and a
   run with only the output directory removed. Populate the cleanup fixture with 500 distinct
   successful tasks sharing one input, then rerun only the first task.
-- Extend the [file hashing](../../crates/cache/benches/hash_files.rs) and
-  [workspace graph](../../crates/workspace/benches/workspace_graphs.rs) benchmarks to include task
-  input selection and warm graph validation. Track deterministic operation counts in tests. Repeat
-  on Linux with `strace -f -c` for the process tree and `strace -ff` for attribution, tracing the
-  daemon separately. Check Windows file semantics and a plugin-heavy workspace separately. These
-  cases remain unmeasured.
+- The [warm graph benchmark](../../crates/workspace/benches/workspace_graphs.rs#L56) primes the
+  graph once, then constructs a fresh cache engine per query. Extend the
+  [file hashing benchmark](../../crates/cache/benches/hash_files.rs) to include task input
+  selection. Track deterministic operation counts in tests. Repeat on Linux with `strace -f -c` for
+  the process tree and `strace -ff` for attribution, tracing the daemon separately. Check Windows
+  file semantics and a plugin-heavy workspace separately. These cases remain unmeasured.

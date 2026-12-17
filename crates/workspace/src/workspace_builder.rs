@@ -4,18 +4,16 @@ use crate::vcs_info::*;
 use crate::workspace_cache::*;
 use miette::IntoDiagnostic;
 use moon_cache::CacheEngine;
-use moon_common::{Id, path::WorkspaceRelativePathBuf};
+use moon_common::Id;
 use moon_config::{ExtensionsConfig, InheritedTasksManager, ToolchainsConfig, WorkspaceConfig};
 use moon_config_loader::ConfigLoader;
 use moon_extension_plugin::ExtensionRegistry;
-use moon_graph_utils::{GraphExpanderContext, NodeState};
-use moon_hash::{ContentHasher, Digest};
+use moon_graph_utils::GraphExpanderContext;
+use moon_hash::Digest;
 use moon_toolchain_plugin::ToolchainRegistry;
 use moon_vcs::BoxedVcs;
 use moon_workspace_graph::WorkspaceGraph;
-use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::task::JoinHandle;
@@ -105,21 +103,11 @@ impl WorkspaceBuilder {
             .load_state::<WorkspaceGraphCacheState>(STATE_KEY)
             .await?;
 
-        // Preload sources and configs, and hash the graph based on that state
-        graph.preload().await?;
-
-        // Capture the project sources now, as `load_graphs` consumes the
-        // build data, and they're needed if the digest is regenerated after
-        let projects = graph
-            .projects
-            .build_data
-            .iter()
-            .map(|(id, build_data)| (id.clone(), build_data.source.clone()))
-            .collect::<BTreeMap<_, _>>();
-
-        let mut hasher = graph
-            .create_cache_hasher(&projects, state.plugin_input_paths.clone())
-            .await?;
+        let sources = graph.projects.locate_sources(true)?;
+        let (mut fingerprint, configs) =
+            create_graph_fingerprint(Arc::clone(&context), &sources, &state.plugin_input_paths)
+                .await?;
+        let mut hasher = fingerprint.create_hasher()?;
         let digest = Digest::from_hasher(&mut hasher)?;
 
         debug!(
@@ -148,24 +136,13 @@ impl WorkspaceBuilder {
         };
 
         if let Some(mut cache) = cache {
-            // Verify that the cached projects match the current projects
-            // on disk. If a project has been added or removed since the
-            // cache was created, we need to rebuild the graph
-            let cached_ids: FxHashSet<&Id> = cache
+            if cache
                 .projects
-                .graph
-                .node_weights()
-                .filter_map(|node| match node {
-                    NodeState::Loaded(project) => Some(&project.id),
-                    NodeState::Loading => None,
-                })
-                .collect();
-            let current_ids: FxHashSet<&Id> = graph.projects.build_data.keys().collect();
-
-            if cached_ids == current_ids {
+                .matches_sources(&sources, context.workspace_config.default_project.as_ref())
+            {
                 debug!(
                     "Loading workspace graph with {} projects from cache",
-                    cached_ids.len(),
+                    sources.len(),
                 );
 
                 cache.projects.context = graph.projects.context.take();
@@ -186,11 +163,12 @@ impl WorkspaceBuilder {
         }
 
         // Build the graph, update the state, and save the cache
-        debug!(
-            "Preparing workspace graph with {} projects",
-            graph.projects.build_data.len(),
-        );
+        debug!("Preparing workspace graph with {} projects", sources.len());
 
+        graph
+            .projects
+            .preload_sources(sources.clone(), Some(configs))
+            .await?;
         graph.load_graphs().await?;
 
         // If plugins discovered a different set of input files, regenerate
@@ -199,9 +177,10 @@ impl WorkspaceBuilder {
         if graph.projects.plugin_input_paths != state.plugin_input_paths {
             state.plugin_input_paths = graph.projects.plugin_input_paths.clone();
 
-            hasher = graph
-                .create_cache_hasher(&projects, state.plugin_input_paths.clone())
+            fingerprint
+                .refresh_plugin_inputs(&context, &state.plugin_input_paths)
                 .await?;
+            hasher = fingerprint.create_hasher()?;
         }
 
         // Only store the final fingerprint, as the hash may have been regenerated
@@ -254,20 +233,6 @@ impl WorkspaceBuilder {
         self.loaded = true;
 
         Ok(())
-    }
-
-    async fn create_cache_hasher(
-        &self,
-        projects: &BTreeMap<Id, WorkspaceRelativePathBuf>,
-        plugin_input_paths: BTreeSet<WorkspaceRelativePathBuf>,
-    ) -> miette::Result<ContentHasher> {
-        create_graph_cache_hasher(
-            self.context(),
-            projects,
-            self.projects.config_paths.iter().cloned().collect(),
-            plugin_input_paths,
-        )
-        .await
     }
 
     /// Build the project graph and return a new structure.

@@ -796,6 +796,73 @@ tasks:
             }
 
             #[tokio::test(flavor = "multi_thread")]
+            async fn tracks_config_addition_precedence_rename_and_removal() {
+                let (sandbox, graph) = build_cached_graph(|sandbox| {
+                    sandbox.create_file("extra/file.txt", "");
+                    sandbox.enable_git();
+                })
+                .await;
+                assert!(graph.get_project("extra").is_ok());
+
+                sandbox.create_file("extra/moon.toml", "id = 'toml-id'");
+                let graph = do_generate(sandbox.path()).await;
+                assert!(graph.get_project("toml-id").is_ok());
+
+                sandbox.create_file("extra/moon.yml", "id: yaml-id");
+                let graph = do_generate(sandbox.path()).await;
+                assert!(graph.get_project("yaml-id").is_ok());
+                assert!(graph.get_project("toml-id").is_err());
+
+                // Shadowed configs are still part of the fingerprint.
+                let previous = load_state(&sandbox);
+                sandbox.create_file("extra/moon.toml", "id = 'new-id'");
+                let graph = do_generate(sandbox.path()).await;
+                assert_ne!(load_state(&sandbox).last_hash, previous.last_hash);
+                assert!(graph.get_project("yaml-id").is_ok());
+
+                // A rename with identical contents must invalidate by path.
+                let previous = load_state(&sandbox);
+                let root = sandbox.path().join("extra");
+                std::fs::rename(root.join("moon.yml"), root.join("moon.yaml")).unwrap();
+                let graph = do_generate(sandbox.path()).await;
+                assert_ne!(load_state(&sandbox).last_hash, previous.last_hash);
+                assert!(graph.get_project("yaml-id").is_ok());
+
+                fs::remove_file(root.join("moon.yaml")).unwrap();
+                let graph = do_generate(sandbox.path()).await;
+                assert!(graph.get_project("new-id").is_ok());
+
+                fs::remove_file(root.join("moon.toml")).unwrap();
+                let graph = do_generate(sandbox.path()).await;
+                assert!(graph.get_project("extra").is_ok());
+                assert!(graph.get_project("new-id").is_err());
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn retains_both_sources_with_the_same_inferred_id() {
+                let sandbox = create_moon_sandbox("dupe-folder-ids");
+                // The test toolchains create .proto/temp during the build.
+                // Only match the two project directories in this fixture.
+                sandbox.create_file(".moon/workspace.yml", "projects: ['*/id']");
+                sandbox.enable_git();
+                do_generate(sandbox.path()).await;
+                let state_path = graph_state_path(sandbox.path());
+                backdate(&state_path, Duration::from_secs(3600));
+                let before = modified_at(&state_path);
+
+                let graph = do_generate(sandbox.path()).await;
+                assert_eq!(modified_at(&state_path), before);
+                assert!(graph.get_project("one").is_ok());
+                assert!(graph.get_project("two").is_ok());
+
+                sandbox.create_file("one/id/moon.yml", "id: renamed");
+                let graph = do_generate(sandbox.path()).await;
+                assert!(graph.get_project("renamed").is_ok());
+                assert!(graph.get_project("one").is_err());
+                assert!(graph.get_project("two").is_ok());
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
             async fn with_new_source_add() {
                 test_invalidate(|sandbox| {
                     sandbox.create_file("z/moon.yml", "# Changes");
@@ -999,6 +1066,26 @@ tasks:
                 do_generate_with_plugins(sandbox.path()).await;
 
                 assert!(!marker.exists());
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn refreshing_plugin_inputs_keeps_shared_manifest_hashes() {
+                let sandbox = build_plugins_cached_graph(|sandbox| {
+                    sandbox.create_file("a/tc.cfg", "a-alias");
+                    sandbox.create_file("a/tc.lock", "");
+                })
+                .await;
+
+                // tc.cfg is both a toolchain manifest and a plugin input.
+                // Dropping the plugin-only lock must keep the manifest.
+                fs::remove_file(sandbox.path().join("a/tc.lock")).unwrap();
+                do_generate_with_plugins(sandbox.path()).await;
+                let marker = sandbox.path().join(MARKER_PATH);
+                fs::remove_file(&marker).unwrap();
+
+                let graph = do_generate_with_plugins(sandbox.path()).await;
+                assert!(!marker.exists());
+                assert_eq!(graph.get_project("a-alias").unwrap().id, Id::raw("a"));
             }
 
             #[tokio::test(flavor = "multi_thread")]

@@ -1,4 +1,5 @@
 use crate::workspace_builder::WorkspaceBuilderContext;
+use crate::workspace_builder_error::WorkspaceBuilderError;
 use moon_common::path::{WorkspaceRelativePathBuf, is_root_level_source, to_virtual_string};
 use moon_common::{Id, color};
 use moon_config::WorkspaceProjectGlobFormat;
@@ -45,6 +46,7 @@ pub fn locate_projects_with_globs<'glob, I, V>(
     globs: I,
     sources: &mut Vec<(Id, WorkspaceRelativePathBuf)>,
     format: WorkspaceProjectGlobFormat,
+    validate_roots: bool,
 ) -> miette::Result<()>
 where
     I: IntoIterator<Item = &'glob V>,
@@ -78,8 +80,11 @@ where
     potential_projects.sort();
 
     for mut project_root in potential_projects {
+        // Follow symlinks once for both classification and root validation.
+        let metadata = project_root.metadata().ok();
+
         // Remove trailing filename
-        if project_root.is_file() {
+        if metadata.as_ref().is_some_and(|meta| meta.is_file()) {
             let is_config_file = config_names.iter().any(|name| project_root.ends_with(name));
 
             project_root = project_root.parent().unwrap().to_owned();
@@ -96,7 +101,7 @@ where
             }
         }
         // Handle root-level project
-        else if project_root.is_dir() && project_root == context.workspace_root {
+        else if project_root == context.workspace_root {
             add_root_level = true;
             continue;
         }
@@ -132,6 +137,12 @@ where
             );
 
             continue;
+        }
+
+        // A glob may match a dangling symlink. Ignore excluded matches
+        // above before reporting missing roots for a full cached build.
+        if validate_roots && metadata.is_none() {
+            return Err(WorkspaceBuilderError::MissingProjectAtSource(project_source).into());
         }
 
         sources.push(infer_project_id_and_source(&project_source, format)?);

@@ -1,9 +1,10 @@
 # Reducing system calls in moon
 
 The original audit at `87a43f1058` identified task input metadata and automatic daemon cleanup as
-the biggest opportunities. **Input hashing and concurrent reads are implemented.** See the
-[before and after comparison](#input-hashing-results) for the new measurements. Automatic daemon
-cleanup, graph validation and output archiving remain open.
+the biggest opportunities. **Input hashing, concurrent reads and automatic daemon cleanup are
+implemented.** See the [input hashing results](#input-hashing-results) and
+[automatic cleanup results](#automatic-cleanup-results). Graph validation and output archiving
+remain open.
 
 | Priority | Workload                                          | Observed work                                           | Proposed acceptance target                        |
 | -------- | ------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------- |
@@ -82,6 +83,27 @@ hashes, 8,000 source metadata checks and 1,000 opens with all three tested binar
 uninstrumented runs per binary, median CPU time including children was 279 ms with the mutex, 449 ms
 with `scc` alone and 447 ms with the temporary reserve. Elapsed time varied between runs.
 
+## Automatic cleanup results
+
+Compared optimized dev builds of `e78b812f96` and the cleanup changes on macOS arm64. Each sample
+covers one fresh daemon, three cached runs of the same task, and shutdown. Both builds used the same
+cache with 500 manifests, 502 blobs and 1,501 state files. The lifetime was seven days, with no size
+limit. Unix calls and Mach traps are daemon-only medians of five trials, alternating automatic
+cleanup on and off. File operations were counted separately.
+
+| Automatic cleanup | Unix before | Unix after | Mach before | Mach after | Manifest opens | State file stats |
+| ----------------- | ----------: | ---------: | ----------: | ---------: | -------------: | ---------------: |
+| Enabled           |      49,359 |     21,984 |       2,341 |      1,683 |    1,500 → 500 |    4,503 → 1,501 |
+| Disabled          |       6,822 |      6,831 |         991 |        964 |          0 → 0 |            0 → 0 |
+
+The first pipeline still swept the entire cache. The next two skipped that work, reducing total
+daemon Unix calls by **55.5%** for the three runs. With `cache.cas.maxSize` set to `1gb`, the new
+daemon still opened 1,500 manifests and checked state files 4,503 times across three runs.
+
+A separate check started a protocol 2 daemon with the same moon version, connected with the new
+client and confirmed it replaced the old daemon and reused the cached result. Both explicit clean
+commands removed stale state within the interval.
+
 ## Original audit measurements
 
 I used the installed macOS arm64 `3.0.0-alpha.1` binary. The only change from the release tag
@@ -150,25 +172,21 @@ indefinitely would allow expired data to accumulate.
   directories discovered by Git are skipped silently. Only explicit inputs have missing-file
   diagnostics.
 
-### 2. Bound automatic cache cleanup
+### 2. Bound automatic cache cleanup (implemented)
 
-[CleanupSubscriber](../../crates/action-pipeline/src/subscribers/cleanup_subscriber.rs#L31) awaits
-`clean_cache(lifetime, true)` after a completed pipeline with a daemon. Without one it passes
-`false` to [clean_stale_cache](../../crates/cache/src/cache_engine.rs#L107), which limits the work
-to locks and temp files. The daemon also walks states,
-[reads every manifest](../../crates/cache-local/src/local_storage.rs#L275), computes reachability
-and sweeps [blobs and objects](../../crates/cas/src/gc.rs).
-
-- Separate automatic maintenance from explicit cleanup. Keep `moon clean` and `moon clean --all`
-  immediate. Continue cheap lock and temp cleanup on each successful pipeline.
-- Let the daemon coalesce concurrent automatic sweeps per cache root. For caches without a size
-  limit, try a minimum interval of the smaller of one hour and the configured lifetime. Record
-  successful completion only. A shorter lifetime, a new cache root or a failed sweep must trigger
-  fresh consideration. Document that expired entries may remain until the next eligible run.
-- Initially retain current enforcement for `cache.cas.maxSize`. Keep LRU ordering, shared worktree
-  behavior, blob reachability, the in-flight write grace period and graph blob retention intact.
-  Test with a controllable clock, overlapping pipelines, an interrupted sweep and explicit cleanup.
-  If the RPC changes, update the daemon handshake and test version mismatch fallback.
+- [CleanupSubscriber](../../crates/action-pipeline/src/subscribers/cleanup_subscriber.rs#L31) marks
+  automatic requests through the daemon's protocol 3 client. Explicit `moon clean` and
+  `moon clean --all` still run directly. Without the daemon, automatic cleanup continues to remove
+  stale locks and temporary files only.
+- [CacheEngine::clean_stale_cache_after_run](../../crates/cache/src/cache_engine.rs#L139) serializes
+  requests for the daemon's cache root. Every successful pipeline still cleans locks and temporary
+  files. After a successful sweep the next full pass is due after the shorter of one hour and the
+  configured lifetime. A shorter lifetime, new engine, failure or interruption makes the next
+  pipeline eligible immediately. Each daemon has its own schedule, including worktrees sharing a
+  CAS. The schedule does not persist across restarts.
+- A configured `cache.cas.maxSize` keeps full sweeps on every successful pipeline. Existing LRU,
+  reachability, blob grace and graph retention rules are unchanged. Backend errors remain warnings
+  and prevent a partial sweep from advancing the timer.
 
 ### 3. Share work already in progress (implemented)
 

@@ -39,7 +39,7 @@ impl Subscriber for CleanupSubscriber {
             debug!("Cleaning stale cache");
 
             if let Some(mut daemon) = self.daemon_client.clone() {
-                daemon.clean_cache(self.lifetime.clone(), true).await?;
+                daemon.clean_cache_after_run(self.lifetime.clone()).await?;
             } else {
                 self.cache_engine
                     .clean_stale_cache(&self.lifetime, false)

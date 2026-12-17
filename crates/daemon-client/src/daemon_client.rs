@@ -270,13 +270,35 @@ impl DaemonClient {
         lifetime: String,
         all: bool,
     ) -> miette::Result<CleanCacheResponse> {
+        self.request_cleanup(CleanCacheRequest {
+            lifetime,
+            all,
+            automatic: false,
+        })
+        .await
+    }
+
+    pub async fn clean_cache_after_run(
+        &mut self,
+        lifetime: String,
+    ) -> miette::Result<CleanCacheResponse> {
+        self.request_cleanup(CleanCacheRequest {
+            lifetime,
+            all: true,
+            automatic: true,
+        })
+        .await
+    }
+
+    async fn request_cleanup(
+        &mut self,
+        request: CleanCacheRequest,
+    ) -> miette::Result<CleanCacheResponse> {
         let response = with_deadline(
             "CleanCache",
             WORK_DEADLINE,
-            self.inner.clean_cache(request_with_deadline(
-                CleanCacheRequest { lifetime, all },
-                WORK_DEADLINE,
-            )),
+            self.inner
+                .clean_cache(request_with_deadline(request, WORK_DEADLINE)),
         )
         .await?;
 

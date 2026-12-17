@@ -67,41 +67,78 @@ async fn test_server_defers_when_ownership_lock_held() {
     assert!(read_state(&daemon_dir).is_none());
 }
 
+async fn start_test_server(daemon_dir: &Path, workspace_root: &Path) -> broadcast::Sender<()> {
+    let endpoint = get_endpoint(daemon_dir);
+    let pid = std::process::id();
+
+    let (shutdown_tx, mut shutdown_rx) = broadcast::channel::<()>(1);
+
+    let shutdown_signal = async move {
+        let _ = shutdown_rx.recv().await;
+    };
+
+    let service = build_daemon_service(
+        workspace_root.to_owned(),
+        endpoint.clone(),
+        pid,
+        shutdown_tx.clone(),
+    );
+
+    tokio::spawn(async move {
+        serve(&endpoint, service, shutdown_signal).await.unwrap();
+    });
+
+    // Give the server a moment to bind.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    shutdown_tx
+}
+
+#[tokio::test]
+async fn automatic_sweeps_are_shared_but_explicit_cleanup_is_immediate() {
+    let sandbox = create_empty_sandbox();
+    let daemon_dir = sandbox.path().join("daemon");
+    let workspace_root = sandbox.path().to_path_buf();
+
+    fs::create_dir_all(&daemon_dir).unwrap();
+
+    let shutdown_tx = start_test_server(&daemon_dir, &workspace_root).await;
+    let mut client = DaemonClient::connect(&daemon_dir).await.unwrap();
+
+    client.clean_cache_after_run("7 days".into()).await.unwrap();
+
+    let stale = workspace_root.join(".moon/cache/states/old.json");
+    let then = std::time::SystemTime::now() - Duration::from_secs(14 * 86400);
+    std::fs::write(&stale, "old").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&stale)
+        .unwrap()
+        .set_times(
+            std::fs::FileTimes::new()
+                .set_accessed(then)
+                .set_modified(then),
+        )
+        .unwrap();
+
+    // Neither a second pipeline nor a lock-only request sweeps states.
+    client.clean_cache_after_run("7 days".into()).await.unwrap();
+    let response = client.clean_cache("7 days".into(), false).await.unwrap();
+    assert_eq!(response.files_deleted, 0);
+    assert_eq!(response.bytes_saved, 0);
+    assert!(stale.exists());
+
+    let response = client.clean_cache("7 days".into(), true).await.unwrap();
+    assert_eq!(response.files_deleted, 1);
+    assert_eq!(response.bytes_saved, 3);
+    assert!(!stale.exists());
+
+    let _ = shutdown_tx.send(());
+}
+
 #[cfg(unix)]
 mod unix_rpc {
     use super::*;
-    use moon_daemon_server::serve_unix;
-
-    /// Helper: start a gRPC server in the background on a temporary UDS,
-    /// returning a shutdown sender so the test can stop it.
-    async fn start_test_server(daemon_dir: &Path, workspace_root: &Path) -> broadcast::Sender<()> {
-        let endpoint = get_endpoint(daemon_dir);
-        let pid = std::process::id();
-
-        let (shutdown_tx, mut shutdown_rx) = broadcast::channel::<()>(1);
-
-        let shutdown_signal = async move {
-            let _ = shutdown_rx.recv().await;
-        };
-
-        let service = build_daemon_service(
-            workspace_root.to_owned(),
-            endpoint.clone(),
-            pid,
-            shutdown_tx.clone(),
-        );
-
-        tokio::spawn(async move {
-            serve_unix(&endpoint, service, shutdown_signal)
-                .await
-                .unwrap();
-        });
-
-        // Give the server a moment to bind.
-        tokio::time::sleep(Duration::from_millis(50)).await;
-
-        shutdown_tx
-    }
 
     #[tokio::test]
     async fn test_status_rpc() {
@@ -119,6 +156,7 @@ mod unix_rpc {
         assert!(status.running);
         assert_eq!(status.pid, std::process::id());
         assert_eq!(status.moon_version, "0.0.1");
+        assert_eq!(status.protocol_version, moon_daemon_proto::PROTOCOL_VERSION);
         assert_eq!(status.workspace_root, workspace_root.to_string_lossy());
         assert!(status.uptime_secs < 5); // should be nearly instant
 
@@ -248,38 +286,6 @@ mod unix_rpc {
 #[cfg(windows)]
 mod windows_rpc {
     use super::*;
-    use moon_daemon_server::serve_windows;
-
-    /// Helper: start a gRPC server in the background on a temporary named pipe,
-    /// returning a shutdown sender so the test can stop it.
-    async fn start_test_server(daemon_dir: &Path, workspace_root: &Path) -> broadcast::Sender<()> {
-        let endpoint = get_endpoint(daemon_dir);
-        let pid = std::process::id();
-
-        let (shutdown_tx, mut shutdown_rx) = broadcast::channel::<()>(1);
-
-        let shutdown_signal = async move {
-            let _ = shutdown_rx.recv().await;
-        };
-
-        let service = build_daemon_service(
-            workspace_root.to_owned(),
-            endpoint.clone(),
-            pid,
-            shutdown_tx.clone(),
-        );
-
-        tokio::spawn(async move {
-            serve_windows(&endpoint, service, shutdown_signal)
-                .await
-                .unwrap();
-        });
-
-        // Give the server a moment to bind.
-        tokio::time::sleep(Duration::from_millis(100)).await;
-
-        shutdown_tx
-    }
 
     #[tokio::test]
     async fn test_status_rpc() {
@@ -297,6 +303,7 @@ mod windows_rpc {
         assert!(status.running);
         assert_eq!(status.pid, std::process::id());
         assert_eq!(status.moon_version, "0.0.1");
+        assert_eq!(status.protocol_version, moon_daemon_proto::PROTOCOL_VERSION);
         assert_eq!(status.workspace_root, workspace_root.to_string_lossy());
         assert!(status.uptime_secs < 5);
 
@@ -381,26 +388,6 @@ mod windows_rpc {
             .unwrap();
 
         assert!(response.success);
-
-        let _ = shutdown_tx.send(());
-    }
-
-    #[tokio::test]
-    async fn test_clean_cache_rpc_acks_without_waiting_for_clean() {
-        let sandbox = create_empty_sandbox();
-        let daemon_dir = sandbox.path().join("daemon");
-        let workspace_root = sandbox.path().to_path_buf();
-
-        fs::create_dir_all(&daemon_dir).unwrap();
-
-        let shutdown_tx = start_test_server(&daemon_dir, &workspace_root).await;
-        let mut client = DaemonClient::connect(&daemon_dir).await.unwrap();
-
-        // The clean runs in the background, so the ack carries no stats.
-        let response = client.clean_cache("7 days".into(), false).await.unwrap();
-
-        assert_eq!(response.files_deleted, 0);
-        assert_eq!(response.bytes_saved, 0);
 
         let _ = shutdown_tx.send(());
     }

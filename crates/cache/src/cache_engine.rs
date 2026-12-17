@@ -15,7 +15,22 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::time::Duration;
+use tokio::sync::Mutex;
+use tokio::time::Instant;
 use tracing::{debug, instrument};
+
+#[derive(Debug)]
+struct CompletedSweep {
+    finished_at: Instant,
+    lifetime: Duration,
+}
+
+impl CompletedSweep {
+    fn covers(&self, lifetime: Duration) -> bool {
+        lifetime >= self.lifetime
+            && self.finished_at.elapsed() < lifetime.min(Duration::from_secs(3600))
+    }
+}
 
 #[derive(Debug)]
 pub struct CacheEngine {
@@ -40,10 +55,12 @@ pub struct CacheEngine {
     /// A temporary directory for random artifacts.
     pub temp_dir: PathBuf,
 
-    #[allow(dead_code)]
     context: CacheContext,
     mode: CacheMode,
     forced_mode: RwLock<Option<CacheMode>>,
+
+    // A daemon shares one engine per cache root across pipeline requests.
+    last_auto_sweep: Mutex<Option<CompletedSweep>>,
 }
 
 impl CacheEngine {
@@ -93,6 +110,7 @@ impl CacheEngine {
             cache_dir: dir.to_owned(),
             mode: get_cache_mode(),
             forced_mode: RwLock::new(None),
+            last_auto_sweep: Mutex::new(None),
             context,
         })
     }
@@ -103,42 +121,79 @@ impl CacheEngine {
         GlobalEnvBag::instance().set("MOON_CACHE", mode.to_string());
     }
 
+    /// Explicit cleanup always runs immediately. Without a daemon, pipelines
+    /// request only the lock and temp pass.
     #[instrument(skip(self))]
     pub async fn clean_stale_cache(
         &self,
         lifetime: &str,
         all: bool,
     ) -> miette::Result<(usize, u64)> {
-        let duration = self.parse_lifetime(lifetime)?;
+        let (stats, _) = self.clean(self.parse_lifetime(lifetime)?, all).await?;
 
-        debug!(
-            "Cleaning up and deleting stale cached artifacts older than \"{}\"",
-            lifetime
+        Ok((stats.files_deleted, stats.bytes_saved))
+    }
+
+    /// Schedule a full sweep after a successful pipeline in the daemon.
+    #[instrument(skip(self))]
+    pub async fn clean_stale_cache_after_run(
+        &self,
+        lifetime: &str,
+    ) -> miette::Result<(usize, u64)> {
+        let lifetime = self.parse_lifetime(lifetime)?;
+
+        // Decide after acquiring the lock so overlapping pipelines can share
+        // the last successful sweep. Size budgets still apply to every run.
+        let mut last = self.last_auto_sweep.lock().await;
+        let sweep = self.context.cache_config.cas.max_size.is_some()
+            || !last
+                .as_ref()
+                .is_some_and(|previous| previous.covers(lifetime));
+
+        if sweep {
+            // Cancellation or a failed backend must leave the next run eligible.
+            *last = None;
+        }
+
+        let (stats, complete) = self.clean(lifetime, sweep).await?;
+
+        if sweep && complete {
+            *last = Some(CompletedSweep {
+                finished_at: Instant::now(),
+                lifetime,
+            });
+        }
+
+        Ok((stats.files_deleted, stats.bytes_saved))
+    }
+
+    async fn clean(
+        &self,
+        lifetime: Duration,
+        all: bool,
+    ) -> miette::Result<(RemoveDirContentsResult, bool)> {
+        debug!(?lifetime, all, "Cleaning stale cached artifacts");
+
+        let mut result = fs::remove_dir_stale_contents(self.cache_dir.join("locks"), lifetime)?;
+        result = merge_clean_results(
+            result,
+            fs::remove_dir_stale_contents(&self.temp_dir, lifetime)?,
         );
-
-        let mut result = RemoveDirContentsResult {
-            files_deleted: 0,
-            bytes_saved: 0,
-        };
-
-        let locks_dir = self.cache_dir.join("locks");
-        let mut dirs = vec![&locks_dir, &self.temp_dir];
+        let mut complete = true;
 
         if all {
-            dirs.push(&self.state.states_dir);
-        }
+            result = merge_clean_results(
+                result,
+                fs::remove_dir_stale_contents(&self.state.states_dir, lifetime)?,
+            );
 
-        for dir in dirs {
-            result = merge_clean_results(result, fs::remove_dir_stale_contents(dir, duration)?);
-        }
-
-        if all {
             for storage_result in [
-                self.actions_storage.clean(duration).await?,
-                self.objects_storage.clean(duration).await?,
+                self.actions_storage.clean(lifetime).await?,
+                self.objects_storage.clean(lifetime).await?,
             ] {
                 result.files_deleted += storage_result.blobs_removed;
                 result.bytes_saved += storage_result.bytes_saved;
+                complete &= storage_result.failed_backends == 0;
             }
         }
 
@@ -147,7 +202,7 @@ impl CacheEngine {
             result.files_deleted, result.bytes_saved
         );
 
-        Ok((result.files_deleted, result.bytes_saved))
+        Ok((result, complete))
     }
 
     pub fn create_lock<T: AsRef<str>>(&self, name: T) -> miette::Result<FileLock> {

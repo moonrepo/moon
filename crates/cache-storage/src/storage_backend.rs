@@ -31,6 +31,45 @@ pub struct RetrieveResult {
 
 pub type BoxedStorageBackend = Arc<dyn StorageBackend>;
 
+/// Aggregate results of a best-effort clean. A failed backend must be
+/// retried even if other backends reclaimed space.
+#[derive(Debug, Default)]
+pub struct StorageCleanStats {
+    pub blobs_removed: usize,
+    pub bytes_saved: u64,
+    pub failed_backends: usize,
+}
+
+pub(crate) async fn clean_backends(
+    backends: &[BoxedStorageBackend],
+    lifetime: Duration,
+) -> StorageCleanStats {
+    let mut stats = StorageCleanStats::default();
+
+    for backend in backends {
+        if !backend.is_writable() {
+            continue;
+        }
+
+        match backend.gc(lifetime).await {
+            Ok(result) => {
+                stats.blobs_removed += result.blobs_removed;
+                stats.bytes_saved += result.bytes_saved;
+            }
+            Err(error) => {
+                stats.failed_backends += 1;
+                warn!(
+                    storage = backend.get_id().as_str(),
+                    error = format_error_chain(&error),
+                    "Failed to garbage collect storage backend"
+                );
+            }
+        }
+    }
+
+    stats
+}
+
 #[async_trait]
 pub trait StorageBackend: Debug + Send + Sync
 where

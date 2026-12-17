@@ -1,6 +1,8 @@
-use crate::storage_backend::{BoxedStorageBackend, StorageBackend};
+use crate::storage_backend::{
+    BoxedStorageBackend, StorageBackend, StorageCleanStats, clean_backends,
+};
 use miette::IntoDiagnostic;
-use moon_blob::{BlobCleanStats, BlobContent, BlobInput, BlobOutput};
+use moon_blob::{BlobContent, BlobInput, BlobOutput};
 use moon_common::{Id, format_error_chain, is_daemon_env};
 use moon_config::{CacheConfig, RemoteConfig};
 use moon_hash::Digest;
@@ -244,30 +246,8 @@ impl ActionsStorage {
     /// Garbage-collect the writable local backends. Remotes are skipped — they
     /// manage their own eviction server-side. A failure in one backend is logged
     /// and skipped rather than aborting the whole clean.
-    pub async fn clean(&self, lifetime: Duration) -> miette::Result<BlobCleanStats> {
-        let mut stats = BlobCleanStats::default();
-
-        for backend in &self.local_backends {
-            if !backend.is_writable() {
-                continue;
-            }
-
-            match backend.gc(lifetime).await {
-                Ok(backend_stats) => {
-                    stats.blobs_removed += backend_stats.blobs_removed;
-                    stats.bytes_saved += backend_stats.bytes_saved;
-                }
-                Err(error) => {
-                    warn!(
-                        storage = backend.get_id().as_str(),
-                        error = format_error_chain(&error),
-                        "Failed to garbage collect storage backend"
-                    );
-                }
-            }
-        }
-
-        Ok(stats)
+    pub async fn clean(&self, lifetime: Duration) -> miette::Result<StorageCleanStats> {
+        Ok(clean_backends(&self.local_backends, lifetime).await)
     }
 
     pub async fn load_task_manifest(

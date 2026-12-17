@@ -1,7 +1,9 @@
 use crate::actions_storage::CacheContext;
-use crate::storage_backend::{BoxedStorageBackend, StorageBackend};
+use crate::storage_backend::{
+    BoxedStorageBackend, StorageBackend, StorageCleanStats, clean_backends,
+};
 use miette::IntoDiagnostic;
-use moon_blob::{Blob, BlobCleanStats, BlobContent, BlobInput, BlobOutput};
+use moon_blob::{Blob, BlobContent, BlobInput, BlobOutput};
 use moon_common::format_error_chain;
 use moon_hash::{ContentHasher, Digest};
 use serde::Serialize;
@@ -36,30 +38,8 @@ impl ObjectsStorage {
 
     /// Garbage-collect the writable backends. A failure in one backend is logged
     /// and skipped rather than aborting the whole clean.
-    pub async fn clean(&self, lifetime: Duration) -> miette::Result<BlobCleanStats> {
-        let mut stats = BlobCleanStats::default();
-
-        for backend in &self.backends {
-            if !backend.is_writable() {
-                continue;
-            }
-
-            match backend.gc(lifetime).await {
-                Ok(backend_stats) => {
-                    stats.blobs_removed += backend_stats.blobs_removed;
-                    stats.bytes_saved += backend_stats.bytes_saved;
-                }
-                Err(error) => {
-                    warn!(
-                        storage = backend.get_id().as_str(),
-                        error = format_error_chain(&error),
-                        "Failed to garbage collect storage backend"
-                    );
-                }
-            }
-        }
-
-        Ok(stats)
+    pub async fn clean(&self, lifetime: Duration) -> miette::Result<StorageCleanStats> {
+        Ok(clean_backends(&self.backends, lifetime).await)
     }
 
     pub async fn retrieve_object(&self, digest: Digest) -> miette::Result<Option<BlobOutput>> {

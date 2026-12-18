@@ -119,7 +119,7 @@ impl Target {
 
     pub fn is_all_task(&self, task_id: &str) -> bool {
         if matches!(&self.project, TargetProjectScope::All)
-            && let Ok(inner_id) = self.get_task_id()
+            && let Some(inner_id) = self.find_task_id()
         {
             return if let Some(id) = task_id.strip_prefix(':') {
                 inner_id == id
@@ -138,13 +138,20 @@ impl Target {
         ) && matches!(self.task, TargetTaskScope::Id)
     }
 
-    pub fn get_project_id(&self) -> miette::Result<&str> {
-        let (scope, value) = self.get_project_scope();
-
-        match scope {
-            TargetProjectScope::Id => Ok(value),
-            _ => Err(TargetError::ProjectScopeRequired(self.id.to_string()).into()),
+    /// Return the project ID if the target is scoped to a project. Prefer this
+    /// over [`Target::get_project_id`] when a missing ID isn't an error, as
+    /// creating a report is costly (it inspects the terminal).
+    pub fn find_project_id(&self) -> Option<&str> {
+        match self.get_project_scope() {
+            (TargetProjectScope::Id, value) => Some(value),
+            _ => None,
         }
+    }
+
+    /// Return the project ID, or an error if the target isn't scoped to a project.
+    pub fn get_project_id(&self) -> miette::Result<&str> {
+        self.find_project_id()
+            .ok_or_else(|| TargetError::ProjectScopeRequired(self.id.to_string()).into())
     }
 
     pub fn get_project_tag(&self) -> Option<&str> {
@@ -171,13 +178,19 @@ impl Target {
         }
     }
 
-    pub fn get_task_id(&self) -> miette::Result<&str> {
-        let (scope, value) = self.get_task_scope();
-
-        match scope {
-            TargetTaskScope::Id => Ok(value),
-            _ => Err(TargetError::TaskScopeRequired(self.id.to_string()).into()),
+    /// Return the task ID if the target is scoped to a task. Prefer this over
+    /// [`Target::get_task_id`] when a missing ID isn't an error.
+    pub fn find_task_id(&self) -> Option<&str> {
+        match self.get_task_scope() {
+            (TargetTaskScope::Id, value) => Some(value),
+            _ => None,
         }
+    }
+
+    /// Return the task ID, or an error if the target isn't scoped to a task.
+    pub fn get_task_id(&self) -> miette::Result<&str> {
+        self.find_task_id()
+            .ok_or_else(|| TargetError::TaskScopeRequired(self.id.to_string()).into())
     }
 
     pub fn get_task_tag(&self) -> Option<&str> {

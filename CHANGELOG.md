@@ -474,6 +474,8 @@
       have been added, instead of once for every relationship.
     - Project configs are now loaded on a thread pool bounded to the number of CPUs, instead of on a
       thread per project.
+    - Task dependencies without a project (`^:build`, `~:build`, etc) no longer create an error that
+      is then discarded, each of which queried the size of the terminal.
   - Improved project and task graph build performance, by parsing identical task `command` and
     `args` strings once per graph build, instead of once per task in every project that inherits
     them.

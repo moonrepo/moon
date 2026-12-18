@@ -46,7 +46,7 @@ pub async fn task(session: MoonSession, args: TaskArgs) -> SessionResult {
     })
     .await?;
 
-    let Ok(project_locator) = target.get_project_id() else {
+    let Some(project_locator) = target.find_project_id() else {
         return Err(AppError::ProjectIdRequired.into());
     };
 

@@ -71,7 +71,7 @@ impl Estimate {
                     install_duration += task_duration;
                 }
                 ActionNode::RunTask(inner) => {
-                    let Ok(task_id) = inner.target.get_task_id() else {
+                    let Some(task_id) = inner.target.find_task_id() else {
                         continue;
                     };
 

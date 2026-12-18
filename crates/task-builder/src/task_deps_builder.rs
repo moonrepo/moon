@@ -148,8 +148,8 @@ impl TaskDepsBuilder<'_> {
             for (dep_task_target, dep_task_options) in results {
                 // Avoid circular references
                 if dep_task_target
-                    .get_project_id()
-                    .is_ok_and(|id| id == project.id.as_str())
+                    .find_project_id()
+                    .is_some_and(|id| id == project.id.as_str())
                     && dep_task_target.get_task_id()? == self.task.target.get_task_id()?
                 {
                     // A required dependency on itself is a harmless cycle (common
@@ -338,9 +338,7 @@ pub fn create_project_dep_from_task_dep(
     root_project_id: Option<&Id>,
     already_exists: impl FnOnce(&Id) -> bool,
 ) -> Option<ProjectDependencyConfig> {
-    let Ok(dep_project_id) = task_dep.target.get_project_id().map(Id::raw) else {
-        return None;
-    };
+    let dep_project_id = task_dep.target.find_project_id().map(Id::raw)?;
 
     // Already a dependency, or references self
     if project_id == &dep_project_id || already_exists(&dep_project_id) {

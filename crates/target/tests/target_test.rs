@@ -449,3 +449,33 @@ fn not_fully_qualified_for_task_tags() {
         assert!(!Target::parse(id).unwrap().is_fully_qualified(), "{id}");
     }
 }
+
+// Finding ids (doesn't create an error when missing)
+
+#[test]
+fn finds_project_id_only_for_project_scope() {
+    assert_eq!(
+        Target::parse("foo:build").unwrap().find_project_id(),
+        Some("foo")
+    );
+
+    for id in [":build", "^:build", "^build:lint", "~:build", "#ui:build"] {
+        let target = Target::parse(id).unwrap();
+
+        assert_eq!(target.find_project_id(), None, "{id}");
+        assert!(target.get_project_id().is_err(), "{id}");
+    }
+}
+
+#[test]
+fn finds_task_id_only_for_task_scope() {
+    for id in ["foo:build", ":build", "^:build", "~:build", "#ui:build"] {
+        assert_eq!(
+            Target::parse(id).unwrap().find_task_id(),
+            Some("build"),
+            "{id}"
+        );
+    }
+
+    assert_eq!(Target::parse("foo:#lint").unwrap().find_task_id(), None);
+}

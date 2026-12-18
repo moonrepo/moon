@@ -7,8 +7,10 @@ use crate::changed_files::*;
 use crate::git::common::create_command;
 use crate::vcs::{Vcs, VcsHookEnvironment};
 use async_trait::async_trait;
+use gix::remote::Direction;
 use gix::repository::Kind;
 use miette::IntoDiagnostic;
+use moon_common::is_daemon_env;
 use moon_common::path::{
     PathExt, RelativePathBuf, WorkspaceRelativePath, WorkspaceRelativePathBuf, clean_components,
     locate_config_dir,
@@ -237,6 +239,69 @@ impl Git {
         command
     }
 
+    /// Return the repository if refs and config can be read from it, without
+    /// running a `git` command for each. Otherwise the command must be ran, as:
+    ///
+    /// - Git refuses to use a repository owned by another user, unless it's
+    ///   a `safe.directory`, while gix only reduces its trust.
+    /// - Refs may be stored in another format (reftable).
+    fn get_readable_repository(&self) -> Option<gix::Repository> {
+        let repo = self.worktree.open_repository()?;
+
+        let has_ref_files = repo
+            .config_snapshot()
+            .string("extensions.refStorage")
+            .is_none();
+
+        (has_ref_files && repo.git_dir_trust() == gix::sec::Trust::Full).then_some(repo)
+    }
+
+    /// Return the checked out branch, or an empty string if HEAD is detached.
+    fn read_local_branch(&self) -> Option<String> {
+        let repo = self.get_readable_repository()?;
+        let head = repo.head().ok()?;
+
+        match head.referent_name() {
+            Some(name) => name
+                .as_bstr()
+                .strip_prefix(b"refs/heads/")
+                .map(|name| String::from_utf8_lossy(name).into_owned()),
+            None => Some(String::new()),
+        }
+    }
+
+    /// Return the commit of HEAD, or an empty string if there are no commits.
+    fn read_local_branch_revision(&self) -> Option<String> {
+        let repo = self.get_readable_repository()?;
+        let head = repo.head().ok()?;
+
+        if head.is_unborn() {
+            return Some(String::new());
+        }
+
+        head.id().map(|id| id.to_string())
+    }
+
+    /// Return the slug of a remote, or an inner `None` if the remote doesn't exist.
+    fn read_remote_slug(&self, remote: &str) -> Option<Option<String>> {
+        let mut repo = self.get_readable_repository()?;
+
+        // The config is only read when opening the repository
+        if is_daemon_env() {
+            repo.reload().ok()?;
+        }
+
+        match repo.try_find_remote(remote) {
+            Some(remote) => {
+                let remote = remote.ok()?;
+                let url = remote.url(Direction::Fetch)?.to_bstring();
+
+                extract_repository_slug(&url.to_string()).map(Some)
+            }
+            None => Some(None),
+        }
+    }
+
     fn get_all_trees(&self) -> Vec<Arc<GitTree>> {
         let mut trees = vec![Arc::clone(&self.worktree)];
         trees.extend(self.submodules.iter().cloned());
@@ -364,6 +429,10 @@ impl Git {
 #[async_trait]
 impl Vcs for Git {
     async fn get_local_branch(&self) -> miette::Result<String> {
+        if let Some(branch) = self.read_local_branch() {
+            return Ok(branch);
+        }
+
         let output = if self.is_version_supported(">=2.22.0").await? {
             self.create_command(["branch", "--show-current"])
                 .exec_capture_output()
@@ -378,6 +447,10 @@ impl Vcs for Git {
     }
 
     async fn get_local_branch_revision(&self) -> miette::Result<String> {
+        if let Some(revision) = self.read_local_branch_revision() {
+            return Ok(revision);
+        }
+
         let mut command = self.create_command(["rev-parse", "--verify", "--quiet", "HEAD"]);
         command.set_error_on_nonzero(false);
 
@@ -464,6 +537,12 @@ impl Vcs for Git {
 
     async fn get_repository_slug(&self) -> miette::Result<String> {
         for candidate in &self.remote_candidates {
+            match self.read_remote_slug(candidate) {
+                Some(Some(slug)) => return Ok(slug),
+                Some(None) => continue,
+                None => {}
+            };
+
             if let Ok(output) = self
                 .create_command(["remote", "get-url", candidate])
                 .exec_capture_output()
@@ -723,6 +802,12 @@ impl Vcs for Git {
     }
 
     async fn is_shallow_checkout(&self) -> miette::Result<bool> {
+        if let Some(repo) = self.get_readable_repository()
+            && let Ok(shallow) = repo.is_shallow()
+        {
+            return Ok(shallow);
+        }
+
         let result = if self.is_version_supported(">=2.15.0").await? {
             let output = self
                 .create_command(["rev-parse", "--is-shallow-repository"])

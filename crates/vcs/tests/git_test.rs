@@ -692,6 +692,122 @@ mod git {
     }
 
     // https://github.com/moonrepo/moon/issues/2791
+    mod refs_and_remotes {
+        use super::*;
+
+        fn run_git(sandbox: &Sandbox, args: &[&str]) {
+            sandbox.run_git(|cmd| {
+                cmd.args(args);
+            });
+        }
+
+        fn git_output(sandbox: &Sandbox, args: &[&str]) -> String {
+            let output = std::process::Command::new("git")
+                .args(args)
+                .current_dir(sandbox.path())
+                .output()
+                .unwrap();
+
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        }
+
+        #[tokio::test]
+        async fn follows_head_after_loading() {
+            let (sandbox, git) = create_git_sandbox("vcs");
+            let first = git_output(&sandbox, &["rev-parse", "HEAD"]);
+
+            assert_eq!(git.get_local_branch().await.unwrap(), "master");
+            assert_eq!(git.get_local_branch_revision().await.unwrap(), first);
+
+            run_git(&sandbox, &["checkout", "-b", "feat/nested/name"]);
+            run_git(&sandbox, &["commit", "--allow-empty", "-m", "Second"]);
+            run_git(&sandbox, &["pack-refs", "--all"]);
+
+            let second = git_output(&sandbox, &["rev-parse", "HEAD"]);
+
+            assert_ne!(first, second);
+            assert_eq!(git.get_local_branch().await.unwrap(), "feat/nested/name");
+            assert_eq!(git.get_local_branch_revision().await.unwrap(), second);
+
+            run_git(&sandbox, &["checkout", "--detach", &first]);
+
+            assert_eq!(git.get_local_branch().await.unwrap(), "");
+            assert_eq!(git.get_local_branch_revision().await.unwrap(), first);
+        }
+
+        #[tokio::test]
+        async fn detects_shallow_checkouts() {
+            let (origin, git) = create_git_sandbox("vcs");
+
+            assert!(!git.is_shallow_checkout().await.unwrap());
+
+            run_git(&origin, &["commit", "--allow-empty", "-m", "Second"]);
+
+            let sandbox = create_empty_sandbox();
+            let url = format!("file://{}", origin.path().display());
+
+            run_git(&sandbox, &["clone", "--depth", "1", &url, "."]);
+
+            let git = Git::load(sandbox.path(), "master", &["origin".into()]).unwrap();
+
+            assert!(git.is_shallow_checkout().await.unwrap());
+        }
+
+        #[tokio::test]
+        async fn returns_slug_of_first_remote_that_exists() {
+            let sandbox = create_sandbox("vcs");
+            sandbox.enable_git();
+
+            let load = || {
+                Git::load(
+                    sandbox.path(),
+                    "master",
+                    &["origin".into(), "upstream".into()],
+                )
+                .unwrap()
+            };
+
+            assert!(load().get_repository_slug().await.is_err());
+
+            run_git(
+                &sandbox,
+                &["config", "url.https://github.com/.insteadOf", "gh:"],
+            );
+            run_git(&sandbox, &["remote", "add", "upstream", "gh:up/stream.git"]);
+
+            assert_eq!(
+                load().get_repository_slug().await.unwrap(),
+                "up/stream".to_owned()
+            );
+
+            run_git(
+                &sandbox,
+                &[
+                    "remote",
+                    "add",
+                    "origin",
+                    "git@github.com:moonrepo/moon.git",
+                ],
+            );
+
+            assert_eq!(
+                load().get_repository_slug().await.unwrap(),
+                "moonrepo/moon".to_owned()
+            );
+
+            // Not a slug, so the URL is used as-is
+            run_git(
+                &sandbox,
+                &["remote", "set-url", "origin", "/local/repo.git"],
+            );
+
+            assert_eq!(
+                load().get_repository_slug().await.unwrap(),
+                "/local/repo.git".to_owned()
+            );
+        }
+    }
+
     mod no_commits {
         use super::*;
 

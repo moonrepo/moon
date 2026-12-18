@@ -461,6 +461,9 @@
   - Improved the performance of building the workspace graph.
     - Git information (branch, revision, and repository) is now loaded concurrently in the
       background while the graph is built, instead of one command after another once it was built.
+    - Git information, and whether the checkout is shallow, is now read from the repository directly,
+      instead of running up to 5 `git` commands. The commands are still used when it can't be read,
+      like when the repository is owned by another user.
     - Projects and tasks are no longer cloned when finalizing the graph.
     - Project configs are no longer formatted into tracing spans while building.
     - Files that `inheritedBy.files` depends on are no longer checked for existence one at a time

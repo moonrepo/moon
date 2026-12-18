@@ -47,8 +47,8 @@ pub struct GitTree {
     /// Relative path from the worktree root to the this tree root.
     pub path: RelativePathBuf,
 
-    /// Repository used to list files, opened on first use. Shares a snapshot
-    /// of the index, that's refreshed when the index file changes.
+    /// Repository used to list files and read refs, opened on first use. Shares a
+    /// snapshot of the index, that's refreshed when the index file changes.
     pub repository: OnceLock<Option<ThreadSafeRepository>>,
 
     /// The type of tree.
@@ -286,19 +286,22 @@ impl GitTree {
         }
     }
 
+    pub(super) fn open_repository(&self) -> Option<gix::Repository> {
+        self.repository
+            .get_or_init(|| gix::open(&self.work_dir).ok().map(|repo| repo.into_sync()))
+            .as_ref()
+            .map(|repo| repo.to_thread_local())
+    }
+
     /// Equivalent to `git ls-files --cached --others --exclude-standard`, but
     /// without the cost of a child process, and only reads the directory itself.
     fn walk_files(&self, dir: &RelativePath) -> gix::Result<Vec<PathBuf>> {
-        let Some(repository) = self
-            .repository
-            .get_or_init(|| gix::open(&self.work_dir).ok().map(|repo| repo.into_sync()))
-        else {
+        let Some(repository) = self.open_repository() else {
             return Err(gix::Error::from_error(std::io::Error::other(
                 "unable to open the repository",
             )));
         };
 
-        let repository = repository.to_thread_local();
         let index = repository.index_or_empty()?;
         let is_root = dir.as_str().is_empty();
 

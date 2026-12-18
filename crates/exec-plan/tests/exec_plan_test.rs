@@ -41,6 +41,24 @@ mod graph_block {
     }
 }
 
+mod pipeline_block {
+    use super::*;
+
+    #[test]
+    fn parses_job_weights() {
+        let plan = parse(r#"{ "pipeline": { "jobWeights": { "app:build": 120, ":test": 30 } } }"#);
+
+        assert_eq!(plan.pipeline.job_weights["app:build"], 120);
+        assert_eq!(plan.pipeline.job_weights[":test"], 30);
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid type: floating point `12.5`, expected u64")]
+    fn errors_for_decimal_job_weights() {
+        parse(r#"{ "pipeline": { "jobWeights": { "app:build": 12.5 } } }"#);
+    }
+}
+
 mod affected_block {
     use super::*;
 

@@ -97,10 +97,14 @@ Controls how the pipeline executes tasks.
 - `noActions` (`boolean`) - Skip sync and setup actions. Same as `--no-actions`.
 - `onFailure` (`"bail" | "continue"`) - When a task fails, either bail the pipeline immediately or
   continue running other tasks. Same as `--on-failure`.
-- `job` (`number`) - Index of the current job (0-based). Used with partitioned targets; errors if
-  targets are not partitioned. Same as `--job`.
-- `jobTotal` (`number`) - Total number of jobs. Used with partitioned targets. Same as
-  `--job-total`.
+- `job` (`number`) - Index of the current job (0-based). Selects the partition to run when targets are
+  partitioned, otherwise moon splits the targets across jobs. Same as `--job`.
+- `jobTotal` (`number`) - Total number of jobs. Must match the number of partitions when targets are
+  partitioned. Same as `--job-total`.
+- `jobWeights` (`Record<string, number>`) - Weights of tasks in which to balance jobs, when moon
+  splits the targets. Keys are a target (`app:build`), or a task in every project (`:test`), where
+  a target takes precedence. Weights must be whole numbers, so round durations. Tasks that aren't
+  listed weigh 1. Has no effect when targets are partitioned. <VersionLabel version="3.0.0" />
 
 ### `graph`
 

@@ -9,6 +9,7 @@
 //! inserted and the edges are linked, and the serial ordering links.
 
 use super::RequestId;
+use super::shard::assign_jobs;
 use crate::action_graph_error::ActionGraphError;
 use crate::action_graph_options::{RunRequirements, TaskOrigin};
 use moon_action::{ActionNode, RunTaskNode};
@@ -115,14 +116,19 @@ pub struct SerialLink {
     pub previous_standard: Option<usize>,
 }
 
+/// The primary instances of a `run_tasks` request, and when partitioned, the
+/// size of this job, and whether another job has a target that will run.
+#[derive(Debug)]
+pub struct Partition {
+    pub targets: Vec<(usize, Target)>,
+    pub size: Option<usize>,
+    pub assigned_elsewhere: bool,
+}
+
 /// What a request produced.
 #[derive(Debug)]
 pub enum RequestResult {
-    /// The primary instances of a `run_tasks` request, and the partition size.
-    Partition {
-        targets: Vec<(usize, Target)>,
-        size: Option<usize>,
-    },
+    Partition(Partition),
     /// The primary instances of any other task request.
     Instances(Vec<usize>),
     /// The project of a project sync request, when it passed the gates.
@@ -312,10 +318,9 @@ impl<'query> TaskSelector<'query> {
         locators: &[TargetLocator],
         reqs: &RunRequirements,
     ) -> miette::Result<()> {
-        let (targets, size) = self.select_tasks(locators, reqs).await?;
+        let partition = self.select_tasks(locators, reqs).await?;
 
-        self.results
-            .insert(id, RequestResult::Partition { targets, size });
+        self.results.insert(id, RequestResult::Partition(partition));
 
         Ok(())
     }
@@ -327,7 +332,7 @@ impl<'query> TaskSelector<'query> {
         targets: &TargetsBlock,
         reqs: &RunRequirements,
     ) -> miette::Result<()> {
-        let (targets, size) = match targets {
+        let partition = match targets {
             TargetsBlock::Partitioned { jobs } => {
                 let (Some(job_index), Some(job_total)) = (reqs.job, reqs.job_total) else {
                     return Err(ActionGraphError::InvalidPlanJobs.into());
@@ -349,17 +354,16 @@ impl<'query> TaskSelector<'query> {
                 };
                 let targets = &jobs[job_index];
 
-                (
-                    self.select_tasks(targets, &reqs).await?.0,
-                    Some(targets.len()),
-                )
+                Partition {
+                    size: Some(targets.len()),
+                    ..self.select_tasks(targets, &reqs).await?
+                }
             }
             TargetsBlock::Filtered { include } => self.select_tasks(include, reqs).await?,
             TargetsBlock::Included(targets) => self.select_tasks(targets, reqs).await?,
         };
 
-        self.results
-            .insert(id, RequestResult::Partition { targets, size });
+        self.results.insert(id, RequestResult::Partition(partition));
 
         Ok(())
     }
@@ -437,7 +441,7 @@ impl<'query> TaskSelector<'query> {
         &mut self,
         locators: &[TargetLocator],
         reqs: &RunRequirements,
-    ) -> miette::Result<(Vec<(usize, Target)>, Option<usize>)> {
+    ) -> miette::Result<Partition> {
         let mut tasks = vec![];
 
         for locator in locators {
@@ -472,6 +476,7 @@ impl<'query> TaskSelector<'query> {
         }
 
         let mut size = None;
+        let mut assigned_elsewhere = false;
 
         // Partition the candidates based on the job information, which
         // includes the expanded dependents, so that they're spread across jobs
@@ -492,22 +497,36 @@ impl<'query> TaskSelector<'query> {
                 candidates = affected_candidates;
             }
 
-            let job_size = candidates.len().div_ceil(job_total);
+            // Place the candidates in target order, so that every job computes
+            // the same placement, whatever order the tasks were loaded in
+            let mut order = (0..candidates.len()).collect::<Vec<_>>();
+            order.sort_by(|&a, &b| candidates[a].0.target.cmp(&candidates[b].0.target));
 
-            // The last jobs can start past the end (10 candidates over 6 jobs
-            // leaves the last one empty), and must then run nothing, instead of
-            // every candidate
-            let stop = if job_index == job_total - 1 {
-                candidates.len()
-            } else {
-                (job_size * (job_index + 1)).min(candidates.len())
-            };
-            let start = (job_size * job_index).min(stop);
+            let sorted = order
+                .iter()
+                .map(|&i| (&candidates[i].0, candidates[i].1))
+                .collect::<Vec<_>>();
+            let (closures, weights) = self.collect_closures(&sorted, reqs)?;
+            let assignment = assign_jobs(&closures, &weights, job_total);
+            let mut jobs = vec![0; candidates.len()];
 
-            candidates.truncate(stop);
-            candidates.drain(..start);
+            // A candidate without a closure is skipped, so it doesn't count
+            assigned_elsewhere = assignment
+                .iter()
+                .zip(&closures)
+                .any(|(job, closure)| *job != job_index && !closure.is_empty());
 
-            size = Some(job_size);
+            for (job, &i) in assignment.into_iter().zip(&order) {
+                jobs[i] = job;
+            }
+
+            candidates = candidates
+                .into_iter()
+                .zip(jobs)
+                .filter_map(|(candidate, job)| (job == job_index).then_some(candidate))
+                .collect();
+
+            size = Some(candidates.len());
         }
 
         let mut targets = vec![];
@@ -518,7 +537,95 @@ impl<'query> TaskSelector<'query> {
             }
         }
 
-        Ok((targets, size))
+        Ok(Partition {
+            targets,
+            size,
+            assigned_elsewhere,
+        })
+    }
+
+    /// The tasks that each candidate runs (itself, and the dependencies that
+    /// are inserted with it), as indices into the weight of each task. A
+    /// candidate that is skipped on insert runs none.
+    fn collect_closures(
+        &mut self,
+        candidates: &[(&Arc<Task>, TaskOrigin)],
+        reqs: &RunRequirements,
+    ) -> miette::Result<(Vec<Vec<usize>>, Vec<u64>)> {
+        let mut tasks = vec![];
+        let mut task_indices = FxHashMap::<Target, usize>::default();
+        let mut index_of = |task: &Arc<Task>, tasks: &mut Vec<Arc<Task>>| {
+            *task_indices.entry(task.target.clone()).or_insert_with(|| {
+                tasks.push(Arc::clone(task));
+                tasks.len() - 1
+            })
+        };
+
+        let mut roots = Vec::with_capacity(candidates.len());
+
+        for (task, origin) in candidates {
+            let skipped = (reqs.ci_check && !task.should_run(reqs.ci))
+                || is_persistent_task_skipped(task, *origin, reqs);
+
+            roots.push((!skipped).then(|| index_of(task, &mut tasks)));
+        }
+
+        // Read the dependencies from the task, like inserting does, instead of
+        // the task graph, where the edges of cleanup dependencies are reversed
+        let mut deps = Vec::<Vec<usize>>::new();
+
+        while let Some(task) = tasks.get(deps.len()).cloned() {
+            let mut dep_indices = vec![];
+
+            for dep in &task.deps {
+                // Cleanups are inserted even without dependencies
+                if reqs.no_dependencies && !matches!(dep.type_of, TaskDependencyType::Cleanup) {
+                    continue;
+                }
+
+                for dep_task in self.resolve_dependency_tasks(&dep.target)?.iter() {
+                    if !reqs.ci_check || dep_task.should_run(reqs.ci) {
+                        dep_indices.push(index_of(dep_task, &mut tasks));
+                    }
+                }
+            }
+
+            deps.push(dep_indices);
+        }
+
+        let mut seen_by = vec![None; tasks.len()];
+        let mut closures = Vec::with_capacity(roots.len());
+
+        for root in roots {
+            let mut closure = vec![];
+
+            if let Some(root) = root {
+                seen_by[root] = Some(closures.len());
+                closure.push(root);
+            }
+
+            let mut next = 0;
+
+            while let Some(&index) = closure.get(next) {
+                next += 1;
+
+                for &dep in &deps[index] {
+                    if seen_by[dep] != Some(closures.len()) {
+                        seen_by[dep] = Some(closures.len());
+                        closure.push(dep);
+                    }
+                }
+            }
+
+            closures.push(closure);
+        }
+
+        let weights = tasks
+            .iter()
+            .map(|task| get_task_weight(task, reqs))
+            .collect();
+
+        Ok((closures, weights))
     }
 
     fn run_primary_tasks(
@@ -728,11 +835,7 @@ impl<'query> TaskSelector<'query> {
         // running. When the targets were not requested (the command chose
         // them), they're only ran when another task depends on them. In CI,
         // they're also never ran as a dependent of another task
-        if task.is_persistent()
-            && origin != TaskOrigin::Dependency
-            && (reqs.skip_persistent
-                || (reqs.ci && reqs.ci_check && origin == TaskOrigin::Dependent))
-        {
+        if is_persistent_task_skipped(task, origin, reqs) {
             debug!(
                 task_target = task.target.as_str(),
                 "Not running persistent task {} because it has not been requested, and no task depends on it",
@@ -1332,4 +1435,20 @@ impl<'query> TaskSelector<'query> {
 
         Ok(tasks)
     }
+}
+
+fn is_persistent_task_skipped(task: &Task, origin: TaskOrigin, reqs: &RunRequirements) -> bool {
+    task.is_persistent()
+        && origin != TaskOrigin::Dependency
+        && (reqs.skip_persistent || (reqs.ci && reqs.ci_check && origin == TaskOrigin::Dependent))
+}
+
+/// The weight of a task when balancing jobs: the job weights entry for the
+/// target, then for the task ID (`:task`), then 1.
+fn get_task_weight(task: &Task, reqs: &RunRequirements) -> u64 {
+    reqs.job_weights
+        .get(task.target.as_str())
+        .or_else(|| reqs.job_weights.get(&format!(":{}", task.id)))
+        .copied()
+        .unwrap_or(1)
 }

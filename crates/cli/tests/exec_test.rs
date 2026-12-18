@@ -3248,6 +3248,62 @@ tasks:
         }
     }
 
+    mod jobs {
+        use super::*;
+
+        // The chain is placed in the first job, which leaves the second empty
+        #[test]
+        fn passes_when_other_jobs_have_all_targets() {
+            let sandbox = create_chain_sandbox();
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("run")
+                    .args(["a:build", "b:build", "c:build"])
+                    .args(["--job", "1", "--job-total", "2"]);
+            });
+
+            let output = assert.output();
+
+            assert!(predicate::str::contains("No tasks to run in this job").eval(&output));
+            assert!(!predicate::str::contains("No tasks found").eval(&output));
+
+            assert.success();
+        }
+
+        // No job runs anything, so an empty job must not hide it
+        #[test]
+        fn fails_when_every_target_is_skipped() {
+            let sandbox = create_empty_moon_sandbox();
+            sandbox.with_default_projects();
+            sandbox.create_file(
+                "app/moon.yml",
+                r#"
+tasks:
+  one:
+    command: 'noop'
+    options:
+      runInCI: false
+  two:
+    command: 'noop'
+    options:
+      runInCI: false
+"#,
+            );
+            sandbox.enable_git();
+
+            for job in ["0", "1"] {
+                let assert = sandbox.run_bin(|cmd| {
+                    cmd.arg("run")
+                        .args(["app:one", "app:two"])
+                        .args(["--job", job, "--job-total", "2"])
+                        .env("CI", "true");
+                });
+
+                assert.failure().code(1);
+            }
+        }
+    }
+
     mod plan {
         use super::*;
 

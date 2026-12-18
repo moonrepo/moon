@@ -3492,7 +3492,9 @@ mod action_graph_builder {
             }
 
             // Dependents are added to the candidates before they're partitioned,
-            // so that they're spread across jobs like the requested targets
+            // so that they're placed like the requested targets. Every dependent
+            // depends on the others below it, so the chain is placed in one job,
+            // as splitting it would run the shared tasks in both
             #[tokio::test(flavor = "multi_thread")]
             async fn partitions_after_expanding_dependents() {
                 let sandbox = create_sandbox("tasks");
@@ -3520,7 +3522,7 @@ mod action_graph_builder {
                         .take_partition(request)
                         .unwrap();
 
-                    assert_eq!(partition.size, Some(3));
+                    assert_eq!(partition.size, Some(if job == 0 { 5 } else { 0 }));
 
                     let mut job_targets = partition
                         .targets
@@ -3535,8 +3537,14 @@ mod action_graph_builder {
                 assert_eq!(
                     targets,
                     [
-                        vec!["deps:chain3", "deps:chain4", "deps:chain5"],
-                        vec!["deps:chain1", "deps:chain2"],
+                        vec![
+                            "deps:chain1",
+                            "deps:chain2",
+                            "deps:chain3",
+                            "deps:chain4",
+                            "deps:chain5"
+                        ],
+                        vec![],
                     ]
                 );
             }
@@ -5916,7 +5924,7 @@ mod action_graph_builder {
 
             let BuildOutput { context, graph, .. } = builder.build().await.unwrap();
 
-            assert_eq!(context.primary_targets.len(), 4);
+            assert_eq!(context.primary_targets.len(), 3);
             assert_snapshot!(graph.to_dot());
 
             // 2
@@ -5933,7 +5941,7 @@ mod action_graph_builder {
 
             let BuildOutput { context, graph, .. } = builder.build().await.unwrap();
 
-            assert_eq!(context.primary_targets.len(), 2);
+            assert_eq!(context.primary_targets.len(), 3);
             assert_snapshot!(graph.to_dot());
         }
 
@@ -6012,7 +6020,7 @@ mod action_graph_builder {
             for job in 0..12 {
                 let partition = run_job(&mut container, &wg, job, 12).await;
 
-                assert_eq!(partition.size, Some(1));
+                assert_eq!(partition.size, Some(usize::from(job < 10)));
                 assert_eq!(partition.targets.len(), usize::from(job < 10), "job {job}");
             }
         }
@@ -6048,6 +6056,151 @@ mod action_graph_builder {
                 assert_eq!(partition.size, Some(0));
                 assert!(partition.targets.is_empty(), "job {job}");
             }
+        }
+
+        // A candidate that is skipped on insert runs nothing, so its
+        // dependencies must not weigh on the job that it's placed in
+        #[tokio::test(flavor = "multi_thread")]
+        async fn partitions_without_the_closures_of_skipped_candidates() {
+            let sandbox = create_sandbox("tasks");
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let wg = container.create_workspace_graph().await;
+            let mut sizes = vec![];
+            let mut skipped = vec![];
+
+            for job in 0..2 {
+                let mut builder = container.create_builder(wg.clone()).await;
+
+                builder.set_requirements(RunRequirements {
+                    ci: true,
+                    ci_check: true,
+                    job: Some(job),
+                    job_total: Some(2),
+                    ..Default::default()
+                });
+
+                let request = builder.run_tasks(vec![
+                    TargetLocator::parse("partition-skipped:job-*").unwrap(),
+                ]);
+                let mut report = builder.build().await.unwrap().report;
+
+                sizes.push(report.take_partition(request).unwrap().targets.len());
+                skipped.extend(
+                    report
+                        .take_ci_skipped_targets()
+                        .into_iter()
+                        .map(|target| target.to_string()),
+                );
+            }
+
+            assert_eq!(sizes, [3, 3]);
+            assert_eq!(skipped, ["partition-skipped:job-skipped"]);
+        }
+
+        // A cleanup is inserted with the task that it cleans up after, even
+        // without dependencies, but its own dependencies then aren't
+        #[tokio::test(flavor = "multi_thread")]
+        async fn partitions_with_the_cost_of_cleanups() {
+            let sandbox = create_sandbox("tasks");
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let wg = container.create_workspace_graph().await;
+
+            for (no_dependencies, expected) in [(false, [1, 5]), (true, [2, 4])] {
+                let mut sizes = vec![];
+
+                for job in 0..2 {
+                    let mut builder = container.create_builder(wg.clone()).await;
+
+                    builder.set_requirements(RunRequirements {
+                        job: Some(job),
+                        job_total: Some(2),
+                        job_weights: FxHashMap::from_iter([
+                            (":cleanup".to_owned(), 2),
+                            (":cleanup-dep".to_owned(), 2),
+                        ]),
+                        no_dependencies,
+                        ..Default::default()
+                    });
+
+                    let request = builder.run_tasks(vec![
+                        TargetLocator::parse("partition-cleanup:job-*").unwrap(),
+                    ]);
+                    let partition = builder
+                        .build()
+                        .await
+                        .unwrap()
+                        .report
+                        .take_partition(request)
+                        .unwrap();
+
+                    sizes.push(partition.targets.len());
+                }
+
+                assert_eq!(sizes, expected, "no dependencies: {no_dependencies}");
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn partitions_by_job_weights() {
+            let sandbox = create_sandbox("tasks");
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let wg = container.create_workspace_graph().await;
+            let weights = FxHashMap::from_iter([
+                ("partition-weights:job-light-1".to_owned(), 6),
+                (":job-light-1".to_owned(), 1),
+                (":job-heavy".to_owned(), 6),
+            ]);
+            let mut targets = vec![];
+
+            for job in 0..2 {
+                let mut builder = container.create_builder(wg.clone()).await;
+
+                builder.set_requirements(RunRequirements {
+                    job: Some(job),
+                    job_total: Some(2),
+                    job_weights: weights.clone(),
+                    ..Default::default()
+                });
+
+                let request = builder.run_tasks(vec![
+                    TargetLocator::parse("partition-weights:job-*").unwrap(),
+                ]);
+                let partition = builder
+                    .build()
+                    .await
+                    .unwrap()
+                    .report
+                    .take_partition(request)
+                    .unwrap();
+
+                let mut job_targets = partition
+                    .targets
+                    .into_iter()
+                    .map(|(_, target)| target.to_string())
+                    .collect::<Vec<_>>();
+                job_targets.sort();
+
+                targets.push(job_targets);
+            }
+
+            // A target entry wins over a task entry, which wins over the default
+            // weight of 1
+            assert_eq!(
+                targets,
+                [
+                    vec![
+                        "partition-weights:job-heavy",
+                        "partition-weights:job-light-2",
+                        "partition-weights:job-light-4",
+                        "partition-weights:job-light-6",
+                    ],
+                    vec![
+                        "partition-weights:job-light-1",
+                        "partition-weights:job-light-3",
+                        "partition-weights:job-light-5",
+                    ],
+                ]
+            );
         }
     }
 

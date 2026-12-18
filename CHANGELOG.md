@@ -221,6 +221,14 @@
     version still run their tasks with the workspace's, which they set up on their own.
   - The `SetupProto` action now depends on the `SyncWorkspace` action, like the `SetupToolchain`
     action, instead of being a root of the graph.
+  - Partitioned CI runs (`--job`, `--job-total`) now balance jobs by the cost of the tasks that each
+    job runs, including dependencies, instead of giving each job an equal count of targets. Targets
+    that share dependencies are placed in the same job when that doesn't make the run finish later,
+    so shared dependencies run in fewer jobs. A job that's empty because other jobs have all the
+    targets passes. Weigh tasks with the new `pipeline.jobWeights` setting in execution plans, a map
+    of targets or `:task` IDs to whole numbers, such as durations recorded in previous runs.
+  - `moon ci` now runs all tasks when passed an execution plan that doesn't define targets, instead
+    of prompting for them.
 - **Action pipeline**
   - The `InstallDependencies` action now decides whether dependencies were installed before moon ran
     (for a first install, which isn't deduped, and to skip installing in CI), and which lockfiles to

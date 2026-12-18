@@ -99,11 +99,11 @@ as follows:
 
 1. First, we gather changed files from the local checkout, which is typically
    `git status --porcelain --untracked-files` (from the `moon_process` module).
-2. Secondly, we gather all files from the project directory, using the
-   `git ls-files --full-name --cached --others --exclude-standard <path> --deduplicate`
-   command (also from the `moon_process` module), or by globbing the file system, based on the
-   [`hasher.walkStrategy`](../config/workspace#walkstrategy) setting. This command can also be ran
-   locally to verify the output.
+2. Secondly, we gather all files from the project directory, by reading the git index and walking
+   the directory (the `moon_vcs` module), or by globbing the file system, based on the
+   [`hasher.walkStrategy`](../config/workspace#walkstrategy) setting. The files are the same as
+   those listed by `git ls-files --cached --others --exclude-standard <path>`, which can be ran
+   locally to verify them.
 3. Lastly, all files from the previous 2 steps will be hashed natively by moon (as of v3, files are
    no longer hashed with the `git hash-object` command). This is what we use to generate moon's
    specific hash.

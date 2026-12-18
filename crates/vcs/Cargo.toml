@@ -13,7 +13,8 @@ moon_common = { path = "../common" }
 moon_process = { path = "../process" }
 async-trait = { workspace = true }
 gix = { version = "0.91.0", default-features = false, features = [
-	"attributes",
+	"dirwalk",
+	"parallel",
 	"sha1",
 	"sha256",
 ] }
@@ -21,7 +22,6 @@ ignore = "0.4.33"
 miette = { workspace = true }
 regex = { workspace = true }
 rustc-hash = { workspace = true }
-scc = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }

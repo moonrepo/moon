@@ -1,6 +1,11 @@
 use super::common::*;
 use super::git_error::GitError;
 use crate::changed_files::*;
+use gix::ThreadSafeRepository;
+use gix::bstr::{BString, ByteSlice};
+use gix::dir::entry::{Kind as EntryKind, Status as EntryStatus};
+use gix::dir::walk::{Action, Delegate, EmissionMode, ForDeletionMode};
+use gix::dir::{Entry, EntryRef};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use miette::IntoDiagnostic;
 use moon_common::path::{RelativePath, RelativePathBuf};
@@ -9,8 +14,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use tokio::task::JoinSet;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, OnceLock};
+use tokio::task::{JoinSet, spawn_blocking};
 use tracing::{debug, instrument};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -40,6 +46,10 @@ pub struct GitTree {
 
     /// Relative path from the worktree root to the this tree root.
     pub path: RelativePathBuf,
+
+    /// Repository used to list files, opened on first use. Shares a snapshot
+    /// of the index, that's refreshed when the index file changes.
+    pub repository: OnceLock<Option<ThreadSafeRepository>>,
 
     /// The type of tree.
     pub type_of: GitTreeType,
@@ -241,9 +251,110 @@ impl GitTree {
         Ok(output_to_trimmed_string(&output.stdout))
     }
 
-    pub async fn exec_ls_files(&self, dir: &RelativePath) -> miette::Result<Vec<PathBuf>> {
-        let mut paths = self.exec_ls_file_candidates(dir).await?;
-        paths.retain(|path| path.is_file());
+    /// List the tracked and untracked (but not ignored) files in a directory,
+    /// relative from the tree root. Like `git ls-files`, this also includes
+    /// deleted index entries and submodule directories, so let callers filter
+    /// by name before checking the file type.
+    ///
+    /// The list must never be cached, as tasks may create files while the
+    /// pipeline is running, and the tasks that depend on them hash those files.
+    #[instrument(skip(self))]
+    pub(super) async fn list_files(
+        self: &Arc<Self>,
+        dir: &RelativePath,
+    ) -> miette::Result<Vec<PathBuf>> {
+        let tree = Arc::clone(self);
+        let target_dir = dir.normalize();
+
+        let result = spawn_blocking(move || tree.walk_files(&target_dir))
+            .await
+            .into_diagnostic()?;
+
+        match result {
+            Ok(paths) => Ok(paths),
+            // For example, a directory beyond a symlink. Git supports more
+            // than gix does, or provides a better error message
+            Err(error) => {
+                debug!(
+                    dir = dir.as_str(),
+                    error = error.to_string(),
+                    "Unable to list files in-process, falling back to git",
+                );
+
+                self.exec_ls_files(dir).await
+            }
+        }
+    }
+
+    /// Equivalent to `git ls-files --cached --others --exclude-standard`, but
+    /// without the cost of a child process, and only reads the directory itself.
+    fn walk_files(&self, dir: &RelativePath) -> gix::Result<Vec<PathBuf>> {
+        let Some(repository) = self
+            .repository
+            .get_or_init(|| gix::open(&self.work_dir).ok().map(|repo| repo.into_sync()))
+        else {
+            return Err(gix::Error::from_error(std::io::Error::other(
+                "unable to open the repository",
+            )));
+        };
+
+        let repository = repository.to_thread_local();
+        let index = repository.index_or_empty()?;
+        let is_root = dir.as_str().is_empty();
+
+        // Untracked files
+        let mut untracked = UntrackedFiles::default();
+
+        repository.dirwalk(
+            &index,
+            // Without a pattern the entire tree is walked
+            (!is_root).then(|| BString::from(format!(":(top,literal){dir}"))),
+            &AtomicBool::new(false),
+            repository
+                .dirwalk_options()?
+                .emit_untracked(EmissionMode::Matching)
+                // Start from the directory, instead of the tree root
+                .empty_patterns_match_prefix(!is_root),
+            &mut untracked,
+        )?;
+
+        untracked.0.sort_by(|a, b| a.rela_path.cmp(&b.rela_path));
+
+        let mut paths = untracked
+            .0
+            .into_iter()
+            .map(|entry| self.work_dir.join(&*entry.rela_path.to_str_lossy()))
+            .collect::<Vec<_>>();
+
+        // Tracked files
+        let exact = index.entry_range(dir.as_str().into());
+        let nested = index.prefixed_entries_range(
+            if is_root {
+                String::new()
+            } else {
+                format!("{dir}/")
+            }
+            .as_str()
+            .into(),
+        );
+        let mut last_path = None;
+
+        for entry in exact
+            .into_iter()
+            .chain(nested)
+            .flat_map(|range| &index.entries()[range])
+        {
+            let path = entry.path(&index);
+
+            // Directories outside of a sparse checkout don't exist on disk,
+            // and files with conflicts are listed once for each stage
+            if entry.mode.is_sparse() || last_path.replace(path) == Some(path) {
+                continue;
+            }
+
+            paths.push(self.work_dir.join(&*path.to_str_lossy()));
+        }
+
         Ok(paths)
     }
 
@@ -257,10 +368,7 @@ impl GitTree {
     //  Submodule:
     //    - Run in the submodule root.
     #[instrument(skip(self))]
-    pub(super) async fn exec_ls_file_candidates(
-        &self,
-        dir: &RelativePath,
-    ) -> miette::Result<Vec<PathBuf>> {
+    pub(super) async fn exec_ls_files(&self, dir: &RelativePath) -> miette::Result<Vec<PathBuf>> {
         let mut args = vec![
             "--literal-pathspecs",
             "ls-files",
@@ -287,7 +395,11 @@ impl GitTree {
             args.push(dir.as_str());
         }
 
-        let output = self.create_command(args).exec_capture_output().await?;
+        // Tasks may create files while the pipeline is running
+        let mut command = self.create_command(args);
+        command.set_cache(false);
+
+        let output = command.exec_capture_output().await?;
         let files_output = output_to_string(&output.stdout);
 
         let mut paths = vec![];
@@ -584,6 +696,38 @@ impl GitTree {
         }
 
         Ok(ChangedFiles { files })
+    }
+}
+
+/// Collects untracked files, and like Git, never enters an ignored directory.
+/// A matching pathspec would otherwise walk all of `node_modules`, even
+/// though none of its files are emitted.
+#[derive(Default)]
+struct UntrackedFiles(Vec<Entry>);
+
+impl Delegate for UntrackedFiles {
+    fn emit(&mut self, entry: EntryRef<'_>, _: Option<EntryStatus>) -> Action {
+        // Directories are nested repositories, which Git lists as `dir/`
+        if matches!(entry.disk_kind, Some(EntryKind::File | EntryKind::Symlink)) {
+            self.0.push(entry.to_owned());
+        }
+
+        Action::Continue(())
+    }
+
+    fn can_recurse(
+        &mut self,
+        entry: EntryRef<'_>,
+        for_deletion: Option<ForDeletionMode>,
+        worktree_root_is_repository: bool,
+    ) -> bool {
+        !matches!(entry.status, EntryStatus::Ignored(_))
+            && entry.status.can_recurse(
+                entry.disk_kind,
+                entry.pathspec_match,
+                for_deletion,
+                worktree_root_is_repository,
+            )
     }
 }
 

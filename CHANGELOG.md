@@ -371,6 +371,11 @@
     were compiled for every task that was hashed, which cost ~450µs per task. The same applies to a
     task's outputs when hydrating them from the cache, the `affectedFiles.filter` task option, and
     the project globs that the daemon's watcher matches on every file change.
+  - The files of a directory covered by a glob input are now listed by reading the git index and
+    walking the directory in-process, instead of running `git ls-files` for every project. A cached
+    run of 600 tasks in 200 projects no longer starts 200 git processes, and takes 0.66s instead of
+    1.25s. Ignored directories are not entered.
+  - The `git` binary is now located on `PATH` once per process, instead of up to 4 times per task.
 - **Plugins**
   - Improved the performance of calling plugins concurrently, like when building projects and their
     tasks in parallel. Looking up a loaded plugin, and a toolchain's cached tool locations, no
@@ -497,6 +502,11 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where a task could be a cache hit with stale outputs when another task in the same
+  run created files that it hashes, like a code generator in the same project that writes untracked
+  files. Files covered by glob inputs were listed once per project and process,
+  before the generator ran, so they were missing from the hash. They're now listed when each task
+  is hashed.
 - Fixed an issue where installing dependencies would run again on the next run when the install (or
   dedupe) rewrote or created the lockfile, like `npm install` after editing a dependency in
   `package.json`. The state that the install leaves behind is now recorded too.

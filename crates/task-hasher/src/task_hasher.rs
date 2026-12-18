@@ -181,7 +181,7 @@ impl<'task> TaskHasher<'task> {
                         .vcs
                         .get_file_tree_candidates(&scope)
                         .await?;
-                    inputs.paths.extend(paths.iter().cloned());
+                    inputs.paths.extend(paths);
                 }
             }
         }

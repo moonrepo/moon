@@ -805,7 +805,7 @@ mod git {
         }
 
         #[tokio::test]
-        async fn only_shares_listings_while_they_are_in_flight() {
+        async fn includes_files_created_after_a_previous_listing() {
             let (sandbox, git) = create_git_sandbox("vcs");
             let dir = RelativePath::new("foo");
             let (first, second) = tokio::try_join!(
@@ -813,11 +813,91 @@ mod git {
                 git.get_file_tree_candidates(dir),
             )
             .unwrap();
-            assert!(Arc::ptr_eq(&first, &second));
+            assert_eq!(first, second);
 
+            // A task may create a file that a dependent task hashes
             sandbox.create_file("foo/new.txt", "");
             let next = git.get_file_tree_candidates(dir).await.unwrap();
             assert!(next.contains(&RelativePathBuf::from("foo/new.txt")));
+        }
+
+        #[tokio::test]
+        async fn excludes_files_in_ignored_directories() {
+            let (sandbox, git) = create_git_sandbox("vcs");
+            sandbox.create_file(".gitignore", "dist/\n*.log\n!keep.log\n");
+            sandbox.create_file("foo/dist/out.js", "");
+            sandbox.create_file("foo/dist/keep.log", "");
+            sandbox.create_file("foo/debug.log", "");
+            sandbox.create_file("foo/keep.log", "");
+
+            let tree = git.get_file_tree(RelativePath::new("foo")).await.unwrap();
+
+            assert_eq!(
+                tree,
+                vec![
+                    WorkspaceRelativePathBuf::from("foo/keep.log"),
+                    WorkspaceRelativePathBuf::from("foo/file1.txt"),
+                    WorkspaceRelativePathBuf::from("foo/file2.txt"),
+                    WorkspaceRelativePathBuf::from("foo/file3.txt"),
+                ]
+            );
+
+            // Unless the directory is requested explicitly
+            assert!(
+                git.get_file_tree(RelativePath::new("foo/dist"))
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[tokio::test]
+        async fn lists_a_missing_directory_as_empty() {
+            let (_sandbox, git) = create_git_sandbox("vcs");
+
+            assert!(
+                git.get_file_tree_candidates(RelativePath::new("missing/dir"))
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[tokio::test]
+        async fn lists_a_file_once_when_it_has_conflicts() {
+            let (sandbox, git) = create_git_sandbox("vcs");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-q", "-b", "left"]);
+            });
+            sandbox.create_file("foo/file1.txt", "left");
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-q", "-am", "left"]);
+            });
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-q", "-b", "right", "HEAD~1"]);
+            });
+            sandbox.create_file("foo/file1.txt", "right");
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-q", "-am", "right"]);
+            });
+            // Fails because of the conflict
+            std::process::Command::new("git")
+                .args(["-c", "rerere.enabled=false", "merge", "left"])
+                .current_dir(sandbox.path())
+                .output()
+                .unwrap();
+
+            let tree = git.get_file_tree(RelativePath::new("foo")).await.unwrap();
+
+            assert_eq!(
+                tree,
+                vec![
+                    WorkspaceRelativePathBuf::from("foo/file1.txt"),
+                    WorkspaceRelativePathBuf::from("foo/file2.txt"),
+                    WorkspaceRelativePathBuf::from("foo/file3.txt"),
+                ]
+            );
         }
 
         #[tokio::test]

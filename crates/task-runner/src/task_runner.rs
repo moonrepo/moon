@@ -21,6 +21,7 @@ use moon_task::{Task, TaskCheck, TaskCheckFingerprint, TaskCheckType, TaskExpect
 use moon_task_hasher::*;
 use moon_time::{is_stale, now_millis};
 use starbase_utils::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tracing::{debug, instrument, warn};
 
@@ -207,8 +208,12 @@ impl<'task> TaskRunner<'task> {
 
         let result = self.internal_run(context, node).await;
 
-        self.cache.data.last_run_time = now_millis();
-        self.cache.save()?;
+        // Reusing the previous run's outputs changes nothing but the run time,
+        // and the cache lifetime starts when the outputs were created
+        if !self.state.reused_previous_outputs {
+            self.cache.data.last_run_time = now_millis();
+            self.cache.save()?;
+        }
 
         match result {
             Ok(maybe_hash) => {
@@ -961,15 +966,13 @@ impl<'task> TaskRunner<'task> {
                         .cache_engine
                         .state
                         .get_target_dir(&self.task.target);
-                    let err_path = state_dir.join("stderr.log");
-                    let out_path = state_dir.join("stdout.log");
 
-                    if err_path.exists() {
-                        output.set_stderr(fs::read_file(err_path)?);
+                    if let Some(log) = read_log(state_dir.join("stderr.log"))? {
+                        output.set_stderr(log);
                     }
 
-                    if out_path.exists() {
-                        output.set_stdout(fs::read_file(out_path)?);
+                    if let Some(log) = read_log(state_dir.join("stdout.log"))? {
+                        output.set_stdout(log);
                     }
                 }
 
@@ -1019,6 +1022,7 @@ impl<'task> TaskRunner<'task> {
             }
 
             self.cache.data.hash = hash.to_owned();
+            self.state.reused_previous_outputs = from_previous_outputs;
             self.state.target = Some(TargetState::Passed(hash.to_owned()));
         }
 
@@ -1119,5 +1123,17 @@ impl<'task> TaskRunner<'task> {
         }
 
         Ok(())
+    }
+}
+
+fn read_log(path: PathBuf) -> miette::Result<Option<String>> {
+    match std::fs::read_to_string(&path) {
+        Ok(log) => Ok(Some(log)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(fs::FsError::Read {
+            path,
+            error: Box::new(error),
+        }
+        .into()),
     }
 }

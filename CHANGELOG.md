@@ -286,6 +286,10 @@
     content-addressable store, `.moon/cache/blobs`, alongside task outputs. Like task outputs, a
     cache hit marks it as used, so `moon clean` only removes graphs that haven't been used within
     the cache lifetime.
+  - A task's `lastRun.json` is no longer rewritten when the task reuses the outputs of its previous
+    run, as nothing has changed, and cache files are read without first checking that they exist.
+  - Projects are no longer locked while syncing when none of their toolchains, or any extension,
+    sync projects.
 - **CLI**
   - Added a `moon layout-graph` (`moon lg`) command, that serves an interactive graph of the
     dependencies roots (like a package manager workspace) that toolchains locate, and the projects
@@ -502,6 +506,9 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where a task's `options.cacheLifetime` started again from every cache hit, so a
+  task that was cached more often than its lifetime never became stale. The lifetime now starts when
+  the outputs were created or restored.
 - Fixed an issue where a task could be a cache hit with stale outputs when another task in the same
   run created files that it hashes, like a code generator in the same project that writes untracked
   files. Files covered by glob inputs were listed once per project and process,

@@ -27,6 +27,9 @@ pub struct TaskRunState {
     /// The final state of the target, for use within the action context.
     pub target: Option<TargetState>,
 
+    /// Whether the outputs of the previous run, with the same hash, were reused.
+    pub reused_previous_outputs: bool,
+
     /// Read and write states for the local/remote caches.
     pub local_cache_readable: bool,
     pub local_cache_writable: bool,

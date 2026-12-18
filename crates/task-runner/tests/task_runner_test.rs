@@ -603,6 +603,10 @@ mod task_runner {
                     container.flush_storage().await;
 
                     let file_id = get_file_id(&file);
+                    let last_run = std::fs::read_to_string(&runner.cache.path).unwrap();
+                    let last_run_time = runner.cache.data.last_run_time;
+
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
 
                     // Hash matches and all files still exist, so nothing is hydrated
                     let result = runner.run_with_panic(&context, &node).await.unwrap();
@@ -610,6 +614,14 @@ mod task_runner {
                     assert_eq!(before.hash, result.hash);
                     assert_hydrated(&result);
                     assert_eq!(get_file_id(&file), file_id);
+
+                    // Nothing changed, so the last run isn't written again, and
+                    // the cache lifetime still starts from when it was created
+                    assert_eq!(runner.cache.data.last_run_time, last_run_time);
+                    assert_eq!(
+                        std::fs::read_to_string(&runner.cache.path).unwrap(),
+                        last_run
+                    );
 
                     let result = runner.run_with_panic(&context, &node).await.unwrap();
 

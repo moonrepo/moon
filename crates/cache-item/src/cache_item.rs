@@ -1,7 +1,9 @@
 use crate::cache_mode::get_cache_mode;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use starbase_utils::fs::FsError;
 use starbase_utils::json;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use tracing::debug;
 
@@ -18,18 +20,29 @@ impl<T: Default + DeserializeOwned + Serialize> CacheItem<T> {
         let mut data = T::default();
 
         if get_cache_mode().is_readable() {
-            if path.exists() {
-                debug!(
-                    cache = ?path,
-                    "Cache hit, reading item",
-                );
+            // Read without checking that it exists first, as most items do
+            match std::fs::read_to_string(&path) {
+                Ok(content) => {
+                    debug!(
+                        cache = ?path,
+                        "Cache hit, reading item",
+                    );
 
-                data = json::read_file(&path)?;
-            } else {
-                debug!(
-                    cache = ?path,
-                    "Cache miss, item does not exist",
-                );
+                    data = json::parse(content)?;
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    debug!(
+                        cache = ?path,
+                        "Cache miss, item does not exist",
+                    );
+                }
+                Err(error) => {
+                    return Err(FsError::Read {
+                        path,
+                        error: Box::new(error),
+                    }
+                    .into());
+                }
             }
         } else {
             debug!(

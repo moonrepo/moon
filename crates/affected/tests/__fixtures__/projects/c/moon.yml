@@ -1,1 +1,5 @@
 dependsOn: ['d']
+
+tasks:
+  build:
+    inputs: ['/shared.txt']

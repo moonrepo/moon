@@ -118,6 +118,8 @@ impl AffectedTracker {
         self
     }
 
+    /// Call this after [`Self::track_tasks`] to include dependents of projects
+    /// affected by their own tasks.
     pub async fn track_projects(&mut self) -> miette::Result<&mut Self> {
         debug!("Tracking projects and marking any affected");
 

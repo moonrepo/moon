@@ -484,7 +484,7 @@ impl AffectedTracker {
 
     /// The owning project is affected by its affected tasks.
     fn mark_task_project_affected(&mut self, task: &Task) {
-        if let Ok(project_id) = task.target.get_project_id() {
+        if let Some(project_id) = task.target.find_project_id() {
             let affected = AffectedBy::Task(task.target.clone());
 
             // Only allocate an ID when the project hasn't been marked yet

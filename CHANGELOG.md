@@ -244,6 +244,8 @@
       transitively, when it's higher than their own, so that they don't hold those tasks back.
     - Persistent tasks, and tasks that other tasks only wait on to start, still start without a
       slot.
+  - Tasks that print a lot of output now make far fewer system calls, as their output is read and
+    written in larger chunks. A task that prints 10 MB makes about half as many.
 - **Affected**
   - Added an `affectedOnly` setting to file, glob, file group, and project task inputs (as an object
     field, or a URI query). When enabled, the input is only used to determine whether the task is
@@ -286,6 +288,10 @@
     content-addressable store, `.moon/cache/blobs`, alongside task outputs. Like task outputs, a
     cache hit marks it as used, so `moon clean` only removes graphs that haven't been used within
     the cache lifetime.
+  - A task's `lastRun.json` is no longer rewritten when the task reuses the outputs of its previous
+    run, as nothing has changed, and cache files are read without first checking that they exist.
+  - Projects are no longer locked while syncing when none of their toolchains, or any extension,
+    sync projects.
 - **CLI**
   - Added a `moon layout-graph` (`moon lg`) command, that serves an interactive graph of the
     dependencies roots (like a package manager workspace) that toolchains locate, and the projects
@@ -332,6 +338,9 @@
 - **Daemon**
   - The daemon has been stabilized and is now enabled by default. If you run into any issues, simply
     set `daemon = false` in your `.moon/workspace.config`.
+  - The daemon no longer writes its logs twice, to its log file and to a standard error that nothing
+    reads, and its console no longer wakes up every 100ms while idle. Running `moon daemon server`
+    directly still prints its logs.
 - **Docker**
   - `moon docker prune` now places the focused projects of the scaffold into the layout graph, and
     prunes each dependencies root that they belong to, instead of locating roots itself. Unfocused
@@ -371,6 +380,11 @@
     were compiled for every task that was hashed, which cost ~450µs per task. The same applies to a
     task's outputs when hydrating them from the cache, the `affectedFiles.filter` task option, and
     the project globs that the daemon's watcher matches on every file change.
+  - The files of a directory covered by a glob input are now listed by reading the git index and
+    walking the directory in-process, instead of running `git ls-files` for every project. A cached
+    run of 600 tasks in 200 projects no longer starts 200 git processes, and takes 0.66s instead of
+    1.25s. Ignored directories are not entered.
+  - The `git` binary is now located on `PATH` once per process, instead of up to 4 times per task.
 - **Plugins**
   - Improved the performance of calling plugins concurrently, like when building projects and their
     tasks in parallel. Looking up a loaded plugin, and a toolchain's cached tool locations, no
@@ -452,6 +466,9 @@
   - Improved the performance of building the workspace graph.
     - Git information (branch, revision, and repository) is now loaded concurrently in the
       background while the graph is built, instead of one command after another once it was built.
+    - Git information, and whether the checkout is shallow, is now read from the repository
+      directly, instead of running up to 5 `git` commands. The commands are still used when it can't
+      be read, like when the repository is owned by another user.
     - Projects and tasks are no longer cloned when finalizing the graph.
     - Project configs are no longer formatted into tracing spans while building.
     - Files that `inheritedBy.files` depends on are no longer checked for existence one at a time
@@ -465,6 +482,8 @@
       have been added, instead of once for every relationship.
     - Project configs are now loaded on a thread pool bounded to the number of CPUs, instead of on a
       thread per project.
+    - Task dependencies without a project (`^:build`, `~:build`, etc) no longer create an error that
+      is then discarded, each of which queried the size of the terminal.
   - Improved project and task graph build performance, by parsing identical task `command` and
     `args` strings once per graph build, instead of once per task in every project that inherits
     them.
@@ -497,6 +516,16 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where a task's `options.cacheLifetime` started again from every cache hit, so a
+  task that was cached more often than its lifetime never became stale. The lifetime now starts when
+  the outputs were created or restored.
+- Fixed an issue where a task would always fail with "Failed to parse JSON" if moon was killed while
+  writing its `lastRun.json`, until the file was deleted. An invalid file is now treated as missing,
+  and an interrupted write no longer leaves a partial file.
+- Fixed an issue where a task could be a cache hit with stale outputs when another task in the same
+  run created files that it hashes, like a code generator in the same project that writes untracked
+  files. Files covered by glob inputs were listed once per project and process, before the generator
+  ran, so they were missing from the hash. They're now listed when each task is hashed.
 - Fixed an issue where installing dependencies would run again on the next run when the install (or
   dedupe) rewrote or created the lockfile, like `npm install` after editing a dependency in
   `package.json`. The state that the install leaves behind is now recorded too.

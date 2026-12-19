@@ -7,6 +7,7 @@ use moon_common::path::{PathExt, WorkspaceRelativePathBuf};
 use moon_hash::Digest;
 use starbase_utils::fs::{self, FsError};
 use starbase_utils::glob::{self, GlobWalkOptions};
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
@@ -81,11 +82,17 @@ impl TaskManifestPacker {
             return Err(ManifestError::OutputFileOutsideOfWorkspace { output: abs_path }.into());
         }
 
-        if abs_path.is_symlink() {
+        // A missing optional output has nothing to pack. Inspect the link
+        // itself before following its target, even for dangling symlinks.
+        let Ok(metadata) = abs_path.symlink_metadata() else {
+            return Ok(());
+        };
+
+        if metadata.is_symlink() {
             self.insert_symlink(abs_path)?;
-        } else if abs_path.is_file() {
-            self.insert_file(abs_path)?;
-        } else if abs_path.is_dir() {
+        } else if metadata.is_file() {
+            self.insert_file(abs_path, metadata)?;
+        } else if metadata.is_dir() {
             self.insert_dir(abs_path)?;
         }
 
@@ -96,18 +103,18 @@ impl TaskManifestPacker {
         for abs_file in
             glob::walk_fast_with_options(abs_path, ["**/*"], GlobWalkOptions::default().files())?
         {
-            self.insert_file(abs_file)?;
+            let metadata = fs::metadata(&abs_file)?;
+
+            self.insert_file(abs_file, metadata)?;
         }
 
         Ok(())
     }
 
-    fn insert_file(&mut self, abs_path: PathBuf) -> miette::Result<()> {
-        let metadata = fs::metadata(&abs_path)?;
-
+    fn insert_file(&mut self, abs_path: PathBuf, metadata: Metadata) -> miette::Result<()> {
         self.manifest.files.push(TaskManifestFile {
             bytes: None,
-            digest: Some(Digest::from_file(&abs_path)?),
+            digest: Some(Digest::from_file_with_size(&abs_path, metadata.len())?),
             is_executable: is_file_executable(&abs_path, &metadata),
             modified_at: metadata.modified().ok(),
             path: self.resolve_rel_path(&abs_path)?,

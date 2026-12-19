@@ -278,11 +278,15 @@ impl MoonDaemon for DaemonService {
         let app_context = Arc::clone(&self.state.read().await.app_context);
         let request = request.into_inner();
 
-        let (files_deleted, bytes_saved) = app_context
-            .cache_engine
-            .clean_stale_cache(&request.lifetime, request.all)
-            .await
-            .map_err(|error| Status::unknown(error.to_string()))?;
+        let cache = &app_context.cache_engine;
+        let (files_deleted, bytes_saved) = if request.automatic && request.all {
+            cache.clean_stale_cache_after_run(&request.lifetime).await
+        } else {
+            cache
+                .clean_stale_cache(&request.lifetime, request.all)
+                .await
+        }
+        .map_err(|error| Status::unknown(error.to_string()))?;
 
         Ok(Response::new(CleanCacheResponse {
             files_deleted: files_deleted as u32,

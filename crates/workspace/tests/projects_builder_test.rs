@@ -231,6 +231,134 @@ mod projects_builder {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn missing_configless_source_invalidates_a_cached_graph() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file("project/file.txt", "");
+        sandbox.enable_git();
+        let mocker = create_mocker(sandbox.path(), &[("project", "project")]);
+
+        WorkspaceBuilder::new_with_cache(mocker.mock_workspace_builder_context())
+            .await
+            .unwrap();
+
+        std::fs::remove_dir_all(sandbox.path().join("project")).unwrap();
+        let error = WorkspaceBuilder::new_with_cache(mocker.mock_workspace_builder_context())
+            .await
+            .err()
+            .unwrap();
+
+        assert_eq!(
+            error.to_string(),
+            "No project exists at source path project."
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_directory_cannot_silently_shadow_a_config_on_a_cache_hit() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file("project/moon.toml", "id = 'toml-id'");
+        sandbox.enable_git();
+        let mocker = create_mocker(sandbox.path(), &[("project", "project")]);
+
+        WorkspaceBuilder::new_with_cache(mocker.mock_workspace_builder_context())
+            .await
+            .unwrap();
+
+        std::fs::create_dir(sandbox.path().join("project/moon.yml")).unwrap();
+        let expected = build_error(&mocker).await;
+        let error = WorkspaceBuilder::new_with_cache(mocker.mock_workspace_builder_context())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), expected);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_glob_matching_a_dangling_symlink_reports_a_missing_source() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file("packages/valid/file.txt", "");
+        sandbox.enable_git();
+        let mocker = WorkspaceMocker::new(sandbox.path()).update_workspace_config(|config| {
+            config.projects = WorkspaceProjects::Globs(vec!["packages/*".into()]);
+        });
+        let link = sandbox.path().join("packages/link");
+        std::os::unix::fs::symlink("valid", &link).unwrap();
+        WorkspaceBuilder::new_with_cache(mocker.mock_workspace_builder_context())
+            .await
+            .unwrap();
+
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink("missing", &link).unwrap();
+        let error = WorkspaceBuilder::new_with_cache(mocker.mock_workspace_builder_context())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "No project exists at source path packages/link."
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pkl_import_can_change_the_project_id_without_editing_moon_pkl() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file("project/moon.pkl", r#"id = import("settings.pkl").name"#);
+        sandbox.enable_git();
+        let mocker = create_mocker(sandbox.path(), &[("original", "project")]);
+
+        for id in ["first", "second"] {
+            sandbox.create_file("project/settings.pkl", format!(r#"name = "{id}""#));
+            let graph = WorkspaceBuilder::new_with_cache(mocker.mock_workspace_builder_context())
+                .await
+                .unwrap()
+                .build()
+                .await
+                .unwrap();
+
+            assert!(graph.get_project(id).is_ok());
+        }
+
+        // Shadowed Pkl configs must not be evaluated.
+        sandbox.create_file("project/moon.yml", "id: yaml-id");
+        sandbox.create_file("project/moon.pkl", "invalid {");
+        let graph = WorkspaceBuilder::new_with_cache(mocker.mock_workspace_builder_context())
+            .await
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        assert!(graph.get_project("yaml-id").is_ok());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn validates_the_default_against_the_overridden_id() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file("project/moon.yml", "id: renamed");
+        sandbox.enable_git();
+        let mocker = create_mocker(sandbox.path(), &[("original", "project")])
+            .update_workspace_config(|config| config.default_project = Some(Id::raw("renamed")));
+
+        for _ in 0..2 {
+            let graph = WorkspaceBuilder::new_with_cache(mocker.mock_workspace_builder_context())
+                .await
+                .unwrap()
+                .build()
+                .await
+                .unwrap();
+            assert!(graph.get_project("renamed").is_ok());
+        }
+
+        let mocker = mocker
+            .update_workspace_config(|config| config.default_project = Some(Id::raw("original")));
+        let error = WorkspaceBuilder::new_with_cache(mocker.mock_workspace_builder_context())
+            .await
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("Invalid default project"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn doesnt_error_for_missing_source_when_not_requested() {
         let sandbox = create_empty_sandbox();
         sandbox.create_file("a/moon.yml", "");

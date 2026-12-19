@@ -535,6 +535,60 @@ mod task_hasher {
         }
 
         #[tokio::test(flavor = "multi_thread")]
+        async fn validates_required_inputs_before_ignoring_them_even_without_git() {
+            for enable_git in [false, true] {
+                let sandbox = create_sandbox("inputs");
+                if enable_git {
+                    sandbox.enable_git();
+                }
+
+                let (wg, app) = mock_workspace(sandbox.path()).await;
+                let project = wg.get_project("root").unwrap();
+                let task = wg.get_task_from_project("root", "filesRequired").unwrap();
+                let config = HasherConfig {
+                    ignore_patterns: vec![GlobPath::parse("4.txt").unwrap()],
+                    ..Default::default()
+                };
+                let mut hasher = TaskHasher::new(&app, &project, &task, &config);
+                let error = hasher.hash_inputs().await.unwrap_err();
+                assert!(error.is::<moon_task_hasher::TaskHasherError>());
+
+                sandbox.create_file("4.txt", "ignored");
+                let result = generate_hash(&project, &task, &wg, &app, &config).await;
+                assert!(get_input_files(result.inputs).is_empty());
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn skips_deleted_cross_project_inputs_and_hashes_them_if_recreated() {
+            let sandbox = create_sandbox("projects");
+            sandbox.create_file(
+                "inputs/moon.yml",
+                "tasks:\n  check:\n    command: noop\n    inputs:\n      - file: '/external/data.json'\n        optional: false\n      - '/external/*.json'\n",
+            );
+            sandbox.enable_git();
+            fs::remove_file(sandbox.path().join("external/data.json")).unwrap();
+            let (wg, app) = mock_workspace(sandbox.path()).await;
+            let project = wg.get_project("inputs").unwrap();
+            let task = wg.get_task_from_project("inputs", "check").unwrap();
+            let (vcs, glob) = create_hasher_configs();
+
+            for config in [&vcs, &glob] {
+                let result = generate_hash(&project, &task, &wg, &app, config).await;
+                assert!(get_input_files(result.inputs).is_empty());
+            }
+
+            sandbox.create_file("external/data.json", "recreated");
+            let a = generate_hash(&project, &task, &wg, &app, &vcs).await;
+            let b = generate_hash(&project, &task, &wg, &app, &glob).await;
+            assert_eq!(a.inputs, b.inputs);
+            assert_eq!(
+                a.inputs[&WorkspaceRelativePathBuf::from("external/data.json")],
+                starbase_utils::hash::sha256::from_bytes(b"recreated")
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
         async fn can_include_external_project() {
             let sandbox = create_sandbox("projects");
             sandbox.enable_git();

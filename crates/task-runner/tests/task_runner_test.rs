@@ -8,7 +8,7 @@ use moon_config::{
     TaskCheckRequirementConfig, TaskOptionLock,
 };
 use moon_env_var::GlobalEnvBag;
-use moon_hash::{ContentHasher, Digest};
+use moon_hash::{ContentHash, ContentHasher, Digest};
 use moon_task::Target;
 use moon_task_runner::TaskRunner;
 use moon_task_runner::output_hydrater::HydrateFrom;
@@ -603,6 +603,10 @@ mod task_runner {
                     container.flush_storage().await;
 
                     let file_id = get_file_id(&file);
+                    let last_run = std::fs::read_to_string(&runner.cache.path).unwrap();
+                    let last_run_time = runner.cache.data.last_run_time;
+
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
 
                     // Hash matches and all files still exist, so nothing is hydrated
                     let result = runner.run_with_panic(&context, &node).await.unwrap();
@@ -610,6 +614,14 @@ mod task_runner {
                     assert_eq!(before.hash, result.hash);
                     assert_hydrated(&result);
                     assert_eq!(get_file_id(&file), file_id);
+
+                    // Nothing changed, so the last run isn't written again, and
+                    // the cache lifetime still starts from when it was created
+                    assert_eq!(runner.cache.data.last_run_time, last_run_time);
+                    assert_eq!(
+                        std::fs::read_to_string(&runner.cache.path).unwrap(),
+                        last_run
+                    );
 
                     let result = runner.run_with_panic(&context, &node).await.unwrap();
 
@@ -715,6 +727,75 @@ mod task_runner {
                             .join("output.txt"),
                     )
                     .unwrap()
+                }
+
+                #[tokio::test(flavor = "multi_thread")]
+                async fn saves_state_when_the_same_runner_executes_after_reusing_outputs() {
+                    let container = TaskRunnerContainer::new_os("runner", "copy-input").await;
+                    container.sandbox.enable_git();
+
+                    let node = container.create_action_node();
+                    let context = ActionContext::default();
+                    let mut runner = container.create_runner();
+
+                    create_container_input(&container, "before");
+
+                    runner.run_with_panic(&context, &node).await.unwrap();
+                    container.flush_storage().await;
+
+                    // Reuses the outputs, so the state isn't written
+                    runner.run_with_panic(&context, &node).await.unwrap();
+                    assert!(runner.state.reused_previous_outputs);
+
+                    create_container_input(&container, "after");
+
+                    let result = runner.run_with_panic(&context, &node).await.unwrap();
+
+                    assert_executed(&result);
+                    assert_eq!(read_container_output(&container), "after");
+
+                    // A new runner loads the state from the file
+                    assert_eq!(
+                        container.create_runner().cache.data.hash,
+                        result.hash.unwrap().to_string()
+                    );
+                }
+
+                #[tokio::test(flavor = "multi_thread")]
+                async fn recovers_from_a_truncated_state_file() {
+                    let container = TaskRunnerContainer::new_os("runner", "copy-input").await;
+                    container.sandbox.enable_git();
+
+                    let node = container.create_action_node();
+
+                    create_container_input(&container, "before");
+
+                    container
+                        .create_runner()
+                        .run_with_panic(&ActionContext::default(), &node)
+                        .await
+                        .unwrap();
+
+                    let state_path = container
+                        .sandbox
+                        .path()
+                        .join(".moon/cache/states")
+                        .join(container.project_id.clone())
+                        .join("copy-input/lastRun.json");
+
+                    assert!(state_path.exists());
+
+                    // moon was killed while writing the file
+                    std::fs::write(&state_path, "").unwrap();
+
+                    container
+                        .create_runner()
+                        .run_with_panic(&ActionContext::default(), &node)
+                        .await
+                        .unwrap();
+
+                    assert_eq!(read_container_output(&container), "before");
+                    assert!(!std::fs::read_to_string(&state_path).unwrap().is_empty());
                 }
 
                 #[tokio::test(flavor = "multi_thread")]
@@ -2587,6 +2668,37 @@ mod task_runner {
 
     mod archive {
         use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn records_fresh_output_paths_even_when_cache_writes_are_skipped() {
+            let container = TaskRunnerContainer::new("archive", "overlapping-outputs").await;
+            container.sandbox.create_file("project/required.bin", "");
+            container.sandbox.create_file("project/a.txt", "");
+            container.sandbox.create_file("project/b.txt", "");
+
+            let mut runner = container.create_runner();
+            runner.state.digest = Digest::from_bytes(b"hash123").unwrap();
+            assert!(runner.archive("hash123").await.unwrap());
+
+            // The path hash tracks optional files independently of glob matches.
+            assert_eq!(
+                runner.cache.data.output_globs_hash,
+                ContentHash::hash_bytes("project/a.txt\0project/a.txt\0project/b.txt")
+                    .unwrap()
+                    .to_string()
+            );
+
+            std::fs::remove_file(container.sandbox.path().join("project/a.txt")).unwrap();
+            runner.state.local_cache_writable = false;
+            runner.state.remote_cache_writable = false;
+            assert!(!runner.archive("hash123").await.unwrap());
+            assert_eq!(
+                runner.cache.data.output_globs_hash,
+                ContentHash::hash_bytes("project/b.txt")
+                    .unwrap()
+                    .to_string()
+            );
+        }
 
         #[tokio::test(flavor = "multi_thread")]
         async fn creates_a_passed_operation_if_archived() {

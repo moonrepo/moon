@@ -1112,8 +1112,8 @@ impl<'query> TaskSelector<'query> {
             |task| {
                 query_project_ids.as_ref().is_none_or(|ids| {
                     task.target
-                        .get_project_id()
-                        .is_ok_and(|id| ids.contains(id))
+                        .find_project_id()
+                        .is_some_and(|id| ids.contains(id))
                 })
             },
             |task, _, _| {

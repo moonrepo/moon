@@ -123,7 +123,7 @@ pub async fn tasks(session: MoonSession, args: QueryTasksArgs) -> SessionResult 
     };
 
     for task in tasks {
-        let Ok(project_id) = task.target.get_project_id() else {
+        let Some(project_id) = task.target.find_project_id() else {
             continue;
         };
 

@@ -247,7 +247,7 @@ impl ActionContext {
 
         // :task == scope:task
         for other_target in &self.initial_targets {
-            if let Ok(task_id) = target.get_task_id()
+            if let Some(task_id) = target.find_task_id()
                 && let TargetLocator::Qualified(other_target) = other_target
                 && other_target.is_all_task(task_id)
             {

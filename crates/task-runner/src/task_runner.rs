@@ -1,6 +1,6 @@
 use crate::checks_runner::ChecksRunner;
 use crate::command_builder::CommandBuilder;
-use crate::output_archiver::{ArchiveOutcome, OutputArchiver};
+use crate::output_archiver::OutputArchiver;
 use crate::output_hydrater::{HydrateFrom, HydrateOutcome, OutputHydrater};
 use crate::run_state::*;
 use crate::task_executor::TaskExecutor;
@@ -21,6 +21,7 @@ use moon_task::{Task, TaskCheck, TaskCheckFingerprint, TaskCheckType, TaskExpect
 use moon_task_hasher::*;
 use moon_time::{is_stale, now_millis};
 use starbase_utils::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tracing::{debug, instrument, warn};
 
@@ -205,10 +206,17 @@ impl<'task> TaskRunner<'task> {
         self.report.output_style = context.output_style.or(self.task.options.output_style);
         self.report.primary = is_primary;
 
+        // Only this run determines whether the state is saved, not a previous one
+        self.state.reused_previous_outputs = false;
+
         let result = self.internal_run(context, node).await;
 
-        self.cache.data.last_run_time = now_millis();
-        self.cache.save()?;
+        // Reusing the previous run's outputs changes nothing but the run time,
+        // and the cache lifetime starts when the outputs were created
+        if !self.state.reused_previous_outputs {
+            self.cache.data.last_run_time = now_millis();
+            self.cache.save()?;
+        }
 
         match result {
             Ok(maybe_hash) => {
@@ -882,29 +890,22 @@ impl<'task> TaskRunner<'task> {
 
         debug!(task_target, "Running cache archiving operation");
 
-        let archived = match self.archiver.archive(hash, &self.state).await? {
-            ArchiveOutcome::Skipped => {
-                debug!(task_target, "Nothing to archive");
+        let outcome = self.archiver.archive(hash, &self.state).await?;
 
-                operation.finish(ActionStatus::Skipped);
+        if outcome.queued {
+            debug!(task_target, "Enqueued cache archiving operation");
 
-                false
-            }
-            ArchiveOutcome::Queued => {
-                debug!(task_target, "Enqueued cache archiving operation");
+            operation.finish(ActionStatus::Passed);
+        } else {
+            debug!(task_target, "Nothing to archive");
 
-                operation.finish(ActionStatus::Passed);
+            operation.finish(ActionStatus::Skipped);
+        }
 
-                true
-            }
-        };
-
-        // Outputs were just created by the task, so record them
-        self.record_output_globs()?;
-
+        self.cache.data.output_globs_hash = outcome.output_globs_hash.unwrap_or_default();
         self.operations.push(operation);
 
-        Ok(archived)
+        Ok(outcome.queued)
     }
 
     #[instrument(skip(self))]
@@ -968,15 +969,13 @@ impl<'task> TaskRunner<'task> {
                         .cache_engine
                         .state
                         .get_target_dir(&self.task.target);
-                    let err_path = state_dir.join("stderr.log");
-                    let out_path = state_dir.join("stdout.log");
 
-                    if err_path.exists() {
-                        output.set_stderr(fs::read_file(err_path)?);
+                    if let Some(log) = read_log(state_dir.join("stderr.log"))? {
+                        output.set_stderr(log);
                     }
 
-                    if out_path.exists() {
-                        output.set_stdout(fs::read_file(out_path)?);
+                    if let Some(log) = read_log(state_dir.join("stdout.log"))? {
+                        output.set_stdout(log);
                     }
                 }
 
@@ -1026,6 +1025,7 @@ impl<'task> TaskRunner<'task> {
             }
 
             self.cache.data.hash = hash.to_owned();
+            self.state.reused_previous_outputs = from_previous_outputs;
             self.state.target = Some(TargetState::Passed(hash.to_owned()));
         }
 
@@ -1126,5 +1126,17 @@ impl<'task> TaskRunner<'task> {
         }
 
         Ok(())
+    }
+}
+
+fn read_log(path: PathBuf) -> miette::Result<Option<String>> {
+    match std::fs::read_to_string(&path) {
+        Ok(log) => Ok(Some(log)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(fs::FsError::Read {
+            path,
+            error: Box::new(error),
+        }
+        .into()),
     }
 }

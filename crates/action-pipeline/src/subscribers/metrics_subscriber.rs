@@ -192,11 +192,11 @@ fn get_task_attrs(action: &Action, node: &RunTaskNode, task: Option<&Task>) -> V
 
     // Grouping by the project or task alone is far more useful than
     // grouping by the target, especially in large workspaces
-    if let Ok(project_id) = node.target.get_project_id() {
+    if let Some(project_id) = node.target.find_project_id() {
         attrs.push(KeyValue::new("project", project_id.to_owned()));
     }
 
-    if let Ok(task_id) = node.target.get_task_id() {
+    if let Some(task_id) = node.target.find_task_id() {
         attrs.push(KeyValue::new("task", task_id.to_owned()));
     }
 

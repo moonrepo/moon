@@ -34,6 +34,7 @@ moon_bench_utils = { path = "../bench-utils" }
 moon_cache_local = { path = "../cache-local" }
 criterion = { workspace = true }
 starbase_sandbox = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

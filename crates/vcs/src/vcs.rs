@@ -33,6 +33,13 @@ pub trait Vcs: Debug {
         dir: &WorkspaceRelativePath,
     ) -> miette::Result<Vec<WorkspaceRelativePathBuf>>;
 
+    /// List candidate paths without probing the filesystem. Callers must
+    /// handle deleted files and directories (such as Git submodules).
+    async fn get_file_tree_candidates(
+        &self,
+        dir: &WorkspaceRelativePath,
+    ) -> miette::Result<Vec<WorkspaceRelativePathBuf>>;
+
     /// Return an absolute path to the repository root.
     fn get_repository_root(&self) -> miette::Result<PathBuf>;
 

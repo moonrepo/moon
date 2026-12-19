@@ -3,10 +3,9 @@ use crate::repo_type::RepoType;
 use crate::tasks_querent::WorkspaceTasksQuerent;
 use crate::workspace_builder::WorkspaceBuilderContext;
 use crate::workspace_builder_error::WorkspaceBuilderError;
-use crate::workspace_cache::map_plugin_input_paths;
-use miette::IntoDiagnostic;
+use crate::workspace_cache::{ProjectConfigs, map_plugin_input_paths};
 use moon_async_utils::{run_pooled_blocking_tasks, run_pooled_tasks};
-use moon_common::path::{PathExt, WorkspaceRelativePathBuf, is_root_level_source};
+use moon_common::path::{WorkspaceRelativePathBuf, is_root_level_source};
 use moon_common::{Id, color};
 use moon_config::{
     DependencyScope, ProjectConfig, ProjectDependencyConfig, WorkspaceProjectGlobFormat,
@@ -25,13 +24,13 @@ use petgraph::prelude::*;
 use petgraph::visit::IntoNodeReferences;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
-use starbase_utils::glob::{self, GlobWalkOptions};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem;
 use std::sync::Arc;
 use tracing::{debug, instrument};
 
 pub type ProjectDiGraph = DiGraph<NodeState<Project>, DependencyScope>;
+pub type ProjectSource = (Id, WorkspaceRelativePathBuf);
 pub type ProjectBuildDataMap = FxHashMap<Id, ProjectBuildData>;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -73,36 +72,37 @@ impl ProjectBuildData {
     }
 }
 
-pub fn load_project_build_data(
-    context: Arc<WorkspaceBuilderContext>,
-    id: Id,
-    source: WorkspaceRelativePathBuf,
+fn load_project_build_data(
+    context: &WorkspaceBuilderContext,
+    id: &Id,
+    source: &WorkspaceRelativePathBuf,
+    configs: Option<&ProjectConfigs>,
 ) -> miette::Result<ProjectBuildData> {
     let loader = &context.config_loader;
     let workspace_root = &context.workspace_root;
 
-    // Locate the config file once, which stops probing at the first file
-    // that exists, and also tells us whether the source exists, so that
-    // it doesn't need to be checked again when building
-    let config_file = loader.locate_project_file(&workspace_root.join(source.as_str()));
+    let config_file = if let Some(configs) = configs {
+        ProjectConfigFile::Located(configs.files.get(source).cloned())
+    } else {
+        loader.locate_project_file(&workspace_root.join(source.as_str()))
+    };
 
-    let config = match &config_file {
-        ProjectConfigFile::Unresolved => {
-            loader.load_project_config_from_source(workspace_root, &source)?
-        }
-        ProjectConfigFile::MissingRoot => {
-            loader.load_project_config_from_file(workspace_root, None)?
-        }
-        ProjectConfigFile::Located(file) => {
-            loader.load_project_config_from_file(workspace_root, file.as_deref())?
-        }
+    let config = if let Some(config) = configs.and_then(|data| data.evaluated.get(source)) {
+        config.clone()
+    } else {
+        let file = match &config_file {
+            ProjectConfigFile::Located(file) => file.as_deref(),
+            _ => None,
+        };
+
+        loader.load_project_config_from_file(workspace_root, file)?
     };
 
     Ok(ProjectBuildData {
         config: Some(config),
         config_file,
-        id: Some(id),
-        source,
+        id: Some(id.clone()),
+        source: source.clone(),
         ..Default::default()
     })
 }
@@ -237,18 +237,9 @@ pub struct WorkspaceProjectsBuilder {
     #[serde(skip)]
     command_line_cache: Arc<CommandLineCache>,
 
-    /// Cached projects build data.
+    /// Parsed projects, when explicitly preloaded or after a graph cache miss.
     #[serde(skip)]
-    pub build_data: ProjectBuildDataMap,
-
-    /// Whether the build data was preloaded, as it may be empty.
-    #[serde(skip)]
-    preloaded: bool,
-
-    /// List of config paths used in the hashing process.
-    /// These are used for invalidation.
-    #[serde(skip)]
-    pub config_paths: FxHashSet<WorkspaceRelativePathBuf>,
+    build_data: Option<ProjectBuildDataMap>,
 
     /// Input files discovered by plugins while extending the graph.
     /// These are used for invalidation.
@@ -343,14 +334,12 @@ impl WorkspaceProjectsBuilder {
             context: Some(context),
             aliases_to_ids: FxHashMap::default(),
             command_line_cache: Arc::default(),
-            build_data: ProjectBuildDataMap::default(),
-            config_paths: FxHashSet::default(),
+            build_data: None,
             plugin_input_paths: BTreeSet::default(),
             ids_to_indexes: FxHashMap::default(),
             ids_to_target_options: FxHashMap::default(),
             target_to_has_outputs: FxHashMap::default(),
             graph: ProjectDiGraph::default(),
-            preloaded: false,
             repo_type: RepoType::Unknown,
             root_id: None,
             tags_to_ids: FxHashMap::default(),
@@ -358,23 +347,18 @@ impl WorkspaceProjectsBuilder {
         }
     }
 
-    /// Preload projects and their configs for use within caching.
-    #[instrument(skip_all)]
     pub async fn preload(&mut self) -> miette::Result<()> {
-        self.build_data = self.load().await?;
-        self.preloaded = true;
-
-        Ok(())
+        let sources = self.locate_sources(false)?;
+        self.preload_sources(sources, None).await
     }
 
     /// Load and build all projects into the graph, as configured in the workspace.
     #[instrument(skip_all)]
     pub async fn build(&mut self, ids: Option<Vec<Id>>) -> miette::Result<()> {
-        let mut data = if self.preloaded {
-            mem::take(&mut self.build_data)
-        } else {
-            self.load().await?
-        };
+        if self.build_data.is_none() {
+            self.preload().await?;
+        }
+        let mut data = self.build_data.take().expect("Projects preloaded");
 
         // Extend projects with plugins before building, so that the
         // cached flow can skip these plugin calls entirely on a hit
@@ -659,10 +643,12 @@ impl WorkspaceProjectsBuilder {
         Ok(())
     }
 
-    /// Load the graph with project sources from the workspace configuration.
-    /// If globs are provided, walk the file system and gather sources.
+    /// Locate sources without parsing project configs or applying ID overrides.
     #[instrument(skip_all)]
-    async fn load(&mut self) -> miette::Result<ProjectBuildDataMap> {
+    pub(crate) fn locate_sources(
+        &self,
+        validate_roots: bool,
+    ) -> miette::Result<Vec<ProjectSource>> {
         let context = self.context();
         let mut glob_format = WorkspaceProjectGlobFormat::default();
         let mut globs = vec![];
@@ -692,6 +678,19 @@ impl WorkspaceProjectsBuilder {
             }
         };
 
+        // An absent directory hashes like an empty one. Validate explicit
+        // sources before a cache hit can bypass build_project. Partial
+        // builds still check only the projects they actually build.
+        if validate_roots {
+            for (_, source) in &sources {
+                if !source.to_path(&context.workspace_root).exists() {
+                    return Err(
+                        WorkspaceBuilderError::MissingProjectAtSource(source.to_string()).into(),
+                    );
+                }
+            }
+        }
+
         if !sources.is_empty() {
             debug!(
                 sources = ?sources,
@@ -705,56 +704,58 @@ impl WorkspaceProjectsBuilder {
                 "Locating projects with globs",
             );
 
-            locate_projects_with_globs(&context, &globs, &mut sources, glob_format)?;
+            locate_projects_with_globs(
+                &context,
+                &globs,
+                &mut sources,
+                glob_format,
+                validate_roots,
+            )?;
         }
 
-        // Load projects and configs
-        let build_data = self.load_build_data(sources).await?;
+        // Keep distinct sources with the same inferred ID. Configs may
+        // rename them to different IDs when we build the graph.
+        sources.sort();
+        sources.dedup();
 
-        // Include all workspace-level config files
-        let ext_glob = context.config_loader.get_ext_glob();
+        Ok(sources)
+    }
 
-        for file in glob::walk_fast_with_options(
-            &context.config_loader.dir,
-            [&format!("*.{ext_glob}"), &format!("tasks/**/*.{ext_glob}")],
-            GlobWalkOptions::default().cache().log_results(),
-        )? {
-            self.config_paths.insert(
-                file.relative_to(&context.workspace_root)
-                    .into_diagnostic()?,
-            );
-        }
+    /// Compare sources since a cached project may have a config-defined
+    /// ID. Changes to that override invalidate the config's hash.
+    pub(crate) fn matches_sources(
+        &self,
+        sources: &[ProjectSource],
+        default_id: Option<&Id>,
+    ) -> bool {
+        let mut cached = FxHashSet::default();
+        let mut has_default = default_id.is_none();
 
-        // Validate the default project exists
-        if let Some(default_id) = &context.workspace_config.default_project
-            && !build_data.contains_key(default_id)
-        {
-            return Err(ProjectGraphError::InvalidDefaultId {
-                id: default_id.to_string(),
+        for node in self.graph.node_weights() {
+            if let NodeState::Loaded(project) = node {
+                has_default |= default_id == Some(&project.id);
+                cached.insert(&project.source);
             }
-            .into());
         }
 
-        Ok(build_data)
+        let current: FxHashSet<_> = sources.iter().map(|(_, source)| source).collect();
+
+        has_default && cached == current
     }
 
     #[instrument(skip_all)]
-    async fn load_build_data(
+    pub(crate) async fn preload_sources(
         &mut self,
-        mut sources: Vec<(Id, WorkspaceRelativePathBuf)>,
-    ) -> miette::Result<ProjectBuildDataMap> {
+        sources: Vec<ProjectSource>,
+        configs: Option<ProjectConfigs>,
+    ) -> miette::Result<()> {
         let context = self.context();
         let config_label = context.config_loader.get_debug_label("moon");
-        let config_names = context.config_loader.get_project_file_names();
         let mut projects_data = FxHashMap::<Id, ProjectBuildData>::default();
         let mut renamed_ids = FxHashSet::default();
         let mut dupe_renamed_ids = FxHashSet::default();
 
         debug!("Loading projects");
-
-        // Sort the sources, as the results are applied in this order,
-        // so that duplicate ID errors (and debug logs) are deterministic
-        sources.sort();
 
         for (id, source) in &sources {
             debug!(
@@ -762,11 +763,6 @@ impl WorkspaceProjectsBuilder {
                 "Attempting to load {} (optional)",
                 color::file(source.join(&config_label))
             );
-
-            // Hash all project-level config files
-            for name in &config_names {
-                self.config_paths.insert(source.join(name));
-            }
         }
 
         // Load project configs in parallel, bounded to the number of CPUs,
@@ -775,9 +771,7 @@ impl WorkspaceProjectsBuilder {
 
         run_pooled_blocking_tasks(
             sources,
-            move |(id, source)| {
-                load_project_build_data(Arc::clone(&context), id.to_owned(), source.to_owned())
-            },
+            move |(id, source)| load_project_build_data(&context, id, source, configs.as_ref()),
             |build_data| {
                 results.push(build_data);
 
@@ -830,7 +824,18 @@ impl WorkspaceProjectsBuilder {
 
         debug!("Loaded {} projects", projects_data.len());
 
-        Ok(projects_data)
+        if let Some(default_id) = &self.context().workspace_config.default_project
+            && !projects_data.contains_key(default_id)
+        {
+            return Err(ProjectGraphError::InvalidDefaultId {
+                id: default_id.to_string(),
+            }
+            .into());
+        }
+
+        self.build_data = Some(projects_data);
+
+        Ok(())
     }
 
     #[instrument(skip_all)]

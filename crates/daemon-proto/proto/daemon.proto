@@ -28,8 +28,10 @@ message ArchiveTaskOutputsResponse {
 }
 
 message CleanCacheRequest {
-  bool   all      = 1;
-  string lifetime = 2;
+  bool   all       = 1;
+  string lifetime  = 2;
+  // Pipeline requests may reuse a recent full sweep. Explicit cleans never do.
+  bool   automatic = 3;
 }
 
 message CleanCacheResponse {

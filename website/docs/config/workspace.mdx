@@ -615,9 +615,17 @@ Configures aspects of task running and the action pipeline.
 
 <HeadingApiLink to="/api/types/interface/PipelineConfig#autoCleanCache" />
 
-Automatically cleans cached artifacts older than [`cacheLifetime`](#cachelifetime) from the cache
-directory (`.moon/cache`) after every run. This is useful for keeping the cache directory lean.
-Defaults to `true`.
+Removes stale locks and temporary files after each successful pipeline. Defaults to `true`.
+
+With the daemon running, the first successful pipeline also cleans stale state files, manifests,
+blobs, and hash fingerprints. After a successful sweep, the daemon waits one hour or the configured
+[`cacheLifetime`](#cachelifetime), whichever is shorter. The next successful pipeline after that
+interval triggers another sweep. Expired entries can remain until then. Shortening the lifetime
+triggers a new sweep on the next successful pipeline.
+
+When [`cache.cas.maxSize`](#maxsize) is set, the daemon sweeps after every successful pipeline to
+enforce the size limit. Without a daemon, automatic cleanup only covers locks and temporary files.
+Run [`moon clean`](../commands/clean) at any time to clean stale entries immediately.
 
 ```yaml title=".moon/workspace.yml" {2}
 pipeline:
@@ -628,9 +636,10 @@ pipeline:
 
 <HeadingApiLink to="/api/types/interface/PipelineConfig#cacheLifetime" />
 
-The maximum lifetime of cached artifacts before they're marked as stale and automatically removed by
-the action pipeline. Defaults to "7 days". This field requires an integer and a timeframe unit that
-can be [parsed as a duration](https://docs.rs/humantime/2.1.0/humantime/fn.parse_duration.html).
+How long cached artifacts can go unused before they become eligible for
+[automatic cleanup](#autocleancache). Defaults to "7 days". This field requires an integer and a
+timeframe unit that can be
+[parsed as a duration](https://docs.rs/humantime/2.1.0/humantime/fn.parse_duration.html).
 
 ```yaml title=".moon/workspace.yml" {2}
 pipeline:

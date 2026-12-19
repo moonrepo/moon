@@ -17,9 +17,9 @@ fingerprint!(
 #[instrument(skip_all)]
 pub fn sync_pkl_schemas(cache_dir: &Path, force: bool) -> miette::Result<()> {
     let pkl_dir = cache_dir.join("schemas/pkl");
-    let has_pkl = find_command_on_path("pkl").is_some();
 
-    if has_pkl && (force || !pkl_dir.exists()) {
+    // Check the directory first, as finding the command checks all of `PATH`
+    if (force || !pkl_dir.exists()) && find_command_on_path("pkl").is_some() {
         generate_pkl_schemas(pkl_dir)?;
     }
 

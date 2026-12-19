@@ -451,6 +451,7 @@ mod clean {
 
         assert_eq!(stats.blobs_removed, 3);
         assert_eq!(stats.bytes_saved, 11);
+        assert_eq!(stats.failed_backends, 0);
         assert_eq!(*a_lifetime.lock().unwrap(), Some(WEEK));
         assert_eq!(*b_lifetime.lock().unwrap(), Some(WEEK));
     }
@@ -485,6 +486,7 @@ mod clean {
         let stats = storage.clean(WEEK).await.unwrap();
 
         assert_eq!(stats.blobs_removed, 1);
+        assert_eq!(stats.failed_backends, 1);
         assert!(storage.retrieve_object(digest).await.unwrap().is_none());
     }
 }

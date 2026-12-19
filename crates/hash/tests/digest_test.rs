@@ -57,11 +57,13 @@ mod digest {
         let sandbox = create_empty_sandbox();
         sandbox.create_file("payload.txt", "abc");
 
-        let from_file = Digest::from_file(sandbox.path().join("payload.txt")).unwrap();
+        let path = sandbox.path().join("payload.txt");
+        let from_file = Digest::from_file(&path).unwrap();
         let from_bytes = Digest::from_bytes(b"abc").unwrap();
 
         assert_eq!(from_file.hash, from_bytes.hash);
         assert_eq!(from_file.size, from_bytes.size);
+        assert_eq!(Digest::from_file_with_size(&path, 3).unwrap(), from_bytes);
     }
 
     #[test]

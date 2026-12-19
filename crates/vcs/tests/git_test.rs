@@ -313,6 +313,7 @@ mod git {
             for scope in [".", "vendor"] {
                 let list = git.get_file_tree(RelativePath::new(scope)).await.unwrap();
                 assert!(list.contains(&RelativePathBuf::from("vendor/member/visible.json")));
+                assert!(!list.contains(&RelativePathBuf::from("vendor/member")));
                 assert!(!list.contains(&RelativePathBuf::from("vendor/member/ignored.json")));
             }
         }
@@ -691,6 +692,122 @@ mod git {
     }
 
     // https://github.com/moonrepo/moon/issues/2791
+    mod refs_and_remotes {
+        use super::*;
+
+        fn run_git(sandbox: &Sandbox, args: &[&str]) {
+            sandbox.run_git(|cmd| {
+                cmd.args(args);
+            });
+        }
+
+        fn git_output(sandbox: &Sandbox, args: &[&str]) -> String {
+            let output = std::process::Command::new("git")
+                .args(args)
+                .current_dir(sandbox.path())
+                .output()
+                .unwrap();
+
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        }
+
+        #[tokio::test]
+        async fn follows_head_after_loading() {
+            let (sandbox, git) = create_git_sandbox("vcs");
+            let first = git_output(&sandbox, &["rev-parse", "HEAD"]);
+
+            assert_eq!(git.get_local_branch().await.unwrap(), "master");
+            assert_eq!(git.get_local_branch_revision().await.unwrap(), first);
+
+            run_git(&sandbox, &["checkout", "-b", "feat/nested/name"]);
+            run_git(&sandbox, &["commit", "--allow-empty", "-m", "Second"]);
+            run_git(&sandbox, &["pack-refs", "--all"]);
+
+            let second = git_output(&sandbox, &["rev-parse", "HEAD"]);
+
+            assert_ne!(first, second);
+            assert_eq!(git.get_local_branch().await.unwrap(), "feat/nested/name");
+            assert_eq!(git.get_local_branch_revision().await.unwrap(), second);
+
+            run_git(&sandbox, &["checkout", "--detach", &first]);
+
+            assert_eq!(git.get_local_branch().await.unwrap(), "");
+            assert_eq!(git.get_local_branch_revision().await.unwrap(), first);
+        }
+
+        #[tokio::test]
+        async fn detects_shallow_checkouts() {
+            let (origin, git) = create_git_sandbox("vcs");
+
+            assert!(!git.is_shallow_checkout().await.unwrap());
+
+            run_git(&origin, &["commit", "--allow-empty", "-m", "Second"]);
+
+            let sandbox = create_empty_sandbox();
+            let url = format!("file://{}", origin.path().display());
+
+            run_git(&sandbox, &["clone", "--depth", "1", &url, "."]);
+
+            let git = Git::load(sandbox.path(), "master", &["origin".into()]).unwrap();
+
+            assert!(git.is_shallow_checkout().await.unwrap());
+        }
+
+        #[tokio::test]
+        async fn returns_slug_of_first_remote_that_exists() {
+            let sandbox = create_sandbox("vcs");
+            sandbox.enable_git();
+
+            let load = || {
+                Git::load(
+                    sandbox.path(),
+                    "master",
+                    &["origin".into(), "upstream".into()],
+                )
+                .unwrap()
+            };
+
+            assert!(load().get_repository_slug().await.is_err());
+
+            run_git(
+                &sandbox,
+                &["config", "url.https://github.com/.insteadOf", "gh:"],
+            );
+            run_git(&sandbox, &["remote", "add", "upstream", "gh:up/stream.git"]);
+
+            assert_eq!(
+                load().get_repository_slug().await.unwrap(),
+                "up/stream".to_owned()
+            );
+
+            run_git(
+                &sandbox,
+                &[
+                    "remote",
+                    "add",
+                    "origin",
+                    "git@github.com:moonrepo/moon.git",
+                ],
+            );
+
+            assert_eq!(
+                load().get_repository_slug().await.unwrap(),
+                "moonrepo/moon".to_owned()
+            );
+
+            // Not a slug, so the URL is used as-is
+            run_git(
+                &sandbox,
+                &["remote", "set-url", "origin", "/local/repo.git"],
+            );
+
+            assert_eq!(
+                load().get_repository_slug().await.unwrap(),
+                "/local/repo.git".to_owned()
+            );
+        }
+    }
+
     mod no_commits {
         use super::*;
 
@@ -783,6 +900,121 @@ mod git {
 
     mod file_tree {
         use super::*;
+
+        #[tokio::test]
+        async fn candidates_include_deleted_entries_but_the_file_tree_does_not() {
+            let (sandbox, git) = create_git_sandbox("vcs");
+            fs::remove_file(sandbox.path().join("foo/file1.txt")).unwrap();
+            sandbox.create_file("foo/file2.txt", "changed");
+            let dir = RelativePath::new("foo");
+
+            let candidates = git.get_file_tree_candidates(dir).await.unwrap();
+            assert_eq!(
+                &*candidates,
+                &[
+                    RelativePathBuf::from("foo/file1.txt"),
+                    RelativePathBuf::from("foo/file2.txt"),
+                    RelativePathBuf::from("foo/file3.txt"),
+                ]
+            );
+            assert_eq!(git.get_file_tree(dir).await.unwrap(), &candidates[1..]);
+        }
+
+        #[tokio::test]
+        async fn includes_files_created_after_a_previous_listing() {
+            let (sandbox, git) = create_git_sandbox("vcs");
+            let dir = RelativePath::new("foo");
+            let (first, second) = tokio::try_join!(
+                git.get_file_tree_candidates(dir),
+                git.get_file_tree_candidates(dir),
+            )
+            .unwrap();
+            assert_eq!(first, second);
+
+            // A task may create a file that a dependent task hashes
+            sandbox.create_file("foo/new.txt", "");
+            let next = git.get_file_tree_candidates(dir).await.unwrap();
+            assert!(next.contains(&RelativePathBuf::from("foo/new.txt")));
+        }
+
+        #[tokio::test]
+        async fn excludes_files_in_ignored_directories() {
+            let (sandbox, git) = create_git_sandbox("vcs");
+            sandbox.create_file(".gitignore", "dist/\n*.log\n!keep.log\n");
+            sandbox.create_file("foo/dist/out.js", "");
+            sandbox.create_file("foo/dist/keep.log", "");
+            sandbox.create_file("foo/debug.log", "");
+            sandbox.create_file("foo/keep.log", "");
+
+            let tree = git.get_file_tree(RelativePath::new("foo")).await.unwrap();
+
+            assert_eq!(
+                tree,
+                vec![
+                    WorkspaceRelativePathBuf::from("foo/keep.log"),
+                    WorkspaceRelativePathBuf::from("foo/file1.txt"),
+                    WorkspaceRelativePathBuf::from("foo/file2.txt"),
+                    WorkspaceRelativePathBuf::from("foo/file3.txt"),
+                ]
+            );
+
+            // Unless the directory is requested explicitly
+            assert!(
+                git.get_file_tree(RelativePath::new("foo/dist"))
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[tokio::test]
+        async fn lists_a_missing_directory_as_empty() {
+            let (_sandbox, git) = create_git_sandbox("vcs");
+
+            assert!(
+                git.get_file_tree_candidates(RelativePath::new("missing/dir"))
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[tokio::test]
+        async fn lists_a_file_once_when_it_has_conflicts() {
+            let (sandbox, git) = create_git_sandbox("vcs");
+
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-q", "-b", "left"]);
+            });
+            sandbox.create_file("foo/file1.txt", "left");
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-q", "-am", "left"]);
+            });
+            sandbox.run_git(|cmd| {
+                cmd.args(["checkout", "-q", "-b", "right", "HEAD~1"]);
+            });
+            sandbox.create_file("foo/file1.txt", "right");
+            sandbox.run_git(|cmd| {
+                cmd.args(["commit", "-q", "-am", "right"]);
+            });
+            // Fails because of the conflict
+            std::process::Command::new("git")
+                .args(["-c", "rerere.enabled=false", "merge", "left"])
+                .current_dir(sandbox.path())
+                .output()
+                .unwrap();
+
+            let tree = git.get_file_tree(RelativePath::new("foo")).await.unwrap();
+
+            assert_eq!(
+                tree,
+                vec![
+                    WorkspaceRelativePathBuf::from("foo/file1.txt"),
+                    WorkspaceRelativePathBuf::from("foo/file2.txt"),
+                    WorkspaceRelativePathBuf::from("foo/file3.txt"),
+                ]
+            );
+        }
 
         #[tokio::test]
         async fn returns_from_dir() {

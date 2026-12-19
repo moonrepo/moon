@@ -246,6 +246,101 @@ mod cache_engine {
         }
 
         #[tokio::test]
+        async fn retries_a_failed_read() {
+            let sandbox = create_empty_sandbox();
+            sandbox.create_file("a.txt", "hello");
+            let path = sandbox.path().join("a.txt");
+            backdate(&path, 60);
+            let hasher = FileHasher::default();
+
+            // Remove the input between the metadata check and opening it.
+            let result = hasher
+                .hash_files_with_filter(sandbox.path(), vec![rel("a.txt")], move |_, meta| {
+                    assert!(meta.unwrap().is_file());
+                    std::fs::remove_file(&path).unwrap();
+                    Ok(true)
+                })
+                .await;
+            assert!(result.is_err());
+            assert_eq!(hasher.memoized_count(), 0);
+
+            sandbox.create_file("a.txt", "world");
+            let hashes = hasher
+                .hash_files(sandbox.path(), &[rel("a.txt")])
+                .await
+                .unwrap();
+            assert_eq!(
+                hashes[&rel("a.txt")],
+                starbase_utils::hash::sha256::from_bytes(b"world")
+            );
+        }
+
+        #[tokio::test]
+        async fn rechecks_an_edit_after_cancelling_a_concurrent_hash() {
+            use std::sync::{Arc, Barrier};
+            use tokio::sync::Notify;
+
+            let sandbox = create_empty_sandbox();
+            sandbox.create_file("a.txt", "hello");
+            backdate(&sandbox.path().join("a.txt"), 60);
+            let hasher = Arc::new(FileHasher::default());
+            let files = [rel("a.txt")];
+            let before = hasher.hash_files(sandbox.path(), &files).await.unwrap();
+
+            // A blocking worker may still hold the path lock after the caller
+            // is cancelled. Edit the file while it has the old metadata.
+            let started = Arc::new(Notify::new());
+            let resume = Arc::new(Barrier::new(2));
+            let pending = tokio::spawn({
+                let hasher = Arc::clone(&hasher);
+                let started = Arc::clone(&started);
+                let resume = Arc::clone(&resume);
+                let root = sandbox.path().to_owned();
+                async move {
+                    hasher
+                        .hash_files_with_filter(&root, vec![rel("a.txt")], move |_, _| {
+                            started.notify_one();
+                            resume.wait();
+                            Ok(true)
+                        })
+                        .await
+                }
+            });
+            started.notified().await;
+            pending.abort();
+            let cancelled = pending.await.unwrap_err();
+            sandbox.create_file("a.txt", "world");
+            resume.wait();
+            assert!(cancelled.is_cancelled());
+
+            let after = hasher.hash_files(sandbox.path(), &files).await.unwrap();
+            assert_ne!(before, after);
+            assert_eq!(
+                after[&rel("a.txt")],
+                starbase_utils::hash::sha256::from_bytes(b"world")
+            );
+        }
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn follows_file_symlinks_and_skips_broken_and_directory_links() {
+            use std::os::unix::fs::symlink;
+
+            let sandbox = create_empty_sandbox();
+            sandbox.create_file("a.txt", "hello");
+            symlink("a.txt", sandbox.path().join("link")).unwrap();
+            symlink("missing", sandbox.path().join("broken")).unwrap();
+            symlink(".", sandbox.path().join("dir")).unwrap();
+            let files = [rel("a.txt"), rel("link"), rel("broken"), rel("dir")];
+            let hashes = FileHasher::default()
+                .hash_files(sandbox.path(), &files)
+                .await
+                .unwrap();
+            assert_eq!(hashes.len(), 2);
+            assert_eq!(hashes[&rel("link")], hashes[&rel("a.txt")]);
+        }
+
+        #[tokio::test]
         async fn hashes_large_files_across_buffers() {
             let sandbox = create_empty_sandbox();
             let content = "x".repeat(64 * 1024 * 3 + 123);
@@ -334,7 +429,170 @@ mod cache_engine {
 
         fn backdate(path: &std::path::Path, age: Duration) {
             let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
-            file.set_modified(SystemTime::now() - age).unwrap();
+            let then = SystemTime::now() - age;
+            file.set_times(
+                std::fs::FileTimes::new()
+                    .set_modified(then)
+                    .set_accessed(then),
+            )
+            .unwrap();
+        }
+
+        fn stale_file(engine: &CacheEngine, name: &str) -> PathBuf {
+            let path = engine.cache_dir.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"old").unwrap();
+            backdate(&path, Duration::from_secs(86400 * 14));
+            path
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn automatic_sweeps_are_hourly_but_locks_and_temp_are_always_cleaned() {
+            let sandbox = create_empty_sandbox();
+            let engine = create_engine(&sandbox);
+            engine.clean_stale_cache_after_run("7 days").await.unwrap();
+
+            let state = stale_file(&engine, "states/task.json");
+            let lock = stale_file(&engine, "locks/task.lock");
+            let temp = stale_file(&engine, "temp/file");
+            tokio::time::advance(Duration::from_secs(3599)).await;
+            assert_eq!(
+                engine
+                    .clean_stale_cache_after_run("168 hours")
+                    .await
+                    .unwrap(),
+                (2, 6)
+            );
+            assert!(!lock.exists() && !temp.exists());
+            assert!(state.exists());
+
+            tokio::time::advance(Duration::from_secs(1)).await;
+            assert_eq!(
+                engine.clean_stale_cache_after_run("7 days").await.unwrap(),
+                (1, 3)
+            );
+            assert!(!state.exists());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn shorter_lifetimes_take_effect_immediately_and_bound_the_interval() {
+            let sandbox = create_empty_sandbox();
+            let engine = create_engine(&sandbox);
+            engine.clean_stale_cache_after_run("7 days").await.unwrap();
+            let state = stale_file(&engine, "states/task.json");
+            assert!(
+                engine
+                    .clean_stale_cache_after_run("not a duration")
+                    .await
+                    .is_err()
+            );
+            engine
+                .clean_stale_cache_after_run("5 minutes")
+                .await
+                .unwrap();
+            assert!(!state.exists());
+
+            let state = stale_file(&engine, "states/task.json");
+            tokio::time::advance(Duration::from_secs(299)).await;
+            engine
+                .clean_stale_cache_after_run("5 minutes")
+                .await
+                .unwrap();
+            assert!(state.exists());
+            tokio::time::advance(Duration::from_secs(1)).await;
+            engine
+                .clean_stale_cache_after_run("5 minutes")
+                .await
+                .unwrap();
+            assert!(!state.exists());
+        }
+
+        #[tokio::test]
+        async fn independent_roots_and_size_budgets_trigger_full_sweeps() {
+            let a = create_empty_sandbox();
+            let b = create_empty_sandbox();
+            let first = create_engine(&a);
+            let second = create_engine(&b);
+            first.clean_stale_cache_after_run("7 days").await.unwrap();
+            let state = stale_file(&second, "states/task.json");
+            second.clean_stale_cache_after_run("7 days").await.unwrap();
+            assert!(!state.exists());
+
+            let mut context = CacheContext::new(a.path());
+            std::sync::Arc::make_mut(&mut context.cache_config)
+                .cas
+                .max_size = Some("1gb".into());
+            let limited = CacheEngine::new(context).unwrap();
+            for _ in 0..2 {
+                let state = stale_file(&limited, "states/task.json");
+                limited.clean_stale_cache_after_run("7 days").await.unwrap();
+                assert!(!state.exists());
+            }
+        }
+
+        #[tokio::test]
+        async fn retries_after_a_backend_fails_even_if_other_cleanup_succeeded() {
+            let sandbox = create_empty_sandbox();
+            let engine = create_engine_with_backends(&sandbox);
+            let objects = engine.cache_dir.join("objects");
+            let saved = engine.cache_dir.join("saved");
+            std::fs::rename(&objects, &saved).unwrap();
+            std::fs::write(&objects, b"not a directory").unwrap();
+            stale_file(&engine, "states/first.json");
+            assert_eq!(
+                engine.clean_stale_cache_after_run("7 days").await.unwrap(),
+                (1, 3)
+            );
+
+            std::fs::remove_file(&objects).unwrap();
+            std::fs::rename(&saved, &objects).unwrap();
+            let next = stale_file(&engine, "states/next.json");
+            engine.clean_stale_cache_after_run("7 days").await.unwrap();
+            assert!(!next.exists());
+        }
+
+        #[test]
+        fn overlapping_requests_share_a_sweep_and_retry_an_interrupted_one() {
+            // Hold the single blocking thread so the first sweep pauses at
+            // manifest eviction, after it has finished scanning state files.
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .max_blocking_threads(1)
+                .build()
+                .unwrap();
+
+            runtime.block_on(async {
+                for cancel in [false, true] {
+                    let sandbox = create_empty_sandbox();
+                    let engine = create_engine_with_backends(&sandbox);
+                    let (release, wait) = tokio::sync::oneshot::channel();
+                    let blocker = tokio::task::spawn_blocking(move || wait.blocking_recv());
+                    let mut first = Box::pin(engine.clean_stale_cache_after_run("7 days"));
+                    tokio::select! {
+                        biased;
+                        _ = &mut first => panic!("sweep finished before manifest eviction"),
+                        _ = std::future::ready(()) => {}
+                    }
+
+                    let state = stale_file(&engine, "states/next.json");
+                    let mut second = Box::pin(engine.clean_stale_cache_after_run("7 days"));
+                    tokio::select! {
+                        biased;
+                        _ = &mut second => panic!("second request did not wait for the sweep"),
+                        _ = std::future::ready(()) => {}
+                    }
+                    assert!(state.exists());
+                    if cancel {
+                        drop(first);
+                        release.send(()).unwrap();
+                    } else {
+                        release.send(()).unwrap();
+                        first.await.unwrap();
+                    }
+                    blocker.await.unwrap().unwrap();
+                    second.await.unwrap();
+                    assert_eq!(state.exists(), !cancel);
+                }
+            });
         }
 
         #[tokio::test(flavor = "multi_thread")]

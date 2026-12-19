@@ -51,6 +51,29 @@ fn do_build(c: &mut Criterion, max: u16, label: &str, sandbox: Sandbox) {
     group.finish();
 }
 
+// Use a fresh cache engine per query, like separate CLI invocations. Only
+// the graph on disk is warm, not the in-process file hash memo.
+fn load_graphs_cached_1000(c: &mut Criterion) {
+    let sandbox = create_simple_workspace(1000);
+    let mocker = WorkspaceMocker::new(sandbox.path()).load_default_configs();
+    let runtime = Runtime::new().unwrap();
+    let load = async || {
+        let builder = WorkspaceBuilder::new_with_cache(mocker.mock_workspace_builder_context())
+            .await
+            .unwrap();
+
+        handle_unwrap(builder.build().await);
+    };
+
+    runtime.block_on(load());
+
+    let mut group = c.benchmark_group("WorkspaceBuilder");
+    group.bench_function(id(1000, "load_graphs_cached"), |b| {
+        b.to_async(&runtime).iter(load)
+    });
+    group.finish();
+}
+
 // Build the graphs and then expand every project and task,
 // as `moon ci`, `moon check`, and `moon query` do
 fn do_expand_all(c: &mut Criterion, max: u16) {
@@ -156,6 +179,7 @@ criterion_group!(
     limit_100,
     limit_1000,
     limit_5000,
+    load_graphs_cached_1000,
     chained_limit_1000,
     chained_limit_5000,
     focus_chained_1000,

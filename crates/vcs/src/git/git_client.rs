@@ -7,15 +7,17 @@ use crate::changed_files::*;
 use crate::git::common::create_command;
 use crate::vcs::{Vcs, VcsHookEnvironment};
 use async_trait::async_trait;
+use gix::remote::Direction;
 use gix::repository::Kind;
 use miette::IntoDiagnostic;
+use moon_common::is_daemon_env;
 use moon_common::path::{
     PathExt, RelativePathBuf, WorkspaceRelativePath, WorkspaceRelativePathBuf, clean_components,
     locate_config_dir,
 };
 use moon_process::{Arg, Command, find_command_on_path, output_to_trimmed_string};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tokio::sync::OnceCell;
 use tokio::task::JoinSet;
 use tracing::{debug, warn};
@@ -67,6 +69,10 @@ pub struct Git {
     /// checkout cannot change while a run is in progress, and rebuilding
     /// the map is expensive when many files have changed.
     changed_files_cache: OnceCell<ChangedFiles>,
+
+    /// Whether the `git` binary exists. Checked at most once, as it checks
+    /// every directory on `PATH`, and this is checked multiple times per task.
+    has_binary: OnceLock<bool>,
 }
 
 impl Git {
@@ -127,6 +133,8 @@ impl Git {
                         worktree.type_of = GitTreeType::Worktree;
                     }
                 };
+
+                worktree.repository = Some(repo.clone().into_sync()).into();
 
                 // Only enumerate submodules when a `.gitmodules` file exists
                 // in the working tree. Without one, gix falls back to resolving
@@ -213,6 +221,7 @@ impl Git {
             workspace_root: workspace_root.to_path_buf(),
             worktree: Arc::new(worktree),
             changed_files_cache: OnceCell::new(),
+            has_binary: OnceLock::new(),
         })
     }
 
@@ -228,6 +237,69 @@ impl Git {
         command.cwd(&self.workspace_root);
 
         command
+    }
+
+    /// Return the repository if refs and config can be read from it, without
+    /// running a `git` command for each. Otherwise the command must be ran, as:
+    ///
+    /// - Git refuses to use a repository owned by another user, unless it's
+    ///   a `safe.directory`, while gix only reduces its trust.
+    /// - Refs may be stored in another format (reftable).
+    fn get_readable_repository(&self) -> Option<gix::Repository> {
+        let repo = self.worktree.open_repository()?;
+
+        let has_ref_files = repo
+            .config_snapshot()
+            .string("extensions.refStorage")
+            .is_none();
+
+        (has_ref_files && repo.git_dir_trust() == gix::sec::Trust::Full).then_some(repo)
+    }
+
+    /// Return the checked out branch, or an empty string if HEAD is detached.
+    fn read_local_branch(&self) -> Option<String> {
+        let repo = self.get_readable_repository()?;
+        let head = repo.head().ok()?;
+
+        match head.referent_name() {
+            Some(name) => name
+                .as_bstr()
+                .strip_prefix(b"refs/heads/")
+                .map(|name| String::from_utf8_lossy(name).into_owned()),
+            None => Some(String::new()),
+        }
+    }
+
+    /// Return the commit of HEAD, or an empty string if there are no commits.
+    fn read_local_branch_revision(&self) -> Option<String> {
+        let repo = self.get_readable_repository()?;
+        let head = repo.head().ok()?;
+
+        if head.is_unborn() {
+            return Some(String::new());
+        }
+
+        head.id().map(|id| id.to_string())
+    }
+
+    /// Return the slug of a remote, or an inner `None` if the remote doesn't exist.
+    fn read_remote_slug(&self, remote: &str) -> Option<Option<String>> {
+        let mut repo = self.get_readable_repository()?;
+
+        // The config is only read when opening the repository
+        if is_daemon_env() {
+            repo.reload().ok()?;
+        }
+
+        match repo.try_find_remote(remote) {
+            Some(remote) => {
+                let remote = remote.ok()?;
+                let url = remote.url(Direction::Fetch)?.to_bstring();
+
+                extract_repository_slug(&url.to_string()).map(Some)
+            }
+            None => Some(None),
+        }
     }
 
     fn get_all_trees(&self) -> Vec<Arc<GitTree>> {
@@ -249,7 +321,7 @@ impl Git {
     }
 
     /// Return the submodule that contains the path, otherwise the worktree.
-    fn get_tree_for_path(&self, path: &Path) -> &GitTree {
+    fn get_tree_for_path(&self, path: &Path) -> &Arc<GitTree> {
         self.submodules
             .iter()
             .find(|submodule| path.starts_with(&submodule.work_dir))
@@ -357,6 +429,10 @@ impl Git {
 #[async_trait]
 impl Vcs for Git {
     async fn get_local_branch(&self) -> miette::Result<String> {
+        if let Some(branch) = self.read_local_branch() {
+            return Ok(branch);
+        }
+
         let output = if self.is_version_supported(">=2.22.0").await? {
             self.create_command(["branch", "--show-current"])
                 .exec_capture_output()
@@ -371,6 +447,10 @@ impl Vcs for Git {
     }
 
     async fn get_local_branch_revision(&self) -> miette::Result<String> {
+        if let Some(revision) = self.read_local_branch_revision() {
+            return Ok(revision);
+        }
+
         let mut command = self.create_command(["rev-parse", "--verify", "--quiet", "HEAD"]);
         command.set_error_on_nonzero(false);
 
@@ -409,12 +489,20 @@ impl Vcs for Git {
         &self,
         dir: &WorkspaceRelativePath,
     ) -> miette::Result<Vec<WorkspaceRelativePathBuf>> {
+        let candidates = self.get_file_tree_candidates(dir).await?;
+
+        Ok(candidates
+            .into_iter()
+            .filter(|path| path.to_logical_path(&self.workspace_root).is_file())
+            .collect())
+    }
+
+    async fn get_file_tree_candidates(
+        &self,
+        dir: &WorkspaceRelativePath,
+    ) -> miette::Result<Vec<WorkspaceRelativePathBuf>> {
         let abs_dir = dir.to_logical_path(&self.workspace_root);
-        let tree = self
-            .submodules
-            .iter()
-            .find(|submodule| abs_dir.starts_with(&submodule.work_dir))
-            .unwrap_or(&self.worktree);
+        let tree = self.get_tree_for_path(&abs_dir);
         let target_dir = abs_dir.relative_to(&tree.work_dir).into_diagnostic()?;
 
         // git ls-files does not recurse into submodules. Query each submodule
@@ -424,19 +512,17 @@ impl Vcs for Git {
             if submodule.work_dir != tree.work_dir && submodule.work_dir.starts_with(&abs_dir) {
                 let submodule = Arc::clone(submodule);
                 subtrees.spawn(async move {
-                    submodule
-                        .exec_ls_files(WorkspaceRelativePath::new("."))
-                        .await
+                    submodule.list_files(WorkspaceRelativePath::new(".")).await
                 });
             }
         }
 
-        let mut paths = tree.exec_ls_files(&target_dir).await?;
+        let mut paths = tree.list_files(&target_dir).await?;
         while let Some(result) = subtrees.join_next().await {
             paths.extend(result.into_diagnostic()??);
         }
 
-        let mut new_paths = vec![];
+        let mut new_paths = Vec::with_capacity(paths.len());
 
         for path in paths {
             new_paths.push(path.relative_to(&self.workspace_root).into_diagnostic()?);
@@ -451,6 +537,12 @@ impl Vcs for Git {
 
     async fn get_repository_slug(&self) -> miette::Result<String> {
         for candidate in &self.remote_candidates {
+            match self.read_remote_slug(candidate) {
+                Some(Some(slug)) => return Ok(slug),
+                Some(None) => continue,
+                None => {}
+            };
+
             if let Ok(output) = self
                 .create_command(["remote", "get-url", candidate])
                 .exec_capture_output()
@@ -694,7 +786,11 @@ impl Vcs for Git {
     }
 
     fn is_enabled(&self) -> bool {
-        self.worktree.git_dir.exists() && find_command_on_path("git").is_some()
+        // The repository may be created after loading, like while the daemon is running
+        self.worktree.git_dir.exists()
+            && *self
+                .has_binary
+                .get_or_init(|| find_command_on_path("git").is_some())
     }
 
     fn is_ignored(&self, file: &Path) -> bool {
@@ -706,6 +802,12 @@ impl Vcs for Git {
     }
 
     async fn is_shallow_checkout(&self) -> miette::Result<bool> {
+        if let Some(repo) = self.get_readable_repository()
+            && let Ok(shallow) = repo.is_shallow()
+        {
+            return Ok(shallow);
+        }
+
         let result = if self.is_version_supported(">=2.15.0").await? {
             let output = self
                 .create_command(["rev-parse", "--is-shallow-repository"])

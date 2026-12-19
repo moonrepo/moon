@@ -75,9 +75,9 @@ impl WorkspaceGraph {
     // Use the unexpanded project, as expanding may recursively call
     // `query`, which runs into a deadlock!
     fn get_task_parent_project(&self, task: &Task) -> miette::Result<Option<&Project>> {
-        Ok(match task.target.get_project_id() {
-            Ok(project_id) => Some(self.projects.get_unexpanded(project_id)?),
-            Err(_) => None,
+        Ok(match task.target.find_project_id() {
+            Some(project_id) => Some(self.projects.get_unexpanded(project_id)?),
+            None => None,
         })
     }
 
@@ -90,7 +90,7 @@ impl WorkspaceGraph {
                 Condition::Field { field, .. } => {
                     let result = match field {
                         Field::Project(ids) => {
-                            if let Ok(project_id) = task.target.get_project_id() {
+                            if let Some(project_id) = task.target.find_project_id() {
                                 if condition.matches(ids, project_id)? {
                                     Ok(true)
                                 } else if let Some(project) = self.get_task_parent_project(task)?

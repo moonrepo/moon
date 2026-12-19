@@ -5,6 +5,7 @@ use moon_action_context::ActionContext;
 use moon_app_context::AppContext;
 use moon_common::{color, is_ci};
 use moon_pdk_api::SyncProjectInput;
+use moon_project::Project;
 use moon_workspace_graph::WorkspaceGraph;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
@@ -54,6 +55,17 @@ pub async fn sync_project(
         );
 
         return Ok(ActionStatus::Skipped);
+    }
+
+    // Most toolchains and extensions don't sync projects, and when none
+    // do, there's nothing to lock or collect
+    if !has_project_syncers(&app_context, &project).await? {
+        debug!(
+            project_id = project_id.as_str(),
+            "Skipping project sync because no toolchains or extensions sync projects"
+        );
+
+        return Ok(ActionStatus::Passed);
     }
 
     debug!("Syncing project {}", color::id(project_id));
@@ -140,4 +152,24 @@ pub async fn sync_project(
     }
 
     Ok(ActionStatus::Passed)
+}
+
+async fn has_project_syncers(app_context: &AppContext, project: &Project) -> miette::Result<bool> {
+    for toolchain in app_context
+        .toolchain_registry
+        .load_many(project.get_enabled_toolchains())
+        .await?
+    {
+        if toolchain.has_func("sync_project").await {
+            return Ok(true);
+        }
+    }
+
+    for extension in app_context.extension_registry.load_all().await? {
+        if extension.has_func("sync_project").await {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
 }

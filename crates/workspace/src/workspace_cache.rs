@@ -1,18 +1,23 @@
+use crate::projects_builder::ProjectSource;
 use crate::workspace_builder::WorkspaceBuilderContext;
 use miette::IntoDiagnostic;
+use moon_async_utils::run_pooled_blocking_tasks;
 use moon_blob::Blob;
 use moon_cache::{CacheEngine, ContentHash, cache_item};
 use moon_common::path::{PathExt, WorkspaceRelativePathBuf};
 use moon_common::{Id, is_docker};
+use moon_config::ProjectConfig;
 use moon_env_var::GlobalEnvBag;
 use moon_hash::{ContentHasher, Digest, fingerprint};
 use moon_pdk_api::VirtualPath;
+use rustc_hash::FxHashMap;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use starbase_utils::glob::{self, GlobWalkOptions};
 use starbase_utils::json::serde_json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tracing::trace;
 
 cache_item!(
@@ -33,14 +38,15 @@ cache_item!(
 fingerprint!(
     #[derive(Debug)]
     pub struct WorkspaceGraphFingerprint<'graph> {
-        // Project sources derived from the workspace graph builder.
-        projects: BTreeMap<&'graph Id, &'graph WorkspaceRelativePathBuf>,
-
         // Environment variables required for cache invalidation.
         env: BTreeMap<String, String>,
 
+        // Pkl can import other modules without changing the project file.
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        evaluated_configs: BTreeMap<WorkspaceRelativePathBuf, ContentHash>,
+
         // Versions of the extension plugins that may extend the graph.
-        extensions: BTreeMap<&'graph Id, &'graph String>,
+        extensions: BTreeMap<Id, String>,
 
         // The graph stores absolute file paths, which breaks moon when
         // running tasks inside and outside of a container at the same time.
@@ -51,8 +57,17 @@ fingerprint!(
         // files required for cache invalidation.
         inputs: BTreeMap<WorkspaceRelativePathBuf, String>,
 
+        // Only these hashes can be discarded if a plugin changes its input
+        // list. A project config or toolchain manifest may also be a plugin input.
+        #[serde(skip)]
+        plugin_only: Vec<WorkspaceRelativePathBuf>,
+
+        // Sorted before applying ID overrides, which are covered by config
+        // hashes. Multiple sources may share an inferred ID.
+        projects: &'graph [ProjectSource],
+
         // Versions of the toolchain plugins that may extend the graph.
-        toolchains: BTreeMap<&'graph Id, &'graph String>,
+        toolchains: BTreeMap<Id, String>,
 
         // Version of the moon CLI. We need to include this so that the graph
         // cache is invalidated between each release, otherwise internal Rust
@@ -70,8 +85,10 @@ fingerprint!(
 impl Default for WorkspaceGraphFingerprint<'_> {
     fn default() -> Self {
         WorkspaceGraphFingerprint {
-            projects: BTreeMap::default(),
+            projects: &[],
             inputs: BTreeMap::default(),
+            plugin_only: vec![],
+            evaluated_configs: BTreeMap::new(),
             env: BTreeMap::default(),
             in_docker: is_docker(),
             extensions: BTreeMap::default(),
@@ -84,21 +101,35 @@ impl Default for WorkspaceGraphFingerprint<'_> {
     }
 }
 
-impl<'graph> WorkspaceGraphFingerprint<'graph> {
-    pub fn add_projects(&mut self, projects: &'graph BTreeMap<Id, WorkspaceRelativePathBuf>) {
-        self.projects.extend(projects.iter());
+impl WorkspaceGraphFingerprint<'_> {
+    pub(crate) fn create_hasher(&self) -> miette::Result<ContentHasher> {
+        let mut hasher = ContentHasher::new("workspace-graph");
+        hasher.hash_content(self)?;
+
+        Ok(hasher)
     }
 
-    pub fn add_inputs(&mut self, inputs: BTreeMap<WorkspaceRelativePathBuf, String>) {
-        self.inputs.extend(inputs);
-    }
+    /// After extending the graph, refresh just the plugin inputs. Keep the
+    /// exact config hashes that were used to locate and build the projects.
+    pub(crate) async fn refresh_plugin_inputs(
+        &mut self,
+        context: &WorkspaceBuilderContext,
+        paths: &BTreeSet<WorkspaceRelativePathBuf>,
+    ) -> miette::Result<()> {
+        for path in self.plugin_only.drain(..) {
+            self.inputs.remove(&path);
+        }
 
-    pub fn add_extension_versions(&mut self, versions: &'graph BTreeMap<Id, String>) {
-        self.extensions.extend(versions.iter());
-    }
+        self.plugin_only.extend(
+            paths
+                .iter()
+                .filter(|path| !self.inputs.contains_key(*path))
+                .cloned(),
+        );
+        self.inputs
+            .extend(hash_input_paths(context, self.plugin_only.clone()).await?);
 
-    pub fn add_toolchain_versions(&mut self, versions: &'graph BTreeMap<Id, String>) {
-        self.toolchains.extend(versions.iter());
+        Ok(())
     }
 
     pub fn set_workspace_root(&mut self, root: &Path) {
@@ -147,14 +178,35 @@ pub fn map_plugin_input_paths(
 /// the result, so that file existence contributes to the hash.
 async fn hash_input_paths(
     context: &WorkspaceBuilderContext,
-    paths: BTreeSet<WorkspaceRelativePathBuf>,
+    paths: Vec<WorkspaceRelativePathBuf>,
 ) -> miette::Result<BTreeMap<WorkspaceRelativePathBuf, String>> {
-    let paths = paths.into_iter().collect::<Vec<_>>();
-
-    context
+    // The loader probes for existence, while hashing only returns regular
+    // files. A directory named moon.yml must still take precedence over
+    // moon.toml and produce the usual config read error.
+    let names = context.config_loader.get_project_file_names();
+    let non_files = Arc::new(Mutex::new(Vec::new()));
+    let found = Arc::clone(&non_files);
+    let mut inputs = context
         .cache_engine
-        .hash_files(&context.workspace_root, &paths)
-        .await
+        .file_hasher
+        .hash_files_with_filter(&context.workspace_root, paths, move |path, metadata| {
+            if metadata.is_some_and(|meta| !meta.is_file())
+                && path
+                    .file_name()
+                    .is_some_and(|name| names.iter().any(|candidate| name == candidate))
+            {
+                found.lock().unwrap().push(path.to_owned());
+            }
+
+            Ok(true)
+        })
+        .await?;
+
+    for path in non_files.lock().unwrap().drain(..) {
+        inputs.insert(path, "non-file".into());
+    }
+
+    Ok(inputs)
 }
 
 /// Tasks may only be inherited when a file exists within a project
@@ -163,7 +215,7 @@ async fn hash_input_paths(
 /// path is returned, as missing files are omitted when hashing.
 fn get_inherited_by_paths(
     context: &WorkspaceBuilderContext,
-    projects: &BTreeMap<Id, WorkspaceRelativePathBuf>,
+    projects: &[ProjectSource],
 ) -> BTreeSet<WorkspaceRelativePathBuf> {
     let file_names = context
         .inherited_tasks
@@ -177,7 +229,7 @@ fn get_inherited_by_paths(
     let mut paths = BTreeSet::default();
 
     for file_name in file_names {
-        for source in projects.values() {
+        for (_, source) in projects {
             paths.insert(source.join(file_name));
         }
     }
@@ -185,18 +237,101 @@ fn get_inherited_by_paths(
     paths
 }
 
-/// Create a hasher for the current workspace, derived from project
+/// All supported names contribute to invalidation, including configs
+/// shadowed by a higher-priority extension.
+fn get_config_paths(
+    context: &WorkspaceBuilderContext,
+    projects: &[ProjectSource],
+) -> miette::Result<BTreeSet<WorkspaceRelativePathBuf>> {
+    let loader = &context.config_loader;
+    let names = loader.get_project_file_names();
+    let mut paths = BTreeSet::new();
+
+    for (_, source) in projects {
+        paths.extend(names.iter().map(|name| source.join(name)));
+    }
+
+    let ext_glob = loader.get_ext_glob();
+
+    for file in glob::walk_fast_with_options(
+        &loader.dir,
+        [&format!("*.{ext_glob}"), &format!("tasks/**/*.{ext_glob}")],
+        GlobWalkOptions::default().cache().log_results(),
+    )? {
+        paths.insert(
+            file.relative_to(&context.workspace_root)
+                .into_diagnostic()?,
+        );
+    }
+
+    Ok(paths)
+}
+
+/// Configs located by the fingerprint pass, keyed by project source.
+/// Only Pkl needs to be evaluated before deciding whether the graph is a hit.
+#[derive(Default)]
+pub(crate) struct ProjectConfigs {
+    pub files: FxHashMap<WorkspaceRelativePathBuf, PathBuf>,
+    pub evaluated: FxHashMap<WorkspaceRelativePathBuf, ProjectConfig>,
+}
+
+async fn locate_project_configs(
+    context: Arc<WorkspaceBuilderContext>,
+    fingerprint: &mut WorkspaceGraphFingerprint<'_>,
+) -> miette::Result<ProjectConfigs> {
+    let mut configs = ProjectConfigs::default();
+    let names = context.config_loader.get_project_file_names();
+    let mut pkl = vec![];
+
+    for (_, source) in fingerprint.projects {
+        // Use the loader's precedence order, not the sorted hash keys.
+        if let Some(name) = names
+            .iter()
+            .find(|name| fingerprint.inputs.contains_key(&source.join(name)))
+        {
+            let file = context.workspace_root.join(source.as_str()).join(name);
+
+            if name == "moon.pkl" {
+                pkl.push((source.clone(), file.clone()));
+            }
+
+            configs.files.insert(source.clone(), file);
+        }
+    }
+
+    run_pooled_blocking_tasks(
+        pkl,
+        move |(source, file)| {
+            let config = context
+                .config_loader
+                .load_project_config_from_file(&context.workspace_root, Some(file))?;
+
+            Ok((source.clone(), config))
+        },
+        |(source, config)| {
+            fingerprint
+                .evaluated_configs
+                .insert(source.clone(), Digest::from_data(&config)?.hash);
+            configs.evaluated.insert(source, config);
+
+            Ok(())
+        },
+    )
+    .await?;
+
+    Ok(configs)
+}
+
+/// Create a fingerprint for the current workspace, derived from project
 /// sources, config and `inheritedBy` file contents, plugin input files
 /// (discovered while extending the graph during the previous build),
 /// plugin versions, and environment variables. Its hash is used to
-/// invalidate the cached workspace graph. The hasher is not stored as
-/// a manifest, as the hash may be regenerated before it's stored.
-pub async fn create_graph_cache_hasher(
+/// invalidate the cached workspace graph.
+pub(crate) async fn create_graph_fingerprint<'graph>(
     context: Arc<WorkspaceBuilderContext>,
-    projects: &BTreeMap<Id, WorkspaceRelativePathBuf>,
-    config_paths: BTreeSet<WorkspaceRelativePathBuf>,
-    plugin_input_paths: BTreeSet<WorkspaceRelativePathBuf>,
-) -> miette::Result<ContentHasher> {
+    projects: &'graph [ProjectSource],
+    plugin_input_paths: &BTreeSet<WorkspaceRelativePathBuf>,
+) -> miette::Result<(WorkspaceGraphFingerprint<'graph>, ProjectConfigs)> {
     let extension_context = Arc::clone(&context);
     let extension_handle = tokio::spawn(async move {
         let mut versions = BTreeMap::default();
@@ -214,8 +349,8 @@ pub async fn create_graph_cache_hasher(
     });
 
     let project_sources = projects
-        .values()
-        .map(|source| source.to_string())
+        .iter()
+        .map(|(_, source)| source.clone())
         .collect::<Vec<_>>();
 
     let toolchain_context = Arc::clone(&context);
@@ -230,7 +365,7 @@ pub async fn create_graph_cache_hasher(
 
                 // And in each project source directory
                 for source in &project_sources {
-                    paths.insert(WorkspaceRelativePathBuf::from(source).join(file_name));
+                    paths.insert(source.join(file_name));
                 }
             }
 
@@ -248,23 +383,29 @@ pub async fn create_graph_cache_hasher(
     let extension_versions = extension_handle.await.into_diagnostic()??;
     let (toolchain_paths, toolchain_versions) = toolchain_handle.await.into_diagnostic()??;
 
-    let mut all_paths = config_paths;
+    let mut all_paths = get_config_paths(&context, projects)?;
     all_paths.extend(toolchain_paths);
-    all_paths.extend(plugin_input_paths);
     all_paths.extend(get_inherited_by_paths(&context, projects));
+    let plugin_only = plugin_input_paths
+        .difference(&all_paths)
+        .cloned()
+        .collect::<Vec<_>>();
+    all_paths.extend(plugin_only.iter().cloned());
 
-    let mut fingerprint = WorkspaceGraphFingerprint::default();
-    fingerprint.add_projects(projects);
-    fingerprint.add_inputs(hash_input_paths(&context, all_paths).await?);
-    fingerprint.add_extension_versions(&extension_versions);
-    fingerprint.add_toolchain_versions(&toolchain_versions);
+    let mut fingerprint = WorkspaceGraphFingerprint {
+        projects,
+        plugin_only,
+        extensions: extension_versions,
+        toolchains: toolchain_versions,
+        inputs: hash_input_paths(&context, all_paths.into_iter().collect()).await?,
+        ..Default::default()
+    };
     fingerprint.gather_env();
     fingerprint.set_workspace_root(&context.workspace_root);
 
-    let mut hasher = ContentHasher::new("workspace-graph");
-    hasher.hash_content(&fingerprint)?;
+    let configs = locate_project_configs(context, &mut fingerprint).await?;
 
-    Ok(hasher)
+    Ok((fingerprint, configs))
 }
 
 /// Read the cached graph with the given digest from the actions storage, if

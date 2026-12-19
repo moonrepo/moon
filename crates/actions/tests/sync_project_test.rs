@@ -99,6 +99,29 @@ mod sync_project {
 
     #[serial_test::serial]
     #[tokio::test(flavor = "multi_thread")]
+    async fn doesnt_lock_when_nothing_syncs() {
+        let (sandbox, ws) = create_workspace();
+        let mut action = Action::default();
+
+        let status = sync_project(
+            &mut action,
+            ActionContext::default().into(),
+            ws.mock_app_context().into(),
+            ws.mock_workspace_graph().await.into(),
+            &SyncProjectNode {
+                project_id: Id::raw("a"),
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(status, ActionStatus::Passed);
+        assert!(action.operations.is_empty());
+        assert!(!sandbox.path().join(".moon/cache/locks").exists());
+    }
+
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
     async fn creates_a_snapshot() {
         let (sandbox, ws) = create_workspace();
         let mut action = Action::default();

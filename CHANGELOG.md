@@ -244,6 +244,8 @@
       transitively, when it's higher than their own, so that they don't hold those tasks back.
     - Persistent tasks, and tasks that other tasks only wait on to start, still start without a
       slot.
+  - Tasks that print a lot of output now make far fewer system calls, as their output is read and
+    written in larger chunks. A task that prints 10 MB makes about half as many.
 - **Affected**
   - Added an `affectedOnly` setting to file, glob, file group, and project task inputs (as an object
     field, or a URI query). When enabled, the input is only used to determine whether the task is

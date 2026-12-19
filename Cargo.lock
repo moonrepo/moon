@@ -9364,9 +9364,9 @@ dependencies = [
 
 [[package]]
 name = "starbase_console"
-version = "0.7.4"
+version = "0.7.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ba60fbe3d6f4a2d853c12b5cb574d08bf4c5bd4f0ff5746c9c66058ff388b2a"
+checksum = "b52409f3cf591b4fe2398380e013852985d980172e1a2639f06c9c0ebd718176"
 dependencies = [
  "crossterm",
  "futures-util",
@@ -9398,9 +9398,9 @@ dependencies = [
 
 [[package]]
 name = "starbase_process"
-version = "0.4.4"
+version = "0.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba3e39801fd48444658b9f134c7e4c8991ba2175e2206badfe0f4a4fb0547c2f"
+checksum = "6cb72c71de36ca3bc87b53222a0725891b6dc954a00a1112a0a64d6a6fd9d056"
 dependencies = [
  "bytes",
  "libc",
@@ -9464,9 +9464,9 @@ dependencies = [
 
 [[package]]
 name = "starbase_utils"
-version = "0.14.15"
+version = "0.14.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b2a936065a75222ca2d4fc24ac11e489d75add9df9644bbdedb718aa889cea3"
+checksum = "65375196935814fb7bc5131803c78fcee813e38885aa6154d56261213c46f885"
 dependencies = [
  "async-trait",
  "base64 0.23.1",

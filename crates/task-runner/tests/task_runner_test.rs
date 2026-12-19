@@ -730,6 +730,38 @@ mod task_runner {
                 }
 
                 #[tokio::test(flavor = "multi_thread")]
+                async fn saves_state_when_the_same_runner_executes_after_reusing_outputs() {
+                    let container = TaskRunnerContainer::new_os("runner", "copy-input").await;
+                    container.sandbox.enable_git();
+
+                    let node = container.create_action_node();
+                    let context = ActionContext::default();
+                    let mut runner = container.create_runner();
+
+                    create_container_input(&container, "before");
+
+                    runner.run_with_panic(&context, &node).await.unwrap();
+                    container.flush_storage().await;
+
+                    // Reuses the outputs, so the state isn't written
+                    runner.run_with_panic(&context, &node).await.unwrap();
+                    assert!(runner.state.reused_previous_outputs);
+
+                    create_container_input(&container, "after");
+
+                    let result = runner.run_with_panic(&context, &node).await.unwrap();
+
+                    assert_executed(&result);
+                    assert_eq!(read_container_output(&container), "after");
+
+                    // A new runner loads the state from the file
+                    assert_eq!(
+                        container.create_runner().cache.data.hash,
+                        result.hash.unwrap().to_string()
+                    );
+                }
+
+                #[tokio::test(flavor = "multi_thread")]
                 async fn recovers_from_a_truncated_state_file() {
                     let container = TaskRunnerContainer::new_os("runner", "copy-input").await;
                     container.sandbox.enable_git();

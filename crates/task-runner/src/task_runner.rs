@@ -206,6 +206,9 @@ impl<'task> TaskRunner<'task> {
         self.report.output_style = context.output_style.or(self.task.options.output_style);
         self.report.primary = is_primary;
 
+        // Only this run determines whether the state is saved, not a previous one
+        self.state.reused_previous_outputs = false;
+
         let result = self.internal_run(context, node).await;
 
         // Reusing the previous run's outputs changes nothing but the run time,

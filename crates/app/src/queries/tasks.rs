@@ -74,8 +74,11 @@ fn load_with_regex(
             continue;
         }
 
-        if let (Some(regex), Some(script)) = (&script_regex, &task.script)
-            && !regex.is_match(script)
+        if let Some(regex) = &script_regex
+            && task
+                .script
+                .as_ref()
+                .is_none_or(|script| !regex.is_match(script))
         {
             continue;
         }

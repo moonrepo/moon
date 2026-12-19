@@ -730,6 +730,43 @@ mod task_runner {
                 }
 
                 #[tokio::test(flavor = "multi_thread")]
+                async fn recovers_from_a_truncated_state_file() {
+                    let container = TaskRunnerContainer::new_os("runner", "copy-input").await;
+                    container.sandbox.enable_git();
+
+                    let node = container.create_action_node();
+
+                    create_container_input(&container, "before");
+
+                    container
+                        .create_runner()
+                        .run_with_panic(&ActionContext::default(), &node)
+                        .await
+                        .unwrap();
+
+                    let state_path = container
+                        .sandbox
+                        .path()
+                        .join(".moon/cache/states")
+                        .join(container.project_id.clone())
+                        .join("copy-input/lastRun.json");
+
+                    assert!(state_path.exists());
+
+                    // moon was killed while writing the file
+                    std::fs::write(&state_path, "").unwrap();
+
+                    container
+                        .create_runner()
+                        .run_with_panic(&ActionContext::default(), &node)
+                        .await
+                        .unwrap();
+
+                    assert_eq!(read_container_output(&container), "before");
+                    assert!(!std::fs::read_to_string(&state_path).unwrap().is_empty());
+                }
+
+                #[tokio::test(flavor = "multi_thread")]
                 async fn doesnt_reuse_previous_outputs_after_being_stopped() {
                     let container = TaskRunnerContainer::new_os("runner", "copy-input").await;
                     container.sandbox.enable_git();

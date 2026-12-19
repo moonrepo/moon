@@ -64,6 +64,67 @@ mod cache_item {
         assert_eq!(item.data.last_hash, "");
     }
 
+    #[test]
+    #[serial]
+    fn loads_defaults_when_invalid() {
+        for content in [
+            b"".as_slice(),
+            b"{\"lastHash\":\"abc",
+            b"{\"lastHash\":123}",
+            b"\xff\xfe",
+        ] {
+            let sandbox = create_empty_sandbox();
+            let path = sandbox.path().join("data.json");
+
+            std::fs::write(&path, content).unwrap();
+
+            let mut item = load_item(sandbox.path());
+
+            assert_eq!(item.data.last_hash, "");
+
+            // And can be saved over
+            item.data.last_hash = "xyz789".into();
+            item.save().unwrap();
+
+            assert_eq!(load_item(sandbox.path()).data.last_hash, "xyz789");
+        }
+    }
+
+    #[test]
+    #[serial]
+    fn creates_parent_dir_and_leaves_no_temp_files() {
+        let sandbox = create_empty_sandbox();
+        let dir = sandbox.path().join("a/b");
+
+        let mut item = CacheItem::<CommonCacheState>::load(dir.join("data.json")).unwrap();
+        item.data.last_hash = "xyz789".into();
+        item.save().unwrap();
+        item.save().unwrap();
+
+        let files = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+
+        assert_eq!(files, ["data.json"]);
+        assert_eq!(load_item(&dir).data.last_hash, "xyz789");
+    }
+
+    #[test]
+    #[serial]
+    fn removes_temp_file_when_saving_fails() {
+        let sandbox = create_empty_sandbox();
+        let path = sandbox.path().join("data.json");
+        let mut item = load_item(sandbox.path());
+
+        // A file can't replace a directory
+        std::fs::create_dir(&path).unwrap();
+        item.data.last_hash = "xyz789".into();
+
+        assert!(item.save().is_err());
+        assert_eq!(std::fs::read_dir(sandbox.path()).unwrap().count(), 1);
+    }
+
     mod off {
         use super::*;
 

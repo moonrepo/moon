@@ -17,8 +17,8 @@ been resolved, the daemon is enabled by default, and the Python, Ruby, and Nub t
 stable, joined by a new .NET toolchain. We've also reworked how far moon traverses the graph, added
 a layout graph of your toolchains' dependencies roots, made tasks affected by their manifests and
 lockfiles, and replaced the `mutex` task option with file, mutex, and semaphore locks. On top of all
-that, affected tracking is up to 100x faster, and building the project and task graphs is ~3x
-faster.
+that, affected tracking is up to 100x faster, building the project and task graphs is ~3x faster,
+and a fully cached run is over 3x faster.
 
 As a major release, v3 includes breaking changes. Most configuration changes can be migrated
 automatically with the new [`moon migrate v3`](/docs/commands/migrate/v3) command, and the rest are
@@ -673,7 +673,8 @@ in our 1,000 project benchmark went from 500ms to 310ms, and builds that took ov
 went from 11 to 1 (across 400 builds). On top of that:
 
 - Git information (the branch, revision, and repository) is loaded in the background while the
-  graphs are built, instead of one command after another once they were built.
+  graphs are built, instead of one command after another once they were built. It's also read from
+  the repository directly, [instead of running `git`](#system-calls).
 - Projects and tasks are moved into the final graphs, instead of being cloned.
 - Dependency cycles are checked once per scope partition, after all relationships have been added,
   instead of once for every relationship.
@@ -686,6 +687,50 @@ inherited from, instead of a copy of each config, data that's only needed while 
 is no longer cached, and task options are omitted when they're the default value. The cache is also
 written atomically, so if moon is interrupted while saving it, the next run rebuilds the graphs,
 instead of loading an outdated one.
+
+### System calls
+
+When every task is cached, moon has nothing to run, so what's left is the cost of finding that out:
+listing files, checking whether they changed, and reading state. We audited the system calls behind
+that work, and a fully cached run now makes **86% fewer** of them, and is **over 3x faster**.
+
+We measured this in a workspace with 200 projects, 600 tasks, and 5,000 files, with the daemon
+disabled, and compared against the first v3 alpha. System calls were counted on Linux, for moon and
+every process it started, while times were measured on macOS.
+
+| Fully cached run of 600 tasks | Before    | After   |
+| ----------------------------- | --------- | ------- |
+| System calls                  | 1,417,000 | 197,000 |
+| `git` processes               | ~220      | 1       |
+| CPU time                      | 8.2s      | 2.6s    |
+| Elapsed time                  | 1.48s     | 0.44s   |
+
+Surprisingly, 85% of those system calls weren't made by moon itself, but by `git ls-files`, which
+moon ran for every project to list the files that its tasks' inputs may match. With the options we
+used, Git checks every file in the _repository_, even when asked about a single project, so the cost
+was the number of projects multiplied by the number of files. moon now reads the Git index and walks
+the project's directory itself, without entering ignored directories.
+
+The branch, revision, remote, and whether the checkout is shallow are also read directly, instead of
+with a command each, so `git status` is the only Git command left in this run. Small runs benefit
+too, as a single cached task went from 224ms to 119ms. If the repository can't be read this way,
+moon falls back to running `git`.
+
+We also reduced the work that moon does itself:
+
+- Each input file is checked once per task, instead of 4 times. For 8 tasks that share 1,000 files,
+  that's 8,000 checks instead of 32,000. Files are also only read once when multiple tasks hash them
+  at the same time.
+- Most project configs are no longer parsed when the cached workspace graph is still valid. Along
+  with the Git changes, [`moon query projects`](/docs/commands/query/projects) uses 45% less CPU
+  time in this workspace.
+- When archiving a task's outputs, its output globs are walked once instead of 3 times, and each
+  file's metadata is read once instead of 4 times.
+- The [daemon](/docs/guides/daemon) now removes stale caches at most once an hour, instead of after
+  every run, unless [`cache.cas.maxSize`](/docs/config/workspace#maxsize) is configured. With 500
+  cached tasks, the daemon makes 55% fewer system calls across 3 runs.
+- A task's state is no longer written again when it reuses the outputs of its previous run, and
+  projects are only locked while syncing when a toolchain or extension syncs projects.
 
 ## Other changes
 

@@ -336,6 +336,9 @@
 - **Daemon**
   - The daemon has been stabilized and is now enabled by default. If you run into any issues, simply
     set `daemon = false` in your `.moon/workspace.config`.
+  - The daemon no longer writes its logs twice, to its log file and to a standard error that nothing
+    reads, and its console no longer wakes up every 100ms while idle. Running `moon daemon server`
+    directly still prints its logs.
 - **Docker**
   - `moon docker prune` now places the focused projects of the scaffold into the layout graph, and
     prunes each dependencies root that they belong to, instead of locating roots itself. Unfocused
@@ -514,6 +517,9 @@
 - Fixed an issue where a task's `options.cacheLifetime` started again from every cache hit, so a
   task that was cached more often than its lifetime never became stale. The lifetime now starts when
   the outputs were created or restored.
+- Fixed an issue where a task would always fail with "Failed to parse JSON" if moon was killed while
+  writing its `lastRun.json`, until the file was deleted. An invalid file is now treated as missing,
+  and an interrupted write no longer leaves a partial file.
 - Fixed an issue where a task could be a cache hit with stale outputs when another task in the same
   run created files that it hashes, like a code generator in the same project that writes untracked
   files. Files covered by glob inputs were listed once per project and process,

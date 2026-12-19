@@ -10,6 +10,7 @@ use moon_app::commands::query::QueryCommands;
 use moon_app::commands::sync::SyncCommands;
 use moon_app::commands::toolchain::ToolchainCommands;
 use moon_app::{Cli, Commands, MoonSession, commands};
+use moon_common::is_daemon_env;
 #[cfg(unix)]
 use moon_console::ConsoleError;
 use moon_env_var::GlobalEnvBag;
@@ -186,6 +187,7 @@ pub async fn run_cli(args: Vec<OsString>) -> MainResult {
         filter_modules: get_tracing_modules(),
         log_env: "STARBASE_LOG".into(), // Don't conflict with proto
         log_file: cli.log_file.clone(),
+        log_stderr: !is_daemon_env(),
         otel: OtelOptions {
             enabled: cli.otel,
             logs_enabled: cli.otel_logs,

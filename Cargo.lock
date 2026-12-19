@@ -5489,7 +5489,7 @@ dependencies = [
 
 [[package]]
 name = "moon_cli"
-version = "3.0.0-alpha.1"
+version = "3.0.0-alpha.2"
 dependencies = [
  "clap",
  "extism",

@@ -78,6 +78,37 @@ mod query_affected {
     }
 
     #[test]
+    fn includes_project_dependents_for_workspace_task_input() {
+        let sandbox = create_query_sandbox();
+
+        sandbox.create_file(
+            "lib/moon.yml",
+            "tasks:\n  build:\n    command: noop\n    inputs: ['/shared.txt']\n",
+        );
+        sandbox.create_file("app/moon.yml", "dependsOn: [lib]\n");
+        sandbox.create_file("consumer/moon.yml", "dependsOn: [app]\n");
+
+        let query = |depth: &str| {
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.args(["query", "affected", "--dependents", depth])
+                    .write_stdin("shared.txt\n");
+            });
+
+            serde_json::from_str::<Affected>(assert.stdout().trim()).unwrap()
+        };
+
+        let direct = query("direct");
+        assert_eq!(direct.projects["lib"].distance, 0);
+        assert_eq!(direct.projects["app"].distance, 1);
+        assert!(direct.projects["app"].dependencies.contains("lib"));
+        assert!(!direct.projects.contains_key("consumer"));
+
+        let deep = query("deep");
+        assert_eq!(deep.projects["consumer"].distance, 2);
+        assert!(deep.projects["consumer"].dependencies.contains("app"));
+    }
+
+    #[test]
     fn includes_dependents_with_dependency_state() {
         let sandbox = create_query_sandbox();
 

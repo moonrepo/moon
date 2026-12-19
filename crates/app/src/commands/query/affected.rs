@@ -30,8 +30,9 @@ pub async fn affected(session: MoonSession, args: QueryAffectedArgs) -> SessionR
     );
     affected_tracker.set_ci_check(is_ci());
     affected_tracker.set_depth(args.dependents);
-    affected_tracker.track_projects().await?;
+    // Track tasks first so their owners can seed the project traversal.
     affected_tracker.track_tasks().await?;
+    affected_tracker.track_projects().await?;
 
     let affected = affected_tracker.build();
 

@@ -271,6 +271,32 @@ mod query_tasks {
     }
 
     #[test]
+    fn can_filter_by_script() {
+        let sandbox = create_query_sandbox();
+
+        sandbox.create_file(
+            "tasks/moon.yml",
+            r#"tasks:
+  build:
+    script: 'echo bundle'
+  test:
+    script: 'echo test'
+  lint:
+    command: 'echo bundle'
+"#,
+        );
+
+        let assert = sandbox.run_bin(|cmd| {
+            cmd.arg("query").arg("tasks").args(["--script", "bundle"]);
+        });
+
+        let json: QueryTasksResult = serde_json::from_str(assert.stdout().trim()).unwrap();
+
+        assert_eq!(extract_targets(&json), ["tasks:build"]);
+        assert_eq!(json.options.script.unwrap(), "bundle".to_string());
+    }
+
+    #[test]
     fn can_filter_by_toolchain() {
         // Projects sandbox doesn't have toolchains enabled
         let sandbox = create_tasks_sandbox();

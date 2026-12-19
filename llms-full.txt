@@ -9273,9 +9273,17 @@ Configures aspects of task running and the action pipeline.
 
 <HeadingApiLink to="/api/types/interface/PipelineConfig#autoCleanCache" />
 
-Automatically cleans cached artifacts older than [`cacheLifetime`](#cachelifetime) from the cache
-directory (`.moon/cache`) after every run. This is useful for keeping the cache directory lean.
-Defaults to `true`.
+Removes stale locks and temporary files after each successful pipeline. Defaults to `true`.
+
+With the daemon running, the first successful pipeline also cleans stale state files, manifests,
+blobs, and hash fingerprints. After a successful sweep, the daemon waits one hour or the configured
+[`cacheLifetime`](#cachelifetime), whichever is shorter. The next successful pipeline after that
+interval triggers another sweep. Expired entries can remain until then. Shortening the lifetime
+triggers a new sweep on the next successful pipeline.
+
+When [`cache.cas.maxSize`](#maxsize) is set, the daemon sweeps after every successful pipeline to
+enforce the size limit. Without a daemon, automatic cleanup only covers locks and temporary files.
+Run [`moon clean`](../commands/clean) at any time to clean stale entries immediately.
 
 ```yaml title=".moon/workspace.yml" {2}
 pipeline:
@@ -9286,9 +9294,10 @@ pipeline:
 
 <HeadingApiLink to="/api/types/interface/PipelineConfig#cacheLifetime" />
 
-The maximum lifetime of cached artifacts before they're marked as stale and automatically removed by
-the action pipeline. Defaults to "7 days". This field requires an integer and a timeframe unit that
-can be [parsed as a duration](https://docs.rs/humantime/2.1.0/humantime/fn.parse_duration.html).
+How long cached artifacts can go unused before they become eligible for
+[automatic cleanup](#autocleancache). Defaults to "7 days". This field requires an integer and a
+timeframe unit that can be
+[parsed as a duration](https://docs.rs/humantime/2.1.0/humantime/fn.parse_duration.html).
 
 ```yaml title=".moon/workspace.yml" {2}
 pipeline:
@@ -12456,11 +12465,11 @@ as follows:
 
 1. First, we gather changed files from the local checkout, which is typically
    `git status --porcelain --untracked-files` (from the `moon_process` module).
-2. Secondly, we gather all files from the project directory, using the
-   `git ls-files --full-name --cached --others --exclude-standard <path> --deduplicate`
-   command (also from the `moon_process` module), or by globbing the file system, based on the
-   [`hasher.walkStrategy`](../config/workspace#walkstrategy) setting. This command can also be ran
-   locally to verify the output.
+2. Secondly, we gather all files from the project directory, by reading the git index and walking
+   the directory (the `moon_vcs` module), or by globbing the file system, based on the
+   [`hasher.walkStrategy`](../config/workspace#walkstrategy) setting. The files are the same as
+   those listed by `git ls-files --cached --others --exclude-standard <path>`, which can be ran
+   locally to verify them.
 3. Lastly, all files from the previous 2 steps will be hashed natively by moon (as of v3, files are
    no longer hashed with the `git hash-object` command). This is what we use to generate moon's
    specific hash.
@@ -44024,8 +44033,8 @@ been resolved, the daemon is enabled by default, and the Python, Ruby, and Nub t
 stable, joined by a new .NET toolchain. We've also reworked how far moon traverses the graph, added
 a layout graph of your toolchains' dependencies roots, made tasks affected by their manifests and
 lockfiles, and replaced the `mutex` task option with file, mutex, and semaphore locks. On top of all
-that, affected tracking is up to 100x faster, and building the project and task graphs is ~3x
-faster.
+that, affected tracking is up to 100x faster, building the project and task graphs is ~3x faster,
+and a fully cached run is over 3x faster.
 
 As a major release, v3 includes breaking changes. Most configuration changes can be migrated
 automatically with the new [`moon migrate v3`](/docs/commands/migrate/v3) command, and the rest are
@@ -44680,7 +44689,8 @@ in our 1,000 project benchmark went from 500ms to 310ms, and builds that took ov
 went from 11 to 1 (across 400 builds). On top of that:
 
 - Git information (the branch, revision, and repository) is loaded in the background while the
-  graphs are built, instead of one command after another once they were built.
+  graphs are built, instead of one command after another once they were built. It's also read from
+  the repository directly, [instead of running `git`](#system-calls).
 - Projects and tasks are moved into the final graphs, instead of being cloned.
 - Dependency cycles are checked once per scope partition, after all relationships have been added,
   instead of once for every relationship.
@@ -44693,6 +44703,50 @@ inherited from, instead of a copy of each config, data that's only needed while 
 is no longer cached, and task options are omitted when they're the default value. The cache is also
 written atomically, so if moon is interrupted while saving it, the next run rebuilds the graphs,
 instead of loading an outdated one.
+
+### System calls
+
+When every task is cached, moon has nothing to run, so what's left is the cost of finding that out:
+listing files, checking whether they changed, and reading state. We audited the system calls behind
+that work, and a fully cached run now makes **86% fewer** of them, and is **over 3x faster**.
+
+We measured this in a workspace with 200 projects, 600 tasks, and 5,000 files, with the daemon
+disabled, and compared against the first v3 alpha. System calls were counted on Linux, for moon and
+every process it started, while times were measured on macOS.
+
+| Fully cached run of 600 tasks | Before    | After   |
+| ----------------------------- | --------- | ------- |
+| System calls                  | 1,417,000 | 197,000 |
+| `git` processes               | ~220      | 1       |
+| CPU time                      | 8.2s      | 2.6s    |
+| Elapsed time                  | 1.48s     | 0.44s   |
+
+Surprisingly, 85% of those system calls weren't made by moon itself, but by `git ls-files`, which
+moon ran for every project to list the files that its tasks' inputs may match. With the options we
+used, Git checks every file in the _repository_, even when asked about a single project, so the cost
+was the number of projects multiplied by the number of files. moon now reads the Git index and walks
+the project's directory itself, without entering ignored directories.
+
+The branch, revision, remote, and whether the checkout is shallow are also read directly, instead of
+with a command each, so `git status` is the only Git command left in this run. Small runs benefit
+too, as a single cached task went from 224ms to 119ms. If the repository can't be read this way,
+moon falls back to running `git`.
+
+We also reduced the work that moon does itself:
+
+- Each input file is checked once per task, instead of 4 times. For 8 tasks that share 1,000 files,
+  that's 8,000 checks instead of 32,000. Files are also only read once when multiple tasks hash them
+  at the same time.
+- Most project configs are no longer parsed when the cached workspace graph is still valid. Along
+  with the Git changes, [`moon query projects`](/docs/commands/query/projects) uses 45% less CPU
+  time in this workspace.
+- When archiving a task's outputs, its output globs are walked once instead of 3 times, and each
+  file's metadata is read once instead of 4 times.
+- The [daemon](/docs/guides/daemon) now removes stale caches at most once an hour, instead of after
+  every run, unless [`cache.cas.maxSize`](/docs/config/workspace#maxsize) is configured. With 500
+  cached tasks, the daemon makes 55% fewer system calls across 3 runs.
+- A task's state is no longer written again when it reuses the outputs of its previous run, and
+  projects are only locked while syncing when a toolchain or extension syncs projects.
 
 ## Other changes
 

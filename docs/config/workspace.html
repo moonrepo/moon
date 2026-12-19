@@ -14,7 +14,7 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.c28ea7a2.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.4a80837e.js" defer="defer"></script>
 <script src="/assets/js/main.abac6459.js" defer="defer"></script>
 </head>
 <body>
@@ -324,15 +324,22 @@ evaluated!</p></div></div>
 <p>Configures aspects of task running and the action pipeline.</p>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="autocleancache"><code>autoCleanCache</code><span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v1.24.0</span><a href="#autocleancache" class="hash-link" aria-label="Direct link to autocleancache" title="Direct link to autocleancache" translate="no">​</a></h3>
 <!-- -->
-<p>Automatically cleans cached artifacts older than <a href="#cachelifetime" class=""><code>cacheLifetime</code></a> from the cache
-directory (<code>.moon/cache</code>) after every run. This is useful for keeping the cache directory lean.
-Defaults to <code>true</code>.</p>
+<p>Removes stale locks and temporary files after each successful pipeline. Defaults to <code>true</code>.</p>
+<p>With the daemon running, the first successful pipeline also cleans stale state files, manifests,
+blobs, and hash fingerprints. After a successful sweep, the daemon waits one hour or the configured
+<a href="#cachelifetime" class=""><code>cacheLifetime</code></a>, whichever is shorter. The next successful pipeline after that
+interval triggers another sweep. Expired entries can remain until then. Shortening the lifetime
+triggers a new sweep on the next successful pipeline.</p>
+<p>When <a href="#maxsize" class=""><code>cache.cas.maxSize</code></a> is set, the daemon sweeps after every successful pipeline to
+enforce the size limit. Without a daemon, automatic cleanup only covers locks and temporary files.
+Run <a class="" href="/docs/commands/clean"><code>moon clean</code></a> at any time to clean stale entries immediately.</p>
 <div class="language-yaml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">.moon/workspace.yml</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-yaml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key atrule">pipeline</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line theme-code-block-highlighted-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">autoCleanCache</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token boolean important" style="color:#94dded">false</span><br></div></code></pre></div></div>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="cachelifetime"><code>cacheLifetime</code><a href="#cachelifetime" class="hash-link" aria-label="Direct link to cachelifetime" title="Direct link to cachelifetime" translate="no">​</a></h3>
 <!-- -->
-<p>The maximum lifetime of cached artifacts before they&#x27;re marked as stale and automatically removed by
-the action pipeline. Defaults to &quot;7 days&quot;. This field requires an integer and a timeframe unit that
-can be <a href="https://docs.rs/humantime/2.1.0/humantime/fn.parse_duration.html" target="_blank" rel="noopener noreferrer" class="">parsed as a duration</a>.</p>
+<p>How long cached artifacts can go unused before they become eligible for
+<a href="#autocleancache" class="">automatic cleanup</a>. Defaults to &quot;7 days&quot;. This field requires an integer and a
+timeframe unit that can be
+<a href="https://docs.rs/humantime/2.1.0/humantime/fn.parse_duration.html" target="_blank" rel="noopener noreferrer" class="">parsed as a duration</a>.</p>
 <div class="language-yaml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">.moon/workspace.yml</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-yaml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key atrule">pipeline</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line theme-code-block-highlighted-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">cacheLifetime</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">&#x27;24 hours&#x27;</span><br></div></code></pre></div></div>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="inheritcolorsforpipedtasks"><code>inheritColorsForPipedTasks</code><a href="#inheritcolorsforpipedtasks" class="hash-link" aria-label="Direct link to inheritcolorsforpipedtasks" title="Direct link to inheritcolorsforpipedtasks" translate="no">​</a></h3>
 <!-- -->

@@ -466,9 +466,9 @@
   - Improved the performance of building the workspace graph.
     - Git information (branch, revision, and repository) is now loaded concurrently in the
       background while the graph is built, instead of one command after another once it was built.
-    - Git information, and whether the checkout is shallow, is now read from the repository directly,
-      instead of running up to 5 `git` commands. The commands are still used when it can't be read,
-      like when the repository is owned by another user.
+    - Git information, and whether the checkout is shallow, is now read from the repository
+      directly, instead of running up to 5 `git` commands. The commands are still used when it can't
+      be read, like when the repository is owned by another user.
     - Projects and tasks are no longer cloned when finalizing the graph.
     - Project configs are no longer formatted into tracing spans while building.
     - Files that `inheritedBy.files` depends on are no longer checked for existence one at a time
@@ -524,9 +524,8 @@
   and an interrupted write no longer leaves a partial file.
 - Fixed an issue where a task could be a cache hit with stale outputs when another task in the same
   run created files that it hashes, like a code generator in the same project that writes untracked
-  files. Files covered by glob inputs were listed once per project and process,
-  before the generator ran, so they were missing from the hash. They're now listed when each task
-  is hashed.
+  files. Files covered by glob inputs were listed once per project and process, before the generator
+  ran, so they were missing from the hash. They're now listed when each task is hashed.
 - Fixed an issue where installing dependencies would run again on the next run when the install (or
   dedupe) rewrote or created the lockfile, like `npm install` after editing a dependency in
   `package.json`. The state that the install leaves behind is now recorded too.

@@ -267,9 +267,9 @@ Whether `.gitignore` applies depends on how the inputs were collected:
 
 - **Default (`hasher.walkStrategy: 'vcs'`)** — glob inputs are collected from the git index and
   working tree (the same files as `git ls-files --cached --others --exclude-standard`) for the
-  directories they cover, so **untracked ignored files are excluded**. This applies to every glob input: project-relative,
-  workspace-relative (`/`-prefixed), and those of root-level projects. `.gitignore` does _not_ help
-  for tracked files, or for explicitly listed file inputs.
+  directories they cover, so **untracked ignored files are excluded**. This applies to every glob
+  input: project-relative, workspace-relative (`/`-prefixed), and those of root-level projects.
+  `.gitignore` does _not_ help for tracked files, or for explicitly listed file inputs.
 - **`walkStrategy: 'glob'`** — the file system is walked, and files that match the **root**
   `.gitignore`, or are within a directory that does, are excluded, even when they're tracked. Nested
   `.gitignore` files are not consulted, and explicitly listed file inputs are always hashed.

@@ -516,6 +516,8 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where `moon query affected --dependents` skipped dependents of a project when only
+  a task input outside the project changed.
 - Fixed an issue where a task's `options.cacheLifetime` started again from every cache hit, so a
   task that was cached more often than its lifetime never became stale. The lifetime now starts when
   the outputs were created or restored.

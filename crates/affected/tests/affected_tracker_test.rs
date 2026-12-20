@@ -117,6 +117,37 @@ mod affected_projects {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn tracks_minimum_distance_from_file_and_task_changes() {
+        // Avoid inherited tasks so that d is affected only by its own file.
+        let sandbox = create_sandbox("projects");
+        let workspace_graph = WorkspaceMocker::new(sandbox.path())
+            .with_default_projects()
+            .mock_workspace_graph()
+            .await;
+        let changed_files = FxHashSet::from_iter(["d/file.txt".into(), "shared.txt".into()]);
+
+        let mut tracker = AffectedTracker::new(workspace_graph.into(), changed_files);
+        tracker.track_tasks().await.unwrap();
+        tracker.track_projects().await.unwrap();
+        let affected = tracker.build();
+
+        // b depends on c, which is directly affected by its task as well as depending on d.
+        assert_eq!(
+            affected.projects[&Id::raw("d")],
+            create_state_from_file("d/file.txt")
+        );
+        assert!(
+            affected.projects[&Id::raw("c")]
+                .tasks
+                .contains(&Target::parse("c:build").unwrap())
+        );
+        assert_eq!(
+            affected.projects[&Id::raw("b")],
+            create_state_from_dependency("c", 1)
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn tracks_nested_projects() {
         let sandbox = create_sandbox("projects");
         sandbox.create_file("a/sub/file.txt", "");

@@ -118,6 +118,8 @@ impl AffectedTracker {
         self
     }
 
+    /// Call this after [`Self::track_tasks`] to include dependents of projects
+    /// affected by their own tasks.
     pub async fn track_projects(&mut self) -> miette::Result<&mut Self> {
         debug!("Tracking projects and marking any affected");
 
@@ -168,21 +170,36 @@ impl AffectedTracker {
             }
         }
 
-        let mut affected_projects = vec![];
+        let mut marked = vec![];
 
-        for (index, file) in matched_files.into_iter().enumerate() {
-            match file {
-                Some(file) => affected_projects.push((
-                    Arc::clone(&projects[index]),
-                    AffectedBy::ChangedFile(file.to_owned()),
-                )),
-                None => {
-                    self.unaffected_projects.insert(projects[index].id.clone());
+        for (project, file) in projects.iter().zip(matched_files) {
+            if let Some(file) = file {
+                trace!(
+                    project_id = project.id.as_str(),
+                    "Marking project as affected"
+                );
+
+                self.projects
+                    .entry(project.id.clone())
+                    .or_default()
+                    .insert(AffectedBy::ChangedFile(file.to_owned()));
+            } else {
+                self.unaffected_projects.insert(project.id.clone());
+
+                // A task can mark its owner directly through an input outside
+                // the project. Walk these owners and file matches together so
+                // dependents are reached at their minimum distance.
+                if !self.projects.get(&project.id).is_some_and(|reasons| {
+                    reasons.iter().any(|by| matches!(by, AffectedBy::Task(_)))
+                }) {
+                    continue;
                 }
-            };
+            }
+
+            marked.push(project.as_ref());
         }
 
-        self.mark_projects_affected(affected_projects)?;
+        self.track_project_dependents(&marked);
 
         Ok(self)
     }
@@ -243,36 +260,6 @@ impl AffectedTracker {
         }
 
         self.track_project_dependents(&[project]);
-
-        Ok(())
-    }
-
-    fn mark_projects_affected(
-        &mut self,
-        projects: Vec<(Arc<Project>, AffectedBy)>,
-    ) -> miette::Result<()> {
-        let mut marked = Vec::with_capacity(projects.len());
-
-        for (project, affected) in projects {
-            trace!(
-                project_id = project.id.as_str(),
-                "Marking project as affected"
-            );
-
-            self.projects
-                .entry(project.id.clone())
-                .or_default()
-                .insert(affected);
-
-            marked.push(project);
-        }
-
-        let marked = marked
-            .iter()
-            .map(|project| project.as_ref())
-            .collect::<Vec<_>>();
-
-        self.track_project_dependents(&marked);
 
         Ok(())
     }

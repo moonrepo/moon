@@ -84,10 +84,20 @@ impl ToolchainRegistry {
             )
             .await?;
 
-        Ok(results
-            .into_iter()
-            .flat_map(|result| result.output)
-            .collect())
+        let mut exes = IndexSet::<PathBuf>::default();
+        let mut globals = IndexSet::<PathBuf>::default();
+
+        for result in results {
+            exes.extend(result.output.exes);
+            globals.extend(result.output.globals);
+        }
+
+        // Like proto, the globals of every toolchain come after the executables
+        // of every toolchain, so that a tool in a globals directory never shadows
+        // the configured version of another toolchain's tool
+        exes.extend(globals);
+
+        Ok(exes.into_iter().collect())
     }
 
     pub async fn detect_project_language(&self, dir: &Path) -> miette::Result<LanguageType> {

@@ -7,6 +7,7 @@ use moon_process_augment::AugmentedCommand;
 use moon_test_utils::WorkspaceMocker;
 use moon_toolchain_plugin::ToolchainPlugin;
 use proto_core::UnresolvedVersionSpec;
+use proto_core::warpgate::find_debug_locator;
 use starbase_sandbox::{Sandbox, create_empty_sandbox};
 use std::ffi::OsString;
 use std::fs;
@@ -29,7 +30,11 @@ fn create_workspace() -> (Sandbox, WorkspaceMocker) {
 // Pretend the tool was previously installed by proto, so that setting up the
 // toolchain resolves and locates it instead of attempting a real install
 fn install_toolchain_tool(sandbox: &Sandbox, with_exe: bool) {
-    let dir = sandbox.path().join(".proto/tools/tc-tier3-tool");
+    install_tool(sandbox, "tc-tier3-tool", with_exe);
+}
+
+fn install_tool(sandbox: &Sandbox, id: &str, with_exe: bool) {
+    let dir = sandbox.path().join(".proto/tools").join(id);
 
     fs::create_dir_all(dir.join("1.2.3/bin")).unwrap();
     fs::write(
@@ -261,6 +266,74 @@ mod augmented_command {
                 .expect("bin path missing");
 
             assert!(activated_index < bin_index);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn appends_globals_paths_after_executable_paths_of_every_toolchain() {
+            let sandbox = create_empty_sandbox();
+            let mocker = WorkspaceMocker::new(sandbox.path())
+                .with_test_toolchains()
+                .update_toolchains_config(|config| {
+                    config.plugins.entry(Id::raw("tc-tier3-tool")).or_default();
+
+                    // A second toolchain with the same plugin, and so the same globals
+                    let other = config.plugins.entry(Id::raw("tc-tier3-other")).or_default();
+                    other.plugin = Some(find_debug_locator("tc_tier3_tool").unwrap());
+                    other.version = UnresolvedVersionSpec::parse("1.2.3").ok();
+                });
+
+            install_tool(&sandbox, "tc-tier3-tool", true);
+            install_tool(&sandbox, "tc-tier3-other", true);
+
+            // Like ~/.bun/bin, a globals directory may contain another
+            // version of a tool, which must not shadow the configured one
+            let globals_dir = sandbox.path().join(".home/.tc-tool/bin");
+            fs::create_dir_all(&globals_dir).unwrap();
+
+            let app_context = mocker.mock_app_context();
+            let registry = &app_context.toolchain_registry;
+            let bag = GlobalEnvBag::default();
+
+            for id in ["tc-tier3-tool", "tc-tier3-other"] {
+                registry
+                    .load(id)
+                    .await
+                    .unwrap()
+                    .setup_toolchain(
+                        SetupToolchainInput {
+                            configured_version: UnresolvedVersionSpec::parse("1.2.3").ok(),
+                            context: registry.create_context(),
+                            ..Default::default()
+                        },
+                        None,
+                        || Ok(()),
+                    )
+                    .await
+                    .unwrap();
+            }
+
+            let mut command = AugmentedCommand::create(&app_context, &bag, "noop");
+            command.inherit_from_toolchains(None, None).await.unwrap();
+
+            let command = command.augment();
+            let index_of = |dir: &Path| {
+                command
+                    .paths
+                    .iter()
+                    .position(|path| Path::new(path) == dir)
+                    .unwrap_or_else(|| panic!("{} missing from paths", dir.display()))
+            };
+            let globals_index = index_of(&globals_dir);
+
+            for id in ["tc-tier3-tool", "tc-tier3-other"] {
+                let bin_dir = sandbox
+                    .path()
+                    .join(".proto/tools")
+                    .join(id)
+                    .join("1.2.3/bin");
+
+                assert!(index_of(&bin_dir) < globals_index);
+            }
         }
 
         #[tokio::test(flavor = "multi_thread")]

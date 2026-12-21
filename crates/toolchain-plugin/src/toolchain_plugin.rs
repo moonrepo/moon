@@ -70,6 +70,18 @@ pub fn normalize_member_globs(
         .collect()
 }
 
+/// Directories that a toolchain adds to a command's `PATH`.
+#[derive(Debug, Default)]
+pub struct CommandPaths {
+    /// Directories of the tool's own executables.
+    pub exes: IndexSet<PathBuf>,
+
+    /// Directories of globally installed packages, which have a lower
+    /// precedence, as one may contain another version of a tool, like
+    /// `~/.bun/bin` when Bun was installed with its own script.
+    pub globals: IndexSet<PathBuf>,
+}
+
 pub struct ToolchainPlugin {
     pub id: Id,
     /// Locator of the WASM plugin, or none for built-in toolchains, like system.
@@ -387,8 +399,8 @@ impl ToolchainPlugin {
     pub async fn get_command_paths(
         &self,
         version: Option<UnresolvedVersionSpec>,
-    ) -> miette::Result<Vec<PathBuf>> {
-        let mut paths = IndexSet::<PathBuf>::default();
+    ) -> miette::Result<CommandPaths> {
+        let mut paths = CommandPaths::default();
 
         // Toolchains that are merely declared in the workspace
         // (and were never installed) have no executables on disk,
@@ -397,16 +409,16 @@ impl ToolchainPlugin {
             && self.is_setup()
             && let Some((_, locations)) = self.cache_locations(version).await?
         {
-            paths.extend(locations.globals_dirs);
-            paths.extend(locations.exes_dirs);
-
             // Some tools (like backends) have no primary executable
             if let Some(dir) = locations.exe_file.as_deref().and_then(Path::parent) {
-                paths.insert(dir.to_path_buf());
+                paths.exes.insert(dir.to_path_buf());
             }
+
+            paths.exes.extend(locations.exes_dirs);
+            paths.globals.extend(locations.globals_dirs);
         }
 
-        Ok(paths.into_iter().collect())
+        Ok(paths)
     }
 
     pub async fn get_resolved_version(

@@ -43,7 +43,7 @@ just build
 ### JavaScript
 
 Contributing to our `@moonrepo` npm packages requires Node.js, Yarn, and
-[Vite+](https://viteplus.dev/). We suggest [installing some with proto](https://moonrepo.dev/proto).
+[Vite+](https://viteplus.dev/). We suggest [installing some with proto](https://titon.dev/proto).
 
 ```bash
 proto install node

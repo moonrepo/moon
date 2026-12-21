@@ -1,5 +1,3 @@
-$schema: 'https://moonrepo.dev/schemas/template.json'
-
 title: 'Variable testing'
 description: 'A template for testing collection variables.'
 variables:

@@ -4,7 +4,7 @@ version = "3.0.0"
 edition = "2024"
 license = "MIT"
 description = "A project in moon."
-homepage = "https://moonrepo.dev/moon"
+homepage = "https://titon.dev/moon"
 repository = "https://github.com/moonrepo/moon"
 publish = true
 

@@ -43,7 +43,7 @@ pub trait Vcs: Debug {
     /// Return an absolute path to the repository root.
     fn get_repository_root(&self) -> miette::Result<PathBuf>;
 
-    /// Return the repository slug ("moonrepo/moon") of the current checkout.
+    /// Return the repository slug ("titon/moon") of the current checkout.
     async fn get_repository_slug(&self) -> miette::Result<String>;
 
     /// Determine changed files from the local index / working tree.

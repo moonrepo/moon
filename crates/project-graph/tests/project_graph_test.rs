@@ -1148,7 +1148,7 @@ tasks:
                     "remote",
                     "add",
                     "origin",
-                    "git@github.com:moonrepo/example.git",
+                    "git@github.com:titon/example.git",
                 ]);
             });
             sandbox
@@ -1166,7 +1166,7 @@ tasks:
         fn assert_vcs_context(graph: &WorkspaceGraph) {
             for context in [&graph.projects.context, &graph.tasks.context] {
                 assert_eq!(context.vcs_branch.as_str(), "master");
-                assert_eq!(context.vcs_repository.as_str(), "moonrepo/example");
+                assert_eq!(context.vcs_repository.as_str(), "titon/example");
                 assert_eq!(context.vcs_revision.len(), 40);
             }
         }

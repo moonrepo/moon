@@ -191,7 +191,7 @@ const config: Config = {
 					items: social,
 				},
 			],
-			copyright: `Copyright © ${new Date().getFullYear()}, moonrepo, Inc.`,
+			copyright: `Copyright © ${new Date().getFullYear()}, Titon Tech, LLC`,
 		},
 		prism: {
 			theme: prismTheme,

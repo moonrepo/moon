@@ -1,0 +1,104 @@
+---
+slug: titon
+title: moonrepo is now Titon - titon.dev
+authors: [milesj]
+tags: [titon, rebrand, website, docs, mcp, ai]
+---
+
+moonrepo has a new name: Titon! It comes with a new home at [titon.dev](https://titon.dev), a new
+design, and documentation that we've rewritten from scratch. The tools themselves aren't changing.
+moon is still moon, proto is still proto, and there's nothing you need to do today.
+
+> The moonrepo.dev website will redirect to titon.dev on January 31st, so that existing links and references can be migrated in the meantime.
+
+## Why the new name?
+
+moonrepo started out with a single tool: [moon](/moon), a build system for monorepos. The name
+described exactly what we did.
+
+Then we built [proto](/proto), a version manager that's just as useful in a repository with a single
+package. [schematic](https://titon.dev/schematic), our configuration library for Rust, has nothing to do with
+repositories at all, and our WASM plugins extend both moon and proto. We
+had outgrown a name with "repo" in it.
+
+It was also confusing. moonrepo was the company and moon was the build system, but with names that
+close, it was easy to mix them up.
+
+Titon gives the company a name of its own, one that isn't tied to a single tool. There's a new
+company behind it too, Titon Tech, LLC, which replaces moonrepo, Inc. in our copyright notices.
+
+## A new website
+
+The old website was built for moon, and everything else was squeezed in around it. proto's
+documentation lived inside of moon's, and schematic's was on a different website entirely. On
+[titon.dev](https://titon.dev), every tool has its own documentation, and one search covers all of
+it.
+
+### Rewritten documentation
+
+We didn't copy the old pages over. We rewrote them, checking settings, defaults, and behavior
+against the source code as we went. Some highlights:
+
+- moon's configuration examples can be viewed in every format that moon supports: YAML, JSON, TOML,
+  HCL, and Pkl. Pick one, and the rest of the examples follow.
+- moon has an API reference, with a page for every configuration type, generated from
+  the source code.
+- Each of moon's toolchains, and each of proto's
+  tools, has its own page.
+- Writing a WASM plugin is now a full set of guides, from creating one to
+  publishing it.
+
+### Changelogs
+
+Release notes for [moon](https://titon.dev/moon/changelog),
+[proto](https://titon.dev/proto/changelog), and
+[schematic](https://titon.dev/schematic/changelog) can now be read on the website, so you no longer
+have to dig through GitHub.
+
+### Documentation for your agents
+
+You're not the only one reading the docs, so we've made them easy for AI agents to read too:
+
+- Every page can be copied as Markdown, or opened in an assistant like Claude or ChatGPT. You can also
+  add `.mdx` to the end of a page's URL to get its Markdown.
+- [`llms.txt`](https://titon.dev/llms.txt) is an index of the documentation, and
+  [`llms-full.txt`](https://titon.dev/llms-full.txt) has all of its content.
+- An MCP server at `https://titon.dev/api/mcp` lets agents search and read the documentation. For
+  example, to add it to Claude Code:
+
+```shell
+$ claude mcp add --transport http titon https://titon.dev/api/mcp
+```
+
+This server is for our documentation. For agents to work with your own workspace, use the one that's
+built into moon, [`moon mcp`](../moon/docs/commands/mcp.mdx).
+
+## What this means for you
+
+Your setup keeps working. The `moon` and `proto` commands, your configuration files, and your
+environment variables are all the same.
+
+**moonrepo.dev redirects to titon.dev.** That includes documentation, blog posts, install scripts,
+and configuration schemas. Some pages have been merged or removed, and those redirect to the closest
+match. There's no rush to update your links, but if you download our install scripts in CI or a
+Dockerfile, make sure that your HTTP client follows redirects (`-L` in curl), or switch to the new
+URL:
+
+```shell
+# moon
+$ curl -fsSL https://titon.dev/install/moon.sh | bash
+
+# proto
+$ bash <(curl -fsSL https://titon.dev/install/proto.sh)
+```
+
+**Everything else is still named moonrepo, for now.** Our GitHub organization, the `@moonrepo` npm
+packages, our GitHub Actions, the plugin registry, and the VS Code extension will move to Titon over
+time. We'll announce each move in advance, so keep using the current names until then.
+
+## Tell us what you think
+
+Have a look around [titon.dev](https://titon.dev)! If something is missing, confusing, or broken, let
+us know on [Discord](https://discord.gg/qCh9MEynv2), or
+[open an issue](https://github.com/moonrepo/website/issues). And if you've been with us since the
+moonrepo days, thank you. We're excited to keep building with you as Titon!

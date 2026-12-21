@@ -142,7 +142,7 @@ pub async fn run_mcp(
             version: env::var("MOON_VERSION")
                 .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string()),
             title: Some("moon MCP Server".to_string()),
-            website_url: Some("https://moonrepo.dev".into()),
+            website_url: Some("https://titon.dev/moon".into()),
             description: None,
             icons: vec![],
         },

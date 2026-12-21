@@ -98,7 +98,6 @@ config_untagged_enum!(
 
 config_struct!(
     /// Configures information and tasks for a project.
-    /// Docs: https://moonrepo.dev/docs/config/project
     #[derive(Config)]
     pub struct ProjectConfig {
         #[serde(rename = "$schema")]

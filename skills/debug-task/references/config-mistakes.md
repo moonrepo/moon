@@ -1205,8 +1205,8 @@ moon task <project>:<task> --json
 ## Project-level `taskOptions`
 
 A project's `moon.*` config can define a top-level `taskOptions` block that applies default
-[task options](https://moonrepo.dev/docs/config/project#options) to **every task in that project**,
-which each task can still override.
+[task options](https://titon.dev/moon/docs/task#options) to **every task in that project**, which
+each task can still override.
 
 ```yaml
 # moon.yml

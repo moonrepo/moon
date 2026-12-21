@@ -3,7 +3,6 @@ use schematic::Config;
 
 config_struct!(
     /// Configures the leading frontmatter within a template file.
-    /// Docs: https://moonrepo.dev/docs/config/template#frontmatter
     #[derive(Config)]
     pub struct TemplateFrontmatterConfig {
         #[serde(rename = "$schema")]

@@ -75,7 +75,7 @@ export default function ProductProto() {
 										<Text className="mb-1">Install proto for Linux, macOS, or WSL:</Text>
 
 										<CodeBlock language="shell">
-											{'bash <(curl -fsSL https://moonrepo.dev/install/proto.sh)'}
+											{'bash <(curl -fsSL https://titon.dev/install/proto.sh)'}
 										</CodeBlock>
 
 										<Text className="mb-1" variant="muted">
@@ -84,7 +84,7 @@ export default function ProductProto() {
 										</Text>
 
 										<CodeBlock language="shell">
-											{'irm https://moonrepo.dev/install/proto.ps1 | iex'}
+											{'irm https://titon.dev/install/proto.ps1 | iex'}
 										</CodeBlock>
 
 										<Heading level={4} className="mt-4 mb-2">

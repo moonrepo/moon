@@ -66,9 +66,7 @@ impl ConfigLoader {
 
         loader
             .set_cacher(ConfigCache::new(&self.dir))
-            .set_help(color::muted_light(
-                "https://moonrepo.dev/docs/config/extensions",
-            ))
+            .set_help(color::muted_light("https://titon.dev/moon/docs/extension"))
             .set_root(workspace_root);
 
         self.prepare_loader(&mut loader, self.get_extensions_files())?;
@@ -89,9 +87,7 @@ impl ConfigLoader {
     ) -> miette::Result<Loader<ProjectConfig>> {
         let mut loader = Loader::<ProjectConfig>::new();
 
-        loader.set_help(color::muted_light(
-            "https://moonrepo.dev/docs/config/project",
-        ));
+        loader.set_help(color::muted_light("https://titon.dev/moon/docs/project"));
 
         self.prepare_loader(&mut loader, files)?;
 
@@ -106,7 +102,7 @@ impl ConfigLoader {
 
         loader
             .set_cacher(ConfigCache::new(&self.dir))
-            .set_help(color::muted_light("https://moonrepo.dev/docs/config/tasks"))
+            .set_help(color::muted_light("https://titon.dev/moon/docs/task"))
             .set_root(workspace_root);
 
         // Do not prepare since there are many tasks paths!
@@ -122,7 +118,7 @@ impl ConfigLoader {
         let mut loader = Loader::<TemplateConfig>::new();
 
         loader.set_help(color::muted_light(
-            "https://moonrepo.dev/docs/config/template",
+            "https://titon.dev/moon/docs/guides/codegen",
         ));
 
         self.prepare_loader(&mut loader, self.get_template_files(template_root))?;
@@ -138,9 +134,7 @@ impl ConfigLoader {
 
         loader
             .set_cacher(ConfigCache::new(&self.dir))
-            .set_help(color::muted_light(
-                "https://moonrepo.dev/docs/config/toolchain",
-            ))
+            .set_help(color::muted_light("https://titon.dev/moon/docs/toolchain"))
             .set_root(workspace_root);
 
         self.prepare_loader(&mut loader, self.get_toolchains_files())?;
@@ -156,9 +150,7 @@ impl ConfigLoader {
 
         loader
             .set_cacher(ConfigCache::new(&self.dir))
-            .set_help(color::muted_light(
-                "https://moonrepo.dev/docs/config/workspace",
-            ))
+            .set_help(color::muted_light("https://titon.dev/moon/docs/workspace"))
             .set_root(workspace_root);
 
         self.prepare_loader(&mut loader, self.get_workspace_files())?;
@@ -336,7 +328,7 @@ impl ConfigLoader {
 
         let result = Loader::<TemplateFrontmatterConfig>::new()
             .set_help(color::muted_light(
-                "https://moonrepo.dev/docs/config/template",
+                "https://titon.dev/moon/docs/guides/codegen",
             ))
             .code(content, "frontmatter.yml")?
             .load()?;

@@ -100,7 +100,7 @@ pub async fn create_config_from_prompts(
         &session.console,
         &extension.metadata.name,
         "Extension",
-        "https://moonrepo.dev/docs/concepts/extension",
+        "https://titon.dev/moon/docs/extension",
         output,
         args.minimal,
         args.yes,

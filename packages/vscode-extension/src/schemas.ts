@@ -97,7 +97,7 @@ export function getLocalSchemaPath(configDir: string, name: string): string {
 	return path.join(configDir, 'cache', 'schemas', `${name}.json`);
 }
 
-/** URL of a schema for a moon major version, hosted on moonrepo.dev. */
+/** URL of a schema for a moon major version, hosted on titon.dev. */
 export function getHostedSchemaUrl(majorVersion: number, name: string): string {
-	return `https://moonrepo.dev/schemas/v${majorVersion}/${name}.json`;
+	return `https://titon.dev/schemas/v${majorVersion}/${name}.json`;
 }

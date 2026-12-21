@@ -397,8 +397,8 @@ debugging a single one:
 Persistent tasks are not recorded, as they never complete. `OTEL_METRICS_EXPORTER=none` disables
 metrics while keeping traces.
 
-See the [OpenTelemetry docs](https://moonrepo.dev/docs/commands/overview#opentelemetry) for
-transports, the full env var list, and all metric attributes.
+See the [OpenTelemetry docs](https://titon.dev/moon/docs/guides/opentelemetry) for transports, the
+full env var list, and all metric attributes.
 
 ---
 

@@ -4,7 +4,7 @@
 - Requires VS Code v1.140.0.
 - YAML configs are now validated against the schemas of the moon version that the workspace uses,
   instead of the schemas of a single moon version. The schemas are generated into the workspace's
-  cache with `moon sync config-schemas`, and the schemas hosted on moonrepo.dev for the moon major
+  cache with `moon sync config-schemas`, and the schemas hosted on titon.dev for the moon major
   version are used until they exist. Workspaces in `.config/moon`, `.yaml` files, and multiple
   workspace folders are supported.
 - Removed the "Append YAML schemas configuration to settings" command, as the schemas are now

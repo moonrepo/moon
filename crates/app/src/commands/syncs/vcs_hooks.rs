@@ -24,7 +24,7 @@ pub async fn sync(session: MoonSession, args: SyncVcsHooksArgs) -> SessionResult
                         content: "No hooks available to sync. Configure them with the <property>vcs.hooks</property> setting.",
                     )
                     StyledText(
-                        content: "Learn more: <url>https://moonrepo.dev/docs/guides/vcs-hooks</url>"
+                        content: "Learn more: <url>https://titon.dev/moon/docs/guides/vcs-hooks</url>"
                     )
                 }
             }

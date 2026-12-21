@@ -53,7 +53,7 @@ alt="Screenshot of moon activity" width="50px"  />
 ## Requirements
 
 This extension requires moon itself to be installed within the opened VS Code workspace. Learn more
-about [installing and configuring moon](https://moonrepo.dev/docs/install)!
+about [installing and configuring moon](https://titon.dev/moon/docs)!
 
 ## Settings
 

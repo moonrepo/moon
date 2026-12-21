@@ -78,10 +78,7 @@ export type ToolchainPluginConfig = ToolchainPluginConfigBase & ToolchainPluginC
 
 export type ToolchainsConfigPlugins = Record<Id, ToolchainPluginConfig>;
 
-/**
- * Configures all toolchains.
- * Docs: https://moonrepo.dev/docs/config/toolchain
- */
+/** Configures all toolchains. */
 export interface ToolchainsConfigBase {
 	/** @default './cache/schemas/toolchains.json' */
 	$schema?: string;
@@ -98,10 +95,7 @@ export interface ToolchainsConfigBase {
 	proto: ProtoConfig;
 }
 
-/**
- * Configures all toolchains.
- * Docs: https://moonrepo.dev/docs/config/toolchain
- */
+/** Configures all toolchains. */
 export type ToolchainsConfig = ToolchainsConfigBase & ToolchainsConfigPlugins;
 
 /** Configures how and where moon updates will be received. */
@@ -167,10 +161,7 @@ export type PartialToolchainPluginConfig = PartialToolchainPluginConfigBase &
 
 export type PartialToolchainsConfigPlugins = Record<Id, PartialToolchainPluginConfig>;
 
-/**
- * Configures all toolchains.
- * Docs: https://moonrepo.dev/docs/config/toolchain
- */
+/** Configures all toolchains. */
 export interface PartialToolchainsConfigBase {
 	/** @default './cache/schemas/toolchains.json' */
 	$schema?: string | null;
@@ -187,8 +178,5 @@ export interface PartialToolchainsConfigBase {
 	proto?: PartialProtoConfig | null;
 }
 
-/**
- * Configures all toolchains.
- * Docs: https://moonrepo.dev/docs/config/toolchain
- */
+/** Configures all toolchains. */
 export type PartialToolchainsConfig = PartialToolchainsConfigBase & PartialToolchainsConfigPlugins;

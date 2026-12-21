@@ -76,7 +76,6 @@ impl ToolchainPluginConfig {
 
 config_struct!(
     /// Configures all toolchains.
-    /// Docs: https://moonrepo.dev/docs/config/toolchain
     #[derive(Config)]
     #[config(allow_unknown_fields)]
     pub struct ToolchainsConfig {

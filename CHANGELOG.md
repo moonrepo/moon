@@ -516,9 +516,10 @@
 
 #### 🐞 Fixes
 
-- Fixed an issue where a toolchain's globals directories came before the tool's own executable in
-  a task's `PATH`, so a copy of the tool in a globals directory, like `~/.bun/bin/bun`, ran instead
-  of the configured version.
+- Fixed an issue where toolchain globals directories came before tool executables in a task's
+  `PATH`, so a copy of a tool in a globals directory, like `~/.bun/bin/bun`, ran instead of the
+  configured version. The globals of every toolchain now come after the executables of every
+  toolchain.
 - Fixed an issue where `moon query affected --dependents` skipped dependents of a project when only
   a task input outside the project changed.
 - Fixed an issue where a task's `options.cacheLifetime` started again from every cache hit, so a

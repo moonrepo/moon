@@ -34,7 +34,8 @@ use tracing::warn;
 // - Plugin `extend_*` injected paths
 // - Toolchain `activate_environment` injected paths
 // - Toolchain executable paths
-//   (for both, each toolchain before the toolchains it requires)
+// - Toolchain globals paths
+//   (for these 3, each toolchain before the toolchains it requires)
 // - proto store/shims/bin paths
 // - moon store paths
 

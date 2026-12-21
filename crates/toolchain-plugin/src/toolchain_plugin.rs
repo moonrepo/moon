@@ -397,13 +397,17 @@ impl ToolchainPlugin {
             && self.is_setup()
             && let Some((_, locations)) = self.cache_locations(version).await?
         {
-            paths.extend(locations.globals_dirs);
-            paths.extend(locations.exes_dirs);
-
             // Some tools (like backends) have no primary executable
             if let Some(dir) = locations.exe_file.as_deref().and_then(Path::parent) {
                 paths.insert(dir.to_path_buf());
             }
+
+            paths.extend(locations.exes_dirs);
+
+            // Like proto, globals have a lower precedence than the tool itself,
+            // as a globals directory may contain another version of the tool,
+            // for example ~/.bun/bin when Bun was installed with its own script
+            paths.extend(locations.globals_dirs);
         }
 
         Ok(paths.into_iter().collect())

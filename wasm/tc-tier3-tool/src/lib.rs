@@ -97,6 +97,7 @@ pub fn locate_executables(
                 ..Default::default()
             },
         )]),
+        globals_lookup_dirs: vec!["$HOME/.tc-tool/bin".into()],
         ..Default::default()
     }))
 }

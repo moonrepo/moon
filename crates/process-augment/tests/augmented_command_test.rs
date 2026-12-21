@@ -264,6 +264,42 @@ mod augmented_command {
         }
 
         #[tokio::test(flavor = "multi_thread")]
+        async fn prepends_executable_paths_before_globals_paths() {
+            let (sandbox, mocker) = create_workspace();
+
+            install_toolchain_tool(&sandbox, true);
+
+            // Like ~/.bun/bin, a globals directory may contain another
+            // version of the tool, which must not shadow the configured one
+            let globals_dir = sandbox.path().join(".home/.tc-tool/bin");
+            fs::create_dir_all(&globals_dir).unwrap();
+
+            let app_context = mocker.mock_app_context();
+            let bag = GlobalEnvBag::default();
+
+            setup_toolchain(&app_context).await;
+
+            let mut command = AugmentedCommand::create(&app_context, &bag, "noop");
+            command.inherit_from_toolchains(None, None).await.unwrap();
+
+            let command = command.augment();
+            let tool_dir = sandbox.path().join(".proto/tools/tc-tier3-tool/1.2.3");
+
+            let bin_index = command
+                .paths
+                .iter()
+                .position(|path| Path::new(path) == tool_dir.join("bin"))
+                .expect("bin path missing");
+            let globals_index = command
+                .paths
+                .iter()
+                .position(|path| Path::new(path) == globals_dir)
+                .expect("globals path missing");
+
+            assert!(bin_index < globals_index);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
         async fn doesnt_override_existing_env_vars() {
             let (sandbox, mocker) = create_workspace();
 

@@ -1,5 +1,5 @@
 {
-  "name": "@titon/moon-visualizer",
+  "name": "@titontech/moon-visualizer",
   "version": "0.12.3",
   "description": "A project graph and dependency graph visualizer for moon.",
   "keywords": [
@@ -29,7 +29,7 @@
     "build": "vp build"
   },
   "dependencies": {
-    "@titon/moon-types": "workspace:^",
+    "@titontech/moon-types": "workspace:^",
     "cytoscape": "^3.35.1",
     "cytoscape-dagre": "^4.1.0",
     "cytoscape-klay": "^3.1.4",

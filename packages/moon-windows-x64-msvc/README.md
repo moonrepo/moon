@@ -1,3 +1,3 @@
-# @titon/moon-windows-x64-msvc
+# @titontech/moon-windows-x64-msvc
 
-This is the `x86_64-pc-windows-msvc` binary for `@titon/moon`.
+This is the `x86_64-pc-windows-msvc` binary for `@titontech/moon`.

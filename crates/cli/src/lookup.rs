@@ -6,7 +6,7 @@ use std::env::consts::{ARCH, OS};
 use std::path::{Path, PathBuf};
 
 fn get_core_package_triple() -> String {
-    let mut name = String::from("core");
+    let mut name = String::from("moon");
     name.push('-');
     name.push_str(OS);
 
@@ -90,7 +90,7 @@ pub fn has_locally_installed(home_dir: &Path, current_dir: &Path) -> Option<Path
     let mut current_dir = Some(current_dir);
 
     while let Some(dir) = current_dir {
-        let cli_dir = dir.join("node_modules").join("@titon").join("moon");
+        let cli_dir = dir.join("node_modules").join("@titontech").join("moon");
 
         if cli_dir.exists() {
             let core_dir = cli_dir.parent().unwrap().join(get_core_package_triple());
@@ -120,7 +120,7 @@ pub fn has_locally_installed(home_dir: &Path, current_dir: &Path) -> Option<Path
     //             // Check for standard "moon-*" or pnpm's "+moon-*" naming
     //             if name.starts_with("moon-")
     //                 || name.starts_with("+moon-")
-    //                 || name.starts_with("@titon+moon-")
+    //                 || name.starts_with("@titontech+moon-")
     //             {
     //                 let bin_path = entry.path().join(EXE_NAME);
 
@@ -135,16 +135,16 @@ pub fn has_locally_installed(home_dir: &Path, current_dir: &Path) -> Option<Path
 
     // while let Some(dir) = current_dir {
     //     if dir.join(".moon").exists() || dir.join(".config").join("moon").exists() {
-    //         let cli_dir = dir.join("node_modules").join("@titon").join("moon");
+    //         let cli_dir = dir.join("node_modules").join("@titontech").join("moon");
 
     //         if cli_dir.exists() {
     //             let mut search_paths = vec![];
 
     //             // 1. Original Symlink Path (npm, Bun, Yarn)
     //             // The core package might be hoisted to the root node_modules,
-    //             // making it a sibling of the @titon/moon symlink location.
+    //             // making it a sibling of the @titontech/moon symlink location.
     //             if let Some(parent) = cli_dir.parent() {
-    //                 search_paths.push(parent.to_path_buf()); // @titon/
+    //                 search_paths.push(parent.to_path_buf()); // @titontech/
     //                 if let Some(grandparent) = parent.parent() {
     //                     search_paths.push(grandparent.to_path_buf()); // node_modules/
     //                 }
@@ -161,7 +161,7 @@ pub fn has_locally_installed(home_dir: &Path, current_dir: &Path) -> Option<Path
     //                     search_paths.push(grandparent.to_path_buf()); // Parent of scope
     //                 }
     //                 // Check for dependencies inside the package (unhoisted)
-    //                 search_paths.push(real_path.join("node_modules").join("@titon"));
+    //                 search_paths.push(real_path.join("node_modules").join("@titontech"));
     //             }
 
     //             // Scan all potential locations

@@ -1,5 +1,5 @@
 {
-  "name": "@titon/moon-linux-x64-musl",
+  "name": "@titontech/moon-linux-x64-musl",
   "version": "3.0.0-alpha.2",
   "description": "Linux x64 musl binary for moon.",
   "keywords": [

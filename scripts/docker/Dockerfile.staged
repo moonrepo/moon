@@ -4,7 +4,7 @@ WORKDIR /app
 ENV CI=true
 
 # Install moon binary
-# RUN npm install -g @titon/moon
+# RUN npm install -g @titontech/moon
 COPY ./target/debug/moon /usr/bin
 
 #### WORKSPACE

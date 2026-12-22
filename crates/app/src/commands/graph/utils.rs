@@ -72,7 +72,7 @@ pub fn get_js_url() -> String {
         Some(url) => url,
         None => match cfg!(debug_assertions) {
             true => "http://localhost:5000/assets/index.js".to_string(),
-            false => "https://unpkg.com/@titon/moon-visualizer@latest".to_string(),
+            false => "https://unpkg.com/@titontech/moon-visualizer@latest".to_string(),
         },
     }
 }

@@ -1,5 +1,5 @@
 {
-  "name": "@titon/moon-macos-arm64",
+  "name": "@titontech/moon-macos-arm64",
   "version": "3.0.0-alpha.2",
   "description": "macOS ARM64 (Silicon) binary for moon.",
   "keywords": [

@@ -1,5 +1,5 @@
 {
-  "name": "@titon/moon",
+  "name": "@titontech/moon",
   "version": "3.0.0-alpha.2",
   "type": "commonjs",
   "description": "moon command line and core system.",
@@ -29,12 +29,12 @@
     "detect-libc": "^2.1.2"
   },
   "optionalDependencies": {
-    "@titon/moon-linux-arm64-gnu": "3.0.0-alpha.2",
-    "@titon/moon-linux-arm64-musl": "3.0.0-alpha.2",
-    "@titon/moon-linux-x64-gnu": "3.0.0-alpha.2",
-    "@titon/moon-linux-x64-musl": "3.0.0-alpha.2",
-    "@titon/moon-macos-arm64": "3.0.0-alpha.2",
-    "@titon/moon-macos-x64": "3.0.0-alpha.2",
-    "@titon/moon-windows-x64-msvc": "3.0.0-alpha.2"
+    "@titontech/moon-linux-arm64-gnu": "3.0.0-alpha.2",
+    "@titontech/moon-linux-arm64-musl": "3.0.0-alpha.2",
+    "@titontech/moon-linux-x64-gnu": "3.0.0-alpha.2",
+    "@titontech/moon-linux-x64-musl": "3.0.0-alpha.2",
+    "@titontech/moon-macos-arm64": "3.0.0-alpha.2",
+    "@titontech/moon-macos-x64": "3.0.0-alpha.2",
+    "@titontech/moon-windows-x64-msvc": "3.0.0-alpha.2"
   }
 }

@@ -1,6 +1,6 @@
 releases:
-  "@titon/moon-report": major
-  "@titon/moon-visualizer": minor
+  "@titontech/moon-report": major
+  "@titontech/moon-visualizer": minor
 
 declined:
   - moon-console

@@ -1,5 +1,5 @@
 {
-  "name": "@titon/moon-types",
+  "name": "@titontech/moon-types",
   "version": "3.0.0-alpha.2",
   "type": "commonjs",
   "description": "TypeScript types for moon and related packages.",

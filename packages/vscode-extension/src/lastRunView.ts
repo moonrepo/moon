@@ -1,8 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 
-import { formatDuration, prepareReportActions } from '@titon/moon-report';
-import type { RunReport } from '@titon/moon-types';
+import { formatDuration, prepareReportActions } from '@titontech/moon-report';
+import type { RunReport } from '@titontech/moon-types';
 import vscode from 'vscode';
 
 import type { Workspace } from './workspace';

@@ -4515,62 +4515,62 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@titon/moon-linux-arm64-gnu@npm:3.0.0-alpha.2, @titon/moon-linux-arm64-gnu@workspace:packages/moon-linux-arm64-gnu":
+"@titontech/moon-linux-arm64-gnu@npm:3.0.0-alpha.2, @titontech/moon-linux-arm64-gnu@workspace:packages/moon-linux-arm64-gnu":
   version: 0.0.0-use.local
-  resolution: "@titon/moon-linux-arm64-gnu@workspace:packages/moon-linux-arm64-gnu"
+  resolution: "@titontech/moon-linux-arm64-gnu@workspace:packages/moon-linux-arm64-gnu"
   languageName: unknown
   linkType: soft
 
-"@titon/moon-linux-arm64-musl@npm:3.0.0-alpha.2, @titon/moon-linux-arm64-musl@workspace:packages/moon-linux-arm64-musl":
+"@titontech/moon-linux-arm64-musl@npm:3.0.0-alpha.2, @titontech/moon-linux-arm64-musl@workspace:packages/moon-linux-arm64-musl":
   version: 0.0.0-use.local
-  resolution: "@titon/moon-linux-arm64-musl@workspace:packages/moon-linux-arm64-musl"
+  resolution: "@titontech/moon-linux-arm64-musl@workspace:packages/moon-linux-arm64-musl"
   languageName: unknown
   linkType: soft
 
-"@titon/moon-linux-x64-gnu@npm:3.0.0-alpha.2, @titon/moon-linux-x64-gnu@workspace:packages/moon-linux-x64-gnu":
+"@titontech/moon-linux-x64-gnu@npm:3.0.0-alpha.2, @titontech/moon-linux-x64-gnu@workspace:packages/moon-linux-x64-gnu":
   version: 0.0.0-use.local
-  resolution: "@titon/moon-linux-x64-gnu@workspace:packages/moon-linux-x64-gnu"
+  resolution: "@titontech/moon-linux-x64-gnu@workspace:packages/moon-linux-x64-gnu"
   languageName: unknown
   linkType: soft
 
-"@titon/moon-linux-x64-musl@npm:3.0.0-alpha.2, @titon/moon-linux-x64-musl@workspace:packages/moon-linux-x64-musl":
+"@titontech/moon-linux-x64-musl@npm:3.0.0-alpha.2, @titontech/moon-linux-x64-musl@workspace:packages/moon-linux-x64-musl":
   version: 0.0.0-use.local
-  resolution: "@titon/moon-linux-x64-musl@workspace:packages/moon-linux-x64-musl"
+  resolution: "@titontech/moon-linux-x64-musl@workspace:packages/moon-linux-x64-musl"
   languageName: unknown
   linkType: soft
 
-"@titon/moon-macos-arm64@npm:3.0.0-alpha.2, @titon/moon-macos-arm64@workspace:packages/moon-macos-arm64":
+"@titontech/moon-macos-arm64@npm:3.0.0-alpha.2, @titontech/moon-macos-arm64@workspace:packages/moon-macos-arm64":
   version: 0.0.0-use.local
-  resolution: "@titon/moon-macos-arm64@workspace:packages/moon-macos-arm64"
+  resolution: "@titontech/moon-macos-arm64@workspace:packages/moon-macos-arm64"
   languageName: unknown
   linkType: soft
 
-"@titon/moon-macos-x64@npm:3.0.0-alpha.2, @titon/moon-macos-x64@workspace:packages/moon-macos-x64":
+"@titontech/moon-macos-x64@npm:3.0.0-alpha.2, @titontech/moon-macos-x64@workspace:packages/moon-macos-x64":
   version: 0.0.0-use.local
-  resolution: "@titon/moon-macos-x64@workspace:packages/moon-macos-x64"
+  resolution: "@titontech/moon-macos-x64@workspace:packages/moon-macos-x64"
   languageName: unknown
   linkType: soft
 
-"@titon/moon-report@workspace:^, @titon/moon-report@workspace:packages/report":
+"@titontech/moon-report@workspace:^, @titontech/moon-report@workspace:packages/report":
   version: 0.0.0-use.local
-  resolution: "@titon/moon-report@workspace:packages/report"
+  resolution: "@titontech/moon-report@workspace:packages/report"
   dependencies:
-    "@titon/moon-types": "workspace:^"
+    "@titontech/moon-types": "workspace:^"
   languageName: unknown
   linkType: soft
 
-"@titon/moon-types@workspace:^, @titon/moon-types@workspace:packages/types":
+"@titontech/moon-types@workspace:^, @titontech/moon-types@workspace:packages/types":
   version: 0.0.0-use.local
-  resolution: "@titon/moon-types@workspace:packages/types"
+  resolution: "@titontech/moon-types@workspace:packages/types"
   languageName: unknown
   linkType: soft
 
-"@titon/moon-visualizer@workspace:packages/visualizer":
+"@titontech/moon-visualizer@workspace:packages/visualizer":
   version: 0.0.0-use.local
-  resolution: "@titon/moon-visualizer@workspace:packages/visualizer"
+  resolution: "@titontech/moon-visualizer@workspace:packages/visualizer"
   dependencies:
     "@preact/preset-vite": "npm:^2.10.6"
-    "@titon/moon-types": "workspace:^"
+    "@titontech/moon-types": "workspace:^"
     "@types/cytoscape-klay": "npm:^3.1.5"
     autoprefixer: "npm:^10.7.1"
     cytoscape: "npm:^3.35.1"
@@ -4585,38 +4585,38 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@titon/moon-windows-x64-msvc@npm:3.0.0-alpha.2, @titon/moon-windows-x64-msvc@workspace:packages/moon-windows-x64-msvc":
+"@titontech/moon-windows-x64-msvc@npm:3.0.0-alpha.2, @titontech/moon-windows-x64-msvc@workspace:packages/moon-windows-x64-msvc":
   version: 0.0.0-use.local
-  resolution: "@titon/moon-windows-x64-msvc@workspace:packages/moon-windows-x64-msvc"
+  resolution: "@titontech/moon-windows-x64-msvc@workspace:packages/moon-windows-x64-msvc"
   languageName: unknown
   linkType: soft
 
-"@titon/moon@workspace:packages/moon":
+"@titontech/moon@workspace:packages/moon":
   version: 0.0.0-use.local
-  resolution: "@titon/moon@workspace:packages/moon"
+  resolution: "@titontech/moon@workspace:packages/moon"
   dependencies:
-    "@titon/moon-linux-arm64-gnu": "npm:3.0.0-alpha.2"
-    "@titon/moon-linux-arm64-musl": "npm:3.0.0-alpha.2"
-    "@titon/moon-linux-x64-gnu": "npm:3.0.0-alpha.2"
-    "@titon/moon-linux-x64-musl": "npm:3.0.0-alpha.2"
-    "@titon/moon-macos-arm64": "npm:3.0.0-alpha.2"
-    "@titon/moon-macos-x64": "npm:3.0.0-alpha.2"
-    "@titon/moon-windows-x64-msvc": "npm:3.0.0-alpha.2"
+    "@titontech/moon-linux-arm64-gnu": "npm:3.0.0-alpha.2"
+    "@titontech/moon-linux-arm64-musl": "npm:3.0.0-alpha.2"
+    "@titontech/moon-linux-x64-gnu": "npm:3.0.0-alpha.2"
+    "@titontech/moon-linux-x64-musl": "npm:3.0.0-alpha.2"
+    "@titontech/moon-macos-arm64": "npm:3.0.0-alpha.2"
+    "@titontech/moon-macos-x64": "npm:3.0.0-alpha.2"
+    "@titontech/moon-windows-x64-msvc": "npm:3.0.0-alpha.2"
     detect-libc: "npm:^2.1.2"
   dependenciesMeta:
-    "@titon/moon-linux-arm64-gnu":
+    "@titontech/moon-linux-arm64-gnu":
       optional: true
-    "@titon/moon-linux-arm64-musl":
+    "@titontech/moon-linux-arm64-musl":
       optional: true
-    "@titon/moon-linux-x64-gnu":
+    "@titontech/moon-linux-x64-gnu":
       optional: true
-    "@titon/moon-linux-x64-musl":
+    "@titontech/moon-linux-x64-musl":
       optional: true
-    "@titon/moon-macos-arm64":
+    "@titontech/moon-macos-arm64":
       optional: true
-    "@titon/moon-macos-x64":
+    "@titontech/moon-macos-x64":
       optional: true
-    "@titon/moon-windows-x64-msvc":
+    "@titontech/moon-windows-x64-msvc":
       optional: true
   bin:
     moon: moon.js
@@ -11941,8 +11941,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "moon-console@workspace:packages/vscode-extension"
   dependencies:
-    "@titon/moon-report": "workspace:^"
-    "@titon/moon-types": "workspace:^"
+    "@titontech/moon-report": "workspace:^"
+    "@titontech/moon-types": "workspace:^"
     "@types/semver": "npm:^7.7.1"
     "@types/vscode": "npm:1.140.0"
     "@vscode/test-electron": "npm:^3.1.0"
@@ -16774,7 +16774,7 @@ __metadata:
     "@iconify/react": "npm:^5.2.1"
     "@mdx-js/react": "npm:^3.1.1"
     "@signalwire/docusaurus-plugin-llms-txt": "npm:^1.2.2"
-    "@titon/moon-types": "workspace:^"
+    "@titontech/moon-types": "workspace:^"
     "@types/cytoscape": "npm:^3.31.0"
     "@types/cytoscape-dagre": "npm:^2.3.4"
     "@types/lodash": "npm:^4.17.24"

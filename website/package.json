@@ -36,7 +36,7 @@
   "devDependencies": {
     "@docusaurus/module-type-aliases": "^3.10.1",
     "@docusaurus/tsconfig": "^3.10.1",
-    "@titon/moon-types": "workspace:^",
+    "@titontech/moon-types": "workspace:^",
     "@types/cytoscape": "^3.31.0",
     "@types/cytoscape-dagre": "^2.3.4",
     "@types/lodash": "^4.17.24",

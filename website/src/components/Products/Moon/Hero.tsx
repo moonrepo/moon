@@ -11,7 +11,7 @@ import HeroIcon from '../HeroIcon';
 import HeroTerminal from './HeroTerminal';
 
 // oxlint-disable-next-line unicorn/prefer-module
-const { version } = require('@titon/moon/package.json') as { version: string };
+const { version } = require('@titontech/moon/package.json') as { version: string };
 
 export default function Hero() {
 	return (
@@ -50,7 +50,7 @@ export default function Hero() {
 
 						<div className="ml-1 sm:ml-2 lg:ml-3">
 							<Link
-								href="https://www.npmjs.com/package/@titon/moon"
+								href="https://www.npmjs.com/package/@titontech/moon"
 								className="w-full flex items-center justify-center px-2 py-1 sm:px-3 sm:py-2 text-base font-bold rounded-md text-white hover:text-white bg-white/5 hover:scale-110 md:text-lg group transition-transform"
 							>
 								<span className="opacity-50">v</span>

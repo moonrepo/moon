@@ -1,3 +1,3 @@
-# @titon/moon-linux-x64-musl
+# @titontech/moon-linux-x64-musl
 
-This is the `x86_64-unknown-linux-musl` binary for `@titon/moon`.
+This is the `x86_64-unknown-linux-musl` binary for `@titontech/moon`.

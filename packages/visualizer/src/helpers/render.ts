@@ -1,4 +1,4 @@
-import type { ActionNode } from '@titon/moon-types';
+import type { ActionNode } from '@titontech/moon-types';
 import cytoscape from 'cytoscape';
 import dagre from 'cytoscape-dagre';
 import klay from 'cytoscape-klay';

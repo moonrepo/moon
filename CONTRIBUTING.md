@@ -42,7 +42,7 @@ just build
 
 ### JavaScript
 
-Contributing to our `@titon` npm packages requires Node.js, Yarn, and
+Contributing to our `@titontech` npm packages requires Node.js, Yarn, and
 [Vite+](https://viteplus.dev/). We suggest [installing some with proto](https://titon.dev/proto).
 
 ```bash

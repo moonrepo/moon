@@ -436,7 +436,7 @@ async fn download_and_unpack_npm_archive(
     }
 
     let tarball_url = if let Some(index) = package.find('/') {
-        // With scope: https://registry.npmjs.org/@titon/moon/-/cli-1.22.7.tgz
+        // With scope: https://registry.npmjs.org/@titontech/moon/-/cli-1.22.7.tgz
         format!(
             "https://registry.npmjs.org/{package}/-/{}-{version}.tgz",
             &package[index + 1..]

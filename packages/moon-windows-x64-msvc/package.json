@@ -1,5 +1,5 @@
 {
-  "name": "@titon/moon-windows-x64-msvc",
+  "name": "@titontech/moon-windows-x64-msvc",
   "version": "3.0.0-alpha.2",
   "description": "Windows x64 MSVC binary for moon.",
   "keywords": [

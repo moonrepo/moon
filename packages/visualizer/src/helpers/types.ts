@@ -1,4 +1,4 @@
-import type { ActionNode, Project, Task } from '@titon/moon-types';
+import type { ActionNode, Project, Task } from '@titontech/moon-types';
 
 export type GraphInfo = GraphInfoV1 | GraphInfoV2;
 

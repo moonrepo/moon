@@ -198,7 +198,7 @@ mod codegen {
             let env = Arc::new(MoonEnvironment::new_testing(sandbox.path()));
             let config = CodegenConfig {
                 templates: vec![TemplateLocator::Npm {
-                    package: "@titon/moon".into(),
+                    package: "@titontech/moon".into(),
                     version: Version::new(1, 0, 0),
                 }],
             };

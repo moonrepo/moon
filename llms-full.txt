@@ -10974,7 +10974,7 @@ These are read, never written.
 ### Where did the name "moon" come from?
 
 The first incarnation of the name was a misspelling of monorepo (= moonrepo). This is where the
-domain moonrepo.dev came from, and our official company, moonrepo, Inc.
+domain moonrepo.dev came from, and our official company, moonrepo, Inc (now Titon Tech, LLC).
 
 However, moonrepo is quite a long name with many syllables, and as someone who prefers short 1
 syllable words, moon was perfect. The word moon also has great symmetry, as you can see in our logo!
@@ -12652,7 +12652,7 @@ FROM node:latest
 WORKDIR /app
 
 # Install moon binary
-RUN npm install -g @moonrepo/cli
+RUN npm install -g @titontech/moon
 
 # Copy moon files
 COPY ./.moon ./.moon
@@ -12716,7 +12716,7 @@ FROM node:latest
 WORKDIR /app
 
 # Install moon binary
-RUN npm install -g @moonrepo/cli
+RUN npm install -g @titontech/moon
 
 # Copy workspace skeleton
 COPY ./.moon/docker/workspace .
@@ -12734,7 +12734,7 @@ FROM node:latest AS base
 WORKDIR /app
 
 # Install moon binary
-RUN npm install -g @moonrepo/cli
+RUN npm install -g @titontech/moon
 
 #### SKELETON
 FROM base AS skeleton
@@ -12852,7 +12852,7 @@ FROM node:latest
 WORKDIR /app
 
 # Install moon binary
-RUN npm install -g @moonrepo/cli
+RUN npm install -g @titontech/moon
 
 # Copy workspace skeleton
 COPY ./.moon/docker/workspace .
@@ -12881,7 +12881,7 @@ FROM node:latest AS base
 WORKDIR /app
 
 # Install moon binary
-RUN npm install -g @moonrepo/cli
+RUN npm install -g @titontech/moon
 
 #### SKELETON
 FROM base AS skeleton
@@ -18363,7 +18363,7 @@ vcs:
 
 All commands are executed from the repository root (not moon's workspace root) and must exist on
 `PATH`. If `moon` is installed locally, you can execute it using a repository relative path, like
-`./node_modules/@moonrepo/cli/moon`.
+`./node_modules/@titontech/moon/moon`.
 
 :::
 
@@ -20323,7 +20323,7 @@ last installed).
 In a terminal that supports Bash, run:
 
 ```shell
-bash <(curl -fsSL https://moonrepo.dev/install/moon.sh)
+bash <(curl -fsSL https://titon.dev/install/moon.sh)
 ```
 
 This will install moon to `~/.moon/bin`. You'll then need to set `PATH` manually in your shell
@@ -20338,7 +20338,7 @@ export PATH="$HOME/.moon/bin:$PATH"
 In Powershell or Windows Terminal, run:
 
 ```shell
-irm https://moonrepo.dev/install/moon.ps1 | iex
+irm https://titon.dev/install/moon.ps1 | iex
 ```
 
 This will install moon to `~\.moon\bin` and prepend to the `PATH` environment variable for the
@@ -20354,17 +20354,17 @@ If you are using Git Bash on Windows, you can run the [Unix commands](#linux-mac
 ### npm
 
 moon is also packaged and shipped as a single binary through the
-[`@moonrepo/cli`](https://www.npmjs.com/package/@moonrepo/cli) npm package. Begin by installing this
+[`@titontech/moon`](https://www.npmjs.com/package/@titontech/moon) npm package. Begin by installing this
 package at the root of the repository.
 
-<AddDepsTabs dep="@moonrepo/cli" dev />
+<AddDepsTabs dep="@titontech/moon" dev />
 
-If you are installing with Bun, you'll need to add `@moonrepo/cli` as a
+If you are installing with Bun, you'll need to add `@titontech/moon` as a
 [trusted dependency](https://bun.sh/docs/install/lifecycle#trusteddependencies).
 
 :::info
 
-When a global `moon` binary is executed, and the `@moonrepo/cli` binary exists within the
+When a global `moon` binary is executed, and the `@titontech/moon` binary exists within the
 repository, the npm package version will be executed instead. We do this because the npm package
 denotes the exact version the repository is pinned it.
 
@@ -23132,7 +23132,7 @@ ID without a locator.
 $ proto plugin search moon
 
 Search results for: moon
-Learn more about plugins: https://moonrepo.dev/docs/proto/plugins
+Learn more about plugins: https://titon.dev/proto/docs/plugin
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Plugin      Author    Format Description             Locator                                                             │
 │──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
@@ -25187,13 +25187,13 @@ In a terminal that supports Bash, run the following command. This will download 
 then open an interactive prompt to complete the installation.
 
 ```shell
-bash <(curl -fsSL https://moonrepo.dev/install/proto.sh)
+bash <(curl -fsSL https://titon.dev/install/proto.sh)
 ```
 
 For Fish shell, use process substitution with `psub` to execute the installer.
 
 ```shell
-bash (curl -fsSL https://moonrepo.dev/install/proto.sh | psub)
+bash (curl -fsSL https://titon.dev/install/proto.sh | psub)
 ```
 
 Furthermore, the version of proto to install can be passed as an argument to the install script. We
@@ -25201,7 +25201,7 @@ also accept `--no-profile` to avoid modifying your shell profile, and `--yes` to
 prompts.
 
 ```shell
-bash <(curl -fsSL https://moonrepo.dev/install/proto.sh) 1.2.3 --yes
+bash <(curl -fsSL https://titon.dev/install/proto.sh) 1.2.3 --yes
 ```
 
 ### Windows
@@ -25210,7 +25210,7 @@ In an _administrator_ Powershell or Windows Terminal, run the following command.
 and install proto, then open an interactive prompt to complete the installation.
 
 ```
-irm https://moonrepo.dev/install/proto.ps1 | iex
+irm https://titon.dev/install/proto.ps1 | iex
 ```
 
 You may also need to run the following command for shims to be executable:
@@ -28539,7 +28539,7 @@ FROM node:latest
 WORKDIR /app
 
 # Install moon binary
-RUN npm install -g @moonrepo/cli
+RUN npm install -g @titontech/moon
 
 # Copy moon files
 COPY ./.moon ./.moon
@@ -28581,7 +28581,7 @@ FROM node:latest AS base
 WORKDIR /app
 
 # Install moon binary
-RUN npm install -g @moonrepo/cli
+RUN npm install -g @titontech/moon
 
 #### WORKSPACE
 FROM base AS workspace
@@ -29511,7 +29511,7 @@ roadmap.
 The original concept and
 [first commit of moon](https://github.com/moonrepo/moon/commit/62267e3ccda7a45c2e9355fcbddba577ae54403d)
 (codenamed monolith) landed October 23rd, 2021. Eight months later, we
-[launched an alpha of moon](https://twitter.com/tothemoonrepo/status/1527467865200136192) to the
+[launched an alpha of moon](https://twitter.com/titontech/status/1527467865200136192) to the
 public on May 19th, 2022. Since then, we've landed 21 amazing releases based on feedback from the
 community and our long-term vision, with some such features as:
 
@@ -29537,7 +29537,7 @@ community and our long-term vision, with some such features as:
 We're very proud with the quality and amount of features we've released in a 7 month timeframe. On
 top of this, our [GitHub stars](https://github.com/moonrepo/moon/stargazers) have steadily passed
 the 1k mark, [npm](https://www.npmjs.com/package/@moonrepo/cli) downloads are 500 a week and
-growing, and our [Twitter](https://twitter.com/tothemoonrepo) isn't doing too bad. This is only the
+growing, and our [Twitter](https://twitter.com/titontech) isn't doing too bad. This is only the
 start, and we're not planning to go anywhere!
 
 ## Path to an official v1 release
@@ -44018,6 +44018,118 @@ of changes.
   activation (so on every prompt). It now runs after `proto install`, `outdated`, `regen`, and
   `status`.
 - Updated wasmtime to v50 (from 49).
+
+---
+
+## moonrepo is now Titon - titon.dev
+
+moonrepo has a new name: Titon! It comes with a new home at [titon.dev](https://titon.dev), a new
+design, and documentation that we've rewritten from scratch. The tools themselves aren't changing.
+moon is still moon, proto is still proto, and there's nothing you need to do today.
+
+> The moonrepo.dev website will redirect to titon.dev on January 31st, so that existing links and references can be migrated in the meantime.
+
+## Why the new name?
+
+moonrepo started out with a single tool: [moon](/moon), a build system for monorepos. The name
+described exactly what we did.
+
+Then we built [proto](/proto), a version manager that's just as useful in a repository with a single
+package. [schematic](https://titon.dev/schematic), our configuration library for Rust, has nothing to do with
+repositories at all, and our WASM plugins extend both moon and proto. We
+had outgrown a name with "repo" in it.
+
+It was also confusing. moonrepo was the company and moon was the build system, but with names that
+close, it was easy to mix them up.
+
+Titon gives the company a name of its own, one that isn't tied to a single tool. There's a new
+company behind it too, Titon Tech, LLC, which replaces moonrepo, Inc. in our copyright notices.
+
+## A new website
+
+The old website was built for moon, and everything else was squeezed in around it. proto's
+documentation lived inside of moon's, and schematic's was on a different website entirely. On
+[titon.dev](https://titon.dev), every tool has its own documentation, and one search covers all of
+it.
+
+### Rewritten documentation
+
+We didn't copy the old pages over. We rewrote them, checking settings, defaults, and behavior
+against the source code as we went. Some highlights:
+
+- moon's configuration examples can be viewed in every format that moon supports: YAML, JSON, TOML,
+  HCL, and Pkl. Pick one, and the rest of the examples follow.
+- moon has an API reference, with a page for every configuration type, generated from
+  the source code.
+- Each of moon's toolchains, and each of proto's
+  tools, has its own page.
+- Writing a WASM plugin is now a full set of guides, from creating one to
+  publishing it.
+
+### Changelogs
+
+Release notes for [moon](https://titon.dev/moon/changelog),
+[proto](https://titon.dev/proto/changelog), and
+[schematic](https://titon.dev/schematic/changelog) can now be read on the website, so you no longer
+have to dig through GitHub.
+
+### Documentation for your agents
+
+You're not the only one reading the docs, so we've made them easy for AI agents to read too:
+
+- Every page can be copied as Markdown, or opened in an assistant like Claude or ChatGPT. You can also
+  add `.mdx` to the end of a page's URL to get its Markdown.
+- [`llms.txt`](https://titon.dev/llms.txt) is an index of the documentation, and
+  [`llms-full.txt`](https://titon.dev/llms-full.txt) has all of its content.
+- An MCP server at `https://titon.dev/api/mcp` lets agents search and read the documentation. For
+  example, to add it to Claude Code:
+
+```shell
+$ claude mcp add --transport http titon https://titon.dev/api/mcp
+```
+
+This server is for our documentation. For agents to work with your own workspace, use the one that's
+built into moon, `moon mcp`.
+
+## What this means for you
+
+Your setup keeps working. The `moon` and `proto` commands, your configuration files, and your
+environment variables are all the same.
+
+**moonrepo.dev will redirect to titon.dev.** That includes documentation, blog posts, install scripts,
+and configuration schemas. Some pages have been merged or removed, and those redirect to the closest
+match. There's no rush to update your links, but if you download our install scripts in CI or a
+Dockerfile, make sure that your HTTP client follows redirects (`-L` in curl), or switch to the new
+URL:
+
+```shell
+# moon
+$ curl -fsSL https://titon.dev/install/moon.sh | bash
+
+# proto
+$ bash <(curl -fsSL https://titon.dev/install/proto.sh)
+```
+
+**Everything else is still named moonrepo, for now.** Our GitHub organization, the `@moonrepo` npm
+packages, our GitHub Actions, the plugin registry, and the VS Code extension will move to Titon over
+time. We'll announce each move in advance, so keep using the current names until then.
+
+## Rename timeline
+
+To help you plan for the transition from moonrepo to Titon, here's the expected timeline for renaming our projects and resources:
+
+- `moonrepo` GitHub organization to `titon` (or `titontech`) - December 28th 2026
+- `@moonrepo` npm package scope to `@titontech` - January 1st 2027
+- `moonrepo.dev` redirect to `titon.dev` - January 31st 2027
+- `moonrepo.app` URLs - January 31st 2027
+- `moonrepo` Nix cache / VS Code extension - TBD
+
+## Tell us what you think
+
+Have a look around [titon.dev](https://titon.dev)! If something is missing, confusing, or broken, let
+us know on [Discord](https://discord.gg/qCh9MEynv2), or
+[open an issue](https://github.com/moonrepo/website/issues). And if you've been with us since the
+moonrepo days, thank you. We're excited to keep building with you as Titon!
 
 ---
 

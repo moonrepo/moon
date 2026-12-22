@@ -4,10 +4,102 @@
         <title>moonrepo Blog</title>
         <link>https://moonrepo.dev/blog</link>
         <description>moonrepo Blog</description>
-        <lastBuildDate>Thu, 10 Dec 2026 00:00:00 GMT</lastBuildDate>
+        <lastBuildDate>Mon, 21 Dec 2026 00:00:00 GMT</lastBuildDate>
         <docs>https://validator.w3.org/feed/docs/rss2.html</docs>
         <generator>https://github.com/jpmonette/feed</generator>
         <language>en</language>
+        <item>
+            <title><![CDATA[moonrepo is now Titon - titon.dev]]></title>
+            <link>https://moonrepo.dev/blog/titon</link>
+            <guid>https://moonrepo.dev/blog/titon</guid>
+            <pubDate>Mon, 21 Dec 2026 00:00:00 GMT</pubDate>
+            <description><![CDATA[moonrepo has a new name: Titon! It comes with a new home at titon.dev, a new]]></description>
+            <content:encoded><![CDATA[<p>moonrepo has a new name: Titon! It comes with a new home at <a href="https://titon.dev/" target="_blank" rel="noopener noreferrer" class="">titon.dev</a>, a new
+design, and documentation that we've rewritten from scratch. The tools themselves aren't changing.
+moon is still moon, proto is still proto, and there's nothing you need to do today.</p>
+<blockquote>
+<p>The moonrepo.dev website will redirect to titon.dev on January 31st, so that existing links and references can be migrated in the meantime.</p>
+</blockquote>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="why-the-new-name">Why the new name?<a href="https://moonrepo.dev/blog/titon#why-the-new-name" class="hash-link" aria-label="Direct link to Why the new name?" title="Direct link to Why the new name?" translate="no">​</a></h2>
+<p>moonrepo started out with a single tool: <a class="" href="https://moonrepo.dev/moon">moon</a>, a build system for monorepos. The name
+described exactly what we did.</p>
+<p>Then we built <a class="" href="https://moonrepo.dev/proto">proto</a>, a version manager that's just as useful in a repository with a single
+package. <a href="https://titon.dev/schematic" target="_blank" rel="noopener noreferrer" class="">schematic</a>, our configuration library for Rust, has nothing to do with
+repositories at all, and our WASM plugins extend both moon and proto. We
+had outgrown a name with "repo" in it.</p>
+<p>It was also confusing. moonrepo was the company and moon was the build system, but with names that
+close, it was easy to mix them up.</p>
+<p>Titon gives the company a name of its own, one that isn't tied to a single tool. There's a new
+company behind it too, Titon Tech, LLC, which replaces moonrepo, Inc. in our copyright notices.</p>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="a-new-website">A new website<a href="https://moonrepo.dev/blog/titon#a-new-website" class="hash-link" aria-label="Direct link to A new website" title="Direct link to A new website" translate="no">​</a></h2>
+<p>The old website was built for moon, and everything else was squeezed in around it. proto's
+documentation lived inside of moon's, and schematic's was on a different website entirely. On
+<a href="https://titon.dev/" target="_blank" rel="noopener noreferrer" class="">titon.dev</a>, every tool has its own documentation, and one search covers all of
+it.</p>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="rewritten-documentation">Rewritten documentation<a href="https://moonrepo.dev/blog/titon#rewritten-documentation" class="hash-link" aria-label="Direct link to Rewritten documentation" title="Direct link to Rewritten documentation" translate="no">​</a></h3>
+<p>We didn't copy the old pages over. We rewrote them, checking settings, defaults, and behavior
+against the source code as we went. Some highlights:</p>
+<ul>
+<li class="">moon's configuration examples can be viewed in every format that moon supports: YAML, JSON, TOML,
+HCL, and Pkl. Pick one, and the rest of the examples follow.</li>
+<li class="">moon has an API reference, with a page for every configuration type, generated from
+the source code.</li>
+<li class="">Each of moon's toolchains, and each of proto's
+tools, has its own page.</li>
+<li class="">Writing a WASM plugin is now a full set of guides, from creating one to
+publishing it.</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="changelogs">Changelogs<a href="https://moonrepo.dev/blog/titon#changelogs" class="hash-link" aria-label="Direct link to Changelogs" title="Direct link to Changelogs" translate="no">​</a></h3>
+<p>Release notes for <a href="https://titon.dev/moon/changelog" target="_blank" rel="noopener noreferrer" class="">moon</a>,
+<a href="https://titon.dev/proto/changelog" target="_blank" rel="noopener noreferrer" class="">proto</a>, and
+<a href="https://titon.dev/schematic/changelog" target="_blank" rel="noopener noreferrer" class="">schematic</a> can now be read on the website, so you no longer
+have to dig through GitHub.</p>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="documentation-for-your-agents">Documentation for your agents<a href="https://moonrepo.dev/blog/titon#documentation-for-your-agents" class="hash-link" aria-label="Direct link to Documentation for your agents" title="Direct link to Documentation for your agents" translate="no">​</a></h3>
+<p>You're not the only one reading the docs, so we've made them easy for AI agents to read too:</p>
+<ul>
+<li class="">Every page can be copied as Markdown, or opened in an assistant like Claude or ChatGPT. You can also
+add <code>.mdx</code> to the end of a page's URL to get its Markdown.</li>
+<li class=""><a href="https://titon.dev/llms.txt" target="_blank" rel="noopener noreferrer" class=""><code>llms.txt</code></a> is an index of the documentation, and
+<a href="https://titon.dev/llms-full.txt" target="_blank" rel="noopener noreferrer" class=""><code>llms-full.txt</code></a> has all of its content.</li>
+<li class="">An MCP server at <code>https://titon.dev/api/mcp</code> lets agents search and read the documentation. For
+example, to add it to Claude Code:</li>
+</ul>
+<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ claude mcp </span><span class="token function" style="color:#ff94ff;font-weight:bold">add</span><span class="token plain"> </span><span class="token parameter variable" style="color:#fef9c3">--transport</span><span class="token plain"> http titon https://titon.dev/api/mcp</span><br></div></code></pre></div></div>
+<p>This server is for our documentation. For agents to work with your own workspace, use the one that's
+built into moon, <code>moon mcp</code>.</p>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="what-this-means-for-you">What this means for you<a href="https://moonrepo.dev/blog/titon#what-this-means-for-you" class="hash-link" aria-label="Direct link to What this means for you" title="Direct link to What this means for you" translate="no">​</a></h2>
+<p>Your setup keeps working. The <code>moon</code> and <code>proto</code> commands, your configuration files, and your
+environment variables are all the same.</p>
+<p><strong>moonrepo.dev will redirect to titon.dev.</strong> That includes documentation, blog posts, install scripts,
+and configuration schemas. Some pages have been merged or removed, and those redirect to the closest
+match. There's no rush to update your links, but if you download our install scripts in CI or a
+Dockerfile, make sure that your HTTP client follows redirects (<code>-L</code> in curl), or switch to the new
+URL:</p>
+<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token comment" style="color:#97a1af;font-style:italic"># moon</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ </span><span class="token function" style="color:#ff94ff;font-weight:bold">curl</span><span class="token plain"> </span><span class="token parameter variable" style="color:#fef9c3">-fsSL</span><span class="token plain"> https://titon.dev/install/moon.sh </span><span class="token operator" style="color:#b7a9f9">|</span><span class="token plain"> </span><span class="token function" style="color:#ff94ff;font-weight:bold">bash</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token comment" style="color:#97a1af;font-style:italic"># proto</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ </span><span class="token function" style="color:#ff94ff;font-weight:bold">bash</span><span class="token plain"> </span><span class="token operator" style="color:#b7a9f9">&lt;</span><span class="token punctuation" style="color:#cad4e2">(</span><span class="token function" style="color:#ff94ff;font-weight:bold">curl</span><span class="token plain"> </span><span class="token parameter variable" style="color:#fef9c3">-fsSL</span><span class="token plain"> https://titon.dev/install/proto.sh</span><span class="token punctuation" style="color:#cad4e2">)</span><br></div></code></pre></div></div>
+<p><strong>Everything else is still named moonrepo, for now.</strong> Our GitHub organization, the <code>@moonrepo</code> npm
+packages, our GitHub Actions, the plugin registry, and the VS Code extension will move to Titon over
+time. We'll announce each move in advance, so keep using the current names until then.</p>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="rename-timeline">Rename timeline<a href="https://moonrepo.dev/blog/titon#rename-timeline" class="hash-link" aria-label="Direct link to Rename timeline" title="Direct link to Rename timeline" translate="no">​</a></h2>
+<p>To help you plan for the transition from moonrepo to Titon, here's the expected timeline for renaming our projects and resources:</p>
+<ul>
+<li class=""><code>moonrepo</code> GitHub organization to <code>titon</code> (or <code>titontech</code>) - December 28th 2026</li>
+<li class=""><code>@moonrepo</code> npm package scope to <code>@titontech</code> - January 1st 2027</li>
+<li class=""><code>moonrepo.dev</code> redirect to <code>titon.dev</code> - January 31st 2027</li>
+<li class=""><code>moonrepo.app</code> URLs - January 31st 2027</li>
+<li class=""><code>moonrepo</code> Nix cache / VS Code extension - TBD</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="tell-us-what-you-think">Tell us what you think<a href="https://moonrepo.dev/blog/titon#tell-us-what-you-think" class="hash-link" aria-label="Direct link to Tell us what you think" title="Direct link to Tell us what you think" translate="no">​</a></h2>
+<p>Have a look around <a href="https://titon.dev/" target="_blank" rel="noopener noreferrer" class="">titon.dev</a>! If something is missing, confusing, or broken, let
+us know on <a href="https://discord.gg/qCh9MEynv2" target="_blank" rel="noopener noreferrer" class="">Discord</a>, or
+<a href="https://github.com/moonrepo/website/issues" target="_blank" rel="noopener noreferrer" class="">open an issue</a>. And if you've been with us since the
+moonrepo days, thank you. We're excited to keep building with you as Titon!</p>]]></content:encoded>
+            <category>titon</category>
+            <category>rebrand</category>
+            <category>website</category>
+            <category>docs</category>
+            <category>mcp</category>
+            <category>ai</category>
+        </item>
         <item>
             <title><![CDATA[proto v0.65 - .NET support, trust settings, and hardened security]]></title>
             <link>https://moonrepo.dev/blog/proto-v0.65</link>
@@ -2984,99 +3076,6 @@ only exacerbated by the differences between shells.</li>
             <category>alpha</category>
             <category>major</category>
             <category>release</category>
-            <category>v2</category>
-        </item>
-        <item>
-            <title><![CDATA[moon v1.41 - Deno WASM toolchain and task input/output improvements]]></title>
-            <link>https://moonrepo.dev/blog/moon-v1.41</link>
-            <guid>https://moonrepo.dev/blog/moon-v1.41</guid>
-            <pubDate>Sun, 28 Sep 2025 00:00:00 GMT</pubDate>
-            <description><![CDATA[With this release, we're introducing the final piece of the JavaScript ecosystem puzzle, Deno!]]></description>
-            <content:encoded><![CDATA[<p>With this release, we're introducing the final piece of the JavaScript ecosystem puzzle, Deno!
-Additionally, we're introducing new task input and output formats.</p>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="v2-in-development">v2 in development!<a href="https://moonrepo.dev/blog/moon-v1.41#v2-in-development" class="hash-link" aria-label="Direct link to v2 in development!" title="Direct link to v2 in development!" translate="no">​</a></h2>
-<p>We've been talking about v2 for many years now, and with the near stabilization of toolchain WASM
-plugins, we're ready to pull the trigger! So what does this mean exactly?</p>
-<p>We'd like to land v2 at the start of the new year, and to hit this milestone, we'll be focusing all
-our efforts on this initiative and <em>will not</em> be releasing any new features or improvements to the
-v1 line until v2 is released. This does not include bug fixes or security patches, which we will
-continue to provide as needed.</p>
-<p>So what should you expect in v2?</p>
-<ul>
-<li class="">Toolchain WASM plugins stabilized, with the old platform system removed.</li>
-<li class="">Extension WASM plugins can extend the project graph and tasks.</li>
-<li class="">Remote cache powered by Bazel Remote Execution API stabilized.</li>
-<li class="">Task inheritance via inline configuration.</li>
-<li class="">Task inheritance deep merging/extending (is shallow right now).</li>
-<li class="">Default project when running tasks.</li>
-<li class="">Renamed and improved configuration settings.</li>
-<li class="">New binary release strategy.</li>
-<li class="">Improved CLI commands.</li>
-<li class=""><a href="https://github.com/moonrepo/moon/issues/1681" target="_blank" rel="noopener noreferrer" class="">And much more!</a></li>
-</ul>
-<p>If you have any requests for v2, please leave a comment in the PR linked above! Additionally, if
-you'd like to help with v2, let us know!</p>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="new-deno-toolchain-powered-by-wasm">New Deno toolchain powered by WASM<a href="https://moonrepo.dev/blog/moon-v1.41#new-deno-toolchain-powered-by-wasm" class="hash-link" aria-label="Direct link to New Deno toolchain powered by WASM" title="Direct link to New Deno toolchain powered by WASM" translate="no">​</a></h2>
-<p>In our <a class="" href="https://moonrepo.dev/blog/moon-v1.40">last release</a> we introduced an array of new JavaScript ecosystem toolchain
-plugins, but there was important plugin missing, Deno! Deno works quite differently than Node.js and
-Bun, so we wanted to spend some extra time and effort to get it right.</p>
-<p>We're excited to announce Deno support, with full workspaces support and npm compatibility. This
-toolchain, unlike the previous implementation, only supports Deno &gt;= v2, but also supports the
-following:</p>
-<ul>
-<li class="">Updated <code>unstable_javascript.packageManager</code> with <code>deno</code>.</li>
-<li class="">Will parse <code>deno.json</code> and <code>deno.jsonc</code> manifest files.</li>
-<li class="">Will parse <code>deno.lock</code> lock files.</li>
-<li class="">Will install dependencies with <code>deno install</code>.</li>
-</ul>
-<div class="language-yaml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">.moon/toolchain.yml</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-yaml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key atrule">unstable_deno</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">version</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'2.5.0'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token key atrule">unstable_javascript</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">packageManager</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'deno'</span><br></div></code></pre></div></div>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="new-task-inputs">New task inputs<a href="https://moonrepo.dev/blog/moon-v1.41#new-task-inputs" class="hash-link" aria-label="Direct link to New task inputs" title="Direct link to New task inputs" translate="no">​</a></h2>
-<p>In <a class="" href="https://moonrepo.dev/blog/moon-v1.39">v1.39</a> we introduced new formats for task inputs, a URI string format and an
-object format, based on this <a href="https://github.com/moonrepo/moon/issues/1985" target="_blank" rel="noopener noreferrer" class="">RFC</a>. However, we only
-implemented support for files and globs. In this release, we have added support for more input
-types.</p>
-<h3 class="anchor anchorTargetStickyNavbar_tleR" id="file-groups">File groups<a href="https://moonrepo.dev/blog/moon-v1.41#file-groups" class="hash-link" aria-label="Direct link to File groups" title="Direct link to File groups" translate="no">​</a></h3>
-<p>Similar to the existing file group tokens (<code>@files</code>, <code>@dirs</code>, etc), we are introducing a new
-<a class="" href="https://moonrepo.dev/docs/config/project#file-groups">file group input type</a>, with support for <code>group://</code> URIs and
-<code>group</code> objects.</p>
-<div class="language-yaml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">moon.yml</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-yaml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key atrule">fileGroups</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">sources</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'src/**/*'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token key atrule">tasks</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">build</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token comment" style="color:#97a1af;font-style:italic"># ...</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token key atrule">inputs</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token comment" style="color:#97a1af;font-style:italic"># Using group protocol</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'group://sources?format=dirs'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token comment" style="color:#97a1af;font-style:italic"># Using an object</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token key atrule">group</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'sources'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">        </span><span class="token key atrule">format</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'dirs'</span><br></div></code></pre></div></div>
-<h3 class="anchor anchorTargetStickyNavbar_tleR" id="external-projects">External projects<a href="https://moonrepo.dev/blog/moon-v1.41#external-projects" class="hash-link" aria-label="Direct link to External projects" title="Direct link to External projects" translate="no">​</a></h3>
-<p>This feature has been highly requested, but we were unsure how to best implement it... until now.
-With the new external project input type, you can now rely on arbitrary files from other projects as
-inputs, instead of requiring no-op or intermediate task relationships. This is perfect for "I want
-any file change in a project dependency to trigger a rebuild" scenarios.</p>
-<p>This input type supports both <code>project://</code> URIs and <code>project</code> objects. Both of which require a
-project identifier, or <code>^</code> to inherit all project dependencies (similar to targets).</p>
-<div class="language-yaml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">moon.yml</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-yaml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key atrule">tasks</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">example</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token key atrule">inputs</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token comment" style="color:#97a1af;font-style:italic"># Using project protocol</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'project://foo'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token comment" style="color:#97a1af;font-style:italic"># Using an object</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token key atrule">project</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'foo'</span><br></div></code></pre></div></div>
-<p>By default this will include all files in the target project, using <code>**/*</code>, but this can be
-customized with explicit globs, or referencing a file group in the target project.</p>
-<div class="language-yaml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">moon.yml</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-yaml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key atrule">tasks</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">example</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token key atrule">inputs</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'project://foo?filter=src/**/*'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token key atrule">project</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'foo'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">        </span><span class="token key atrule">group</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'sources'</span><br></div></code></pre></div></div>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="improved-task-outputs">Improved task outputs<a href="https://moonrepo.dev/blog/moon-v1.41#improved-task-outputs" class="hash-link" aria-label="Direct link to Improved task outputs" title="Direct link to Improved task outputs" translate="no">​</a></h2>
-<p>In the spirit of the new task inputs, we have also improved task outputs by applying the same
-formats treatment! All file and glob outputs now support the URI and object formats.</p>
-<div class="language-yaml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">moon.yml</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-yaml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key atrule">tasks</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">example</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token key atrule">outputs</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token comment" style="color:#97a1af;font-style:italic"># Literal</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'dist/**/*'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token comment" style="color:#97a1af;font-style:italic"># Using glob protocol</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'glob://dist/**/*'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token comment" style="color:#97a1af;font-style:italic"># Using an object</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token key atrule">glob</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'dist/**/*'</span><br></div></code></pre></div></div>
-<p>Additionally, file based outputs now support an <code>optional</code> parameter, which will avoid throwing an
-error if the output does not exist after a task has ran. This has also been a much requested
-feature!</p>
-<div class="language-yaml codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockTitle_kY6l">moon.yml</div><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-yaml codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token key atrule">tasks</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token key atrule">example</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token key atrule">outputs</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'file://build/artifact?optional'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">-</span><span class="token plain"> </span><span class="token key atrule">file</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'build/artifact'</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">        </span><span class="token key atrule">optional</span><span class="token punctuation" style="color:#cad4e2">:</span><span class="token plain"> </span><span class="token boolean important" style="color:#94dded">true</span><br></div></code></pre></div></div>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="other-changes">Other changes<a href="https://moonrepo.dev/blog/moon-v1.41#other-changes" class="hash-link" aria-label="Direct link to Other changes" title="Direct link to Other changes" translate="no">​</a></h2>
-<p>View the <a href="https://github.com/moonrepo/moon/releases/tag/v1.41.0" target="_blank" rel="noopener noreferrer" class="">official release</a> for a full list
-of changes.</p>
-<ul>
-<li class="">Added new values to the <code>runInCI</code> task option:<!-- -->
-<ul>
-<li class=""><code>only</code> - Only run the task in CI, and not locally, when affected.</li>
-<li class=""><code>skip</code> - Skip running in CI but run locally and allow task relationships to be valid.</li>
-</ul>
-</li>
-</ul>]]></content:encoded>
-            <category>toolchain</category>
-            <category>wasm</category>
-            <category>javascript</category>
-            <category>deno</category>
-            <category>task</category>
-            <category>input</category>
-            <category>output</category>
             <category>v2</category>
         </item>
     </channel>

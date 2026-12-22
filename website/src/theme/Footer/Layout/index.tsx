@@ -45,7 +45,7 @@ export default function FooterLayout({ links, copyright }: FooterLayoutProps) {
 							<Icon icon="carbon:logo-discord" />
 						</Link>
 
-						<Link href="https://twitter.com/tothemoonrepo">
+						<Link href="https://twitter.com/titontech">
 							<span className="sr-only">Twitter</span>
 							<Icon icon="carbon:logo-twitter" />
 						</Link>

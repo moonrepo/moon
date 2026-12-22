@@ -4,7 +4,7 @@ version = "3.0.1"
 edition = "2024"
 license = "MIT"
 description = "Core APIs for creating moon WASM plugins."
-homepage = "https://moonrepo.dev/moon"
+homepage = "https://titon.dev/moon"
 repository = "https://github.com/moonrepo/moon"
 publish = true
 

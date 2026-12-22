@@ -239,10 +239,7 @@ export interface ProjectWorkspaceConfig {
 	mergeStrategies: ProjectWorkspaceMergeStrategiesConfig;
 }
 
-/**
- * Configures information and tasks for a project.
- * Docs: https://moonrepo.dev/docs/config/project
- */
+/** Configures information and tasks for a project. */
 export interface ProjectConfig {
 	$schema: string;
 	/** Other projects that this project depends on. */
@@ -503,10 +500,7 @@ export interface PartialProjectWorkspaceConfig {
 	mergeStrategies?: PartialProjectWorkspaceMergeStrategiesConfig | null;
 }
 
-/**
- * Configures information and tasks for a project.
- * Docs: https://moonrepo.dev/docs/config/project
- */
+/** Configures information and tasks for a project. */
 export interface PartialProjectConfig {
 	$schema?: string | null;
 	/** Other projects that this project depends on. */

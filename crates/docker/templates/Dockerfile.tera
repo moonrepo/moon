@@ -5,7 +5,7 @@ FROM {{ image }} AS base
 WORKDIR /app
 
 # Install moon binary
-RUN curl -fsSL https://moonrepo.dev/install/moon.sh | bash
+RUN curl -fsSL https://titon.dev/install/moon.sh | bash
 ENV PATH="/root/.moon/bin:/root/.proto/bin:$PATH"
 
 {%- if disable_toolchain %}

@@ -573,7 +573,7 @@ MOON_CACHE_SHARED_WORKTREE_CACHE=false moon run <project>:<task>
 
 ## Daemon-offloaded archiving & hydration
 
-The [daemon](https://moonrepo.dev/docs/guides/daemon) is enabled by default (`daemon` in
+The [daemon](https://titon.dev/moon/docs/guides/daemon) is enabled by default (`daemon` in
 `.moon/workspace.*`), but is never used in CI, or in Docker containers other than development
 containers. When it's running, output archiving (after a run) and hydration (on a cache hit) are
 routed through it. **Storage failures** inside the daemon aren't surfaced by the main process — the

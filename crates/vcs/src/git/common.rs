@@ -251,20 +251,20 @@ mod tests {
     #[test]
     fn extracts_repository_slugs() {
         for url in [
-            "https://github.com/moonrepo/moon.git",
-            "https://github.com/moonrepo/moon",
-            "https://github.com/moonrepo/moon/",
-            "https://user:token@github.com/moonrepo/moon.git",
-            "http://localhost:3000/moonrepo/moon.git",
-            "git@github.com:moonrepo/moon.git",
-            "git@github.com:moonrepo/moon",
-            "ssh://git@github.com/moonrepo/moon.git",
-            "ssh://git@github.com:22/moonrepo/moon.git",
-            "git://github.com/moonrepo/moon.git",
+            "https://github.com/titon/moon.git",
+            "https://github.com/titon/moon",
+            "https://github.com/titon/moon/",
+            "https://user:token@github.com/titon/moon.git",
+            "http://localhost:3000/titon/moon.git",
+            "git@github.com:titon/moon.git",
+            "git@github.com:titon/moon",
+            "ssh://git@github.com/titon/moon.git",
+            "ssh://git@github.com:22/titon/moon.git",
+            "git://github.com/titon/moon.git",
         ] {
             assert_eq!(
                 extract_repository_slug(url).as_deref(),
-                Some("moonrepo/moon"),
+                Some("titon/moon"),
                 "{url}"
             );
         }
@@ -281,9 +281,8 @@ mod tests {
 
         // Only the trailing `.git` suffix is removed
         assert_eq!(
-            extract_repository_slug("https://github.com/moonrepo/moonrepo.github.io.git")
-                .as_deref(),
-            Some("moonrepo/moonrepo.github.io")
+            extract_repository_slug("https://github.com/titon/titon.github.io.git").as_deref(),
+            Some("titon/titon.github.io")
         );
     }
 
@@ -296,7 +295,7 @@ mod tests {
             "file:///local/path/repo.git",
             "https://github.com/repo.git",
             "https://github.com/",
-            "https://github.com/moonrepo//moon.git",
+            "https://github.com/titon//moon.git",
             "git@github.com:repo.git",
             "ext::ssh -i key example.com %S foo/repo",
         ] {

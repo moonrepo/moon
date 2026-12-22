@@ -268,7 +268,6 @@ impl TemplateVariable {
 
 config_struct!(
     /// Configures a template and its files to be scaffolded.
-    /// Docs: https://moonrepo.dev/docs/config/template
     #[derive(Config)]
     pub struct TemplateConfig {
         #[serde(rename = "$schema")]

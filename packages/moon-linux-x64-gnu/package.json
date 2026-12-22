@@ -1,5 +1,5 @@
 {
-  "name": "@moonrepo/core-linux-x64-gnu",
+  "name": "@titontech/moon-linux-x64-gnu",
   "version": "3.0.0-alpha.2",
   "description": "Linux x64 GNU binary for moon.",
   "keywords": [
@@ -22,8 +22,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/moonrepo/moon",
-    "directory": "packages/core-linux-x64-gnu"
+    "url": "git+https://github.com/moonrepo/moon.git",
+    "directory": "packages/moon-linux-x64-gnu"
   },
   "publishConfig": {
     "access": "public",

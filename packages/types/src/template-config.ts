@@ -4,10 +4,7 @@
 
 import type { Id } from './common';
 
-/**
- * Configures the leading frontmatter within a template file.
- * Docs: https://moonrepo.dev/docs/config/template#frontmatter
- */
+/** Configures the leading frontmatter within a template file. */
 export interface TemplateFrontmatterConfig {
 	$schema: string;
 	/** Force overwrite a file at the destination if there is a conflict. */
@@ -18,10 +15,7 @@ export interface TemplateFrontmatterConfig {
 	to?: string | null;
 }
 
-/**
- * Configures the leading frontmatter within a template file.
- * Docs: https://moonrepo.dev/docs/config/template#frontmatter
- */
+/** Configures the leading frontmatter within a template file. */
 export interface PartialTemplateFrontmatterConfig {
 	$schema?: string | null;
 	/** Force overwrite a file at the destination if there is a conflict. */
@@ -162,10 +156,7 @@ export type TemplateVariable =
 			type: 'string';
 	  } & TemplateVariableStringSetting);
 
-/**
- * Configures a template and its files to be scaffolded.
- * Docs: https://moonrepo.dev/docs/config/template
- */
+/** Configures a template and its files to be scaffolded. */
 export interface TemplateConfig {
 	$schema: string;
 	/** A description on what the template scaffolds. */
@@ -318,10 +309,7 @@ export type PartialTemplateVariable =
 			type: 'string';
 	  } & PartialTemplateVariableStringSetting);
 
-/**
- * Configures a template and its files to be scaffolded.
- * Docs: https://moonrepo.dev/docs/config/template
- */
+/** Configures a template and its files to be scaffolded. */
 export interface PartialTemplateConfig {
 	$schema?: string | null;
 	/** A description on what the template scaffolds. */

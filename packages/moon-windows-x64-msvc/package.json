@@ -1,5 +1,5 @@
 {
-  "name": "@moonrepo/core-windows-x64-msvc",
+  "name": "@titontech/moon-windows-x64-msvc",
   "version": "3.0.0-alpha.2",
   "description": "Windows x64 MSVC binary for moon.",
   "keywords": [
@@ -19,8 +19,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/moonrepo/moon",
-    "directory": "packages/core-windows-x64-msvc"
+    "url": "git+https://github.com/moonrepo/moon.git",
+    "directory": "packages/moon-windows-x64-msvc"
   },
   "publishConfig": {
     "access": "public",

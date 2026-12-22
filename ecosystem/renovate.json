@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Shared Renovate preset for moon repositories. Keeps toolchain and moon versions up to date across moon's supported config formats (YAML, JSON, JSONC, TOML, Pkl, HCL). The jsonata managers update built-in toolchain versions in `toolchains.{yml,yaml,json,toml}` by structure, with no annotation comments required. The regex manager updates any other version annotated with a trailing `# renovate:` or `// renovate:` comment, in `.moon/` (or `.config/moon/`) configs, `moon.*` project configs, and GitHub Actions workflows. Tool versions in `.prototools` are handled by Renovate's built-in `proto` manager and are intentionally not matched here. See https://moonrepo.dev/docs/guides/renovate.",
+  "description": "Shared Renovate preset for moon repositories. Keeps toolchain and moon versions up to date across moon's supported config formats (YAML, JSON, JSONC, TOML, Pkl, HCL). The jsonata managers update built-in toolchain versions in `toolchains.{yml,yaml,json,toml}` by structure, with no annotation comments required. The regex manager updates any other version annotated with a trailing `# renovate:` or `// renovate:` comment, in `.moon/` (or `.config/moon/`) configs, `moon.*` project configs, and GitHub Actions workflows. Tool versions in `.prototools` are handled by Renovate's built-in `proto` manager and are intentionally not matched here. See https://titon.dev/moon/docs/guides/renovate.",
   "customManagers": [
     {
       "customType": "jsonata",

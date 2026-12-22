@@ -8,9 +8,10 @@ projects:
   sources:
     root: '.'
   globs:
-    - './packages/*'
-    - '!packages/cli'
-    - '!packages/core-*'
+    - 'packages/report'
+    - 'packages/types'
+    - 'packages/visualizer'
+    - 'packages/vscode-extension'
     # - 'scenarios/*'
     # - 'scenarios/python'
     - 'website'

@@ -90,7 +90,7 @@ docker run --rm --privileged -v "$PWD/out:/out" <image> bash -c \
   'cd private/vx-conformance && bun src/cli.ts --tool moon --case graph/ --verbose --out /out/graph.json'
 ```
 
-It installs `@moonrepo/cli` at npm's latest, and `--verbose` prints moon's output for each failed
+It installs `@titontech/moon` at npm's latest, and `--verbose` prints moon's output for each failed
 run, which the results page doesn't show.
 
 ## Env inputs with lowercase names are file inputs

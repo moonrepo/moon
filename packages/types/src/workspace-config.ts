@@ -623,10 +623,7 @@ export interface VcsConfig {
 /** A version range composed of clauses, in which any clause may match. */
 export type Range = string;
 
-/**
- * Configures all aspects of the moon workspace.
- * Docs: https://moonrepo.dev/docs/config/workspace
- */
+/** Configures all aspects of the moon workspace. */
 export interface WorkspaceConfig {
 	/** @default './cache/schemas/workspace.json' */
 	$schema?: string;
@@ -1276,10 +1273,7 @@ export interface PartialVcsConfig {
 	sync?: boolean | null;
 }
 
-/**
- * Configures all aspects of the moon workspace.
- * Docs: https://moonrepo.dev/docs/config/workspace
- */
+/** Configures all aspects of the moon workspace. */
 export interface PartialWorkspaceConfig {
 	/** @default './cache/schemas/workspace.json' */
 	$schema?: string | null;

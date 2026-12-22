@@ -54,7 +54,7 @@ FROM node:latest
 WORKDIR /app
 
 # Install moon binary
-RUN npm install -g @moonrepo/cli
+RUN npm install -g @titontech/moon
 
 # Copy moon files
 COPY ./.moon ./.moon
@@ -96,7 +96,7 @@ FROM node:latest AS base
 WORKDIR /app
 
 # Install moon binary
-RUN npm install -g @moonrepo/cli
+RUN npm install -g @titontech/moon
 
 #### WORKSPACE
 FROM base AS workspace

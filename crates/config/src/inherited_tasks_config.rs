@@ -276,7 +276,6 @@ impl InheritedByConfig {
 config_struct!(
     /// Configures tasks and task related settings that'll be inherited by all
     /// matching projects.
-    /// Docs: https://moonrepo.dev/docs/config/tasks
     #[derive(Config)]
     pub struct InheritedTasksConfig {
         #[setting(default = "../cache/schemas/tasks.json")]

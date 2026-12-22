@@ -2,7 +2,6 @@
 name = "moon_cli"
 version = "3.0.0-alpha.2"
 edition = "2024"
-homepage = "https://moonrepo.dev/moon"
 repository = "https://github.com/moonrepo/moon"
 publish = false
 default-run = "moon"

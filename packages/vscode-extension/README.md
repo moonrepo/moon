@@ -53,14 +53,14 @@ alt="Screenshot of moon activity" width="50px"  />
 ## Requirements
 
 This extension requires moon itself to be installed within the opened VS Code workspace. Learn more
-about [installing and configuring moon](https://moonrepo.dev/docs/install)!
+about [installing and configuring moon](https://titon.dev/moon/docs)!
 
 ## Settings
 
 The following settings are available for this extension.
 
 - `moon.binPath` - Relative path from moon's workspace root to the moon binary. Defaults to
-  `node_modules/@moonrepo/cli/moon`. _Windows will auto-suffix with `.exe`!_
+  `node_modules/@titontech/moon/moon`. _Windows will auto-suffix with `.exe`!_
 - `moon.hideTasks` - List of tasks to hide in the projects view, using target syntax. Supports
   fully-qualified targets (`app:build`) and partial targets (`:build` or `*:build`). Defaults to
   `[]`.

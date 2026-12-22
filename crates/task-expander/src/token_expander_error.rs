@@ -80,7 +80,7 @@ pub enum TokenExpanderError {
 
     #[diagnostic(
         code(token_expander::unknown),
-        url("https://moonrepo.dev/docs/concepts/token")
+        url("https://titon.dev/moon/docs/advanced/tokens")
     )]
     #[error(
         "Unknown token {}.",

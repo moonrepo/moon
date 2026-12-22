@@ -23,8 +23,8 @@ export default function HeroTerminal() {
 			<li className="text-gray-800"># Install proto</li>
 			<li>
 				{isWindows
-					? 'irm https://moonrepo.dev/install/proto.ps1 | iex'
-					: 'bash <(curl -fsSL https://moonrepo.dev/install/proto.sh)'}
+					? 'irm https://titon.dev/install/proto.ps1 | iex'
+					: 'bash <(curl -fsSL https://titon.dev/install/proto.sh)'}
 			</li>
 
 			{lang === 'bun' && (

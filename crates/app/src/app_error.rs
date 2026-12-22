@@ -60,7 +60,7 @@ pub enum AppError {
 
     #[diagnostic(
         code(app::plugin::locator_required),
-        url = "https://moonrepo.dev/docs/guides/wasm-plugins#configuring-plugin-locations"
+        url = "https://titon.dev/wasm/docs/plugin-locators"
     )]
     #[error("A plugin locator string is required for non-built-in plugins.")]
     PluginLocatorRequired,

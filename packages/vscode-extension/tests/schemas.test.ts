@@ -118,8 +118,6 @@ describe('getLocalSchemaPath()', () => {
 
 describe('getHostedSchemaUrl()', () => {
 	it('includes the major version', () => {
-		expect(getHostedSchemaUrl(3, 'workspace')).toBe(
-			'https://moonrepo.dev/schemas/v3/workspace.json',
-		);
+		expect(getHostedSchemaUrl(3, 'workspace')).toBe('https://titon.dev/schemas/v3/workspace.json');
 	});
 });

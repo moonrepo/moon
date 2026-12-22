@@ -288,7 +288,7 @@ pub async fn create_config_from_prompts(
         &session.console,
         &toolchain.metadata.name,
         "Toolchain",
-        "https://moonrepo.dev/docs/concepts/toolchain",
+        "https://titon.dev/moon/docs/toolchain",
         output,
         args.minimal,
         args.yes,

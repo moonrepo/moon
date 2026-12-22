@@ -29,7 +29,7 @@ if (isLinux) {
 const triple = parts.join('-');
 
 function findExe(name) {
-	const pkgPath = require.resolve(`@moonrepo/core-${triple}/package.json`);
+	const pkgPath = require.resolve(`@titontech/moon-${triple}/package.json`);
 	const exePath = path.join(path.dirname(pkgPath), isWindows ? `${name}.exe` : name);
 
 	if (fs.existsSync(exePath)) {

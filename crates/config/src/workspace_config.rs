@@ -112,7 +112,6 @@ config_untagged_enum!(
 
 config_struct!(
     /// Configures all aspects of the moon workspace.
-    /// Docs: https://moonrepo.dev/docs/config/workspace
     #[derive(Config)]
     pub struct WorkspaceConfig {
         #[setting(default = "./cache/schemas/workspace.json")]

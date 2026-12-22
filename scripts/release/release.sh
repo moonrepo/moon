@@ -12,25 +12,25 @@ getCorePackageFromTriple() {
 
   case "$triple" in
     aarch64-apple-darwin)
-      echo "core-macos-arm64"
+      echo "moon-macos-arm64"
       ;;
     aarch64-unknown-linux-gnu)
-      echo "core-linux-arm64-gnu"
+      echo "moon-linux-arm64-gnu"
       ;;
     aarch64-unknown-linux-musl)
-      echo "core-linux-arm64-musl"
+      echo "moon-linux-arm64-musl"
       ;;
     x86_64-apple-darwin)
-      echo "core-macos-x64"
+      echo "moon-macos-x64"
       ;;
     x86_64-unknown-linux-gnu)
-      echo "core-linux-x64-gnu"
+      echo "moon-linux-x64-gnu"
       ;;
     x86_64-unknown-linux-musl)
-      echo "core-linux-x64-musl"
+      echo "moon-linux-x64-musl"
       ;;
     x86_64-pc-windows-msvc)
-      echo "core-windows-x64-msvc"
+      echo "moon-windows-x64-msvc"
       ;;
     *)
       echo "Unknown target triple: $triple" >&2
@@ -124,7 +124,7 @@ fi
 
 # The cli package depends on the core packages, so publish it last,
 # otherwise a failed run leaves a cli version without its binaries
-for package in packages/core-* packages/types packages/cli; do
+for package in packages/moon-* packages/types packages/moon; do
   echo "  $package"
 
   name=$(jq -r '.name' "$package/package.json")

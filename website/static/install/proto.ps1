@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# Copyright 2022 moonrepo, Inc.
+# Copyright 2026 Titon Tech, LLC
 
 # Thanks to Deno for the original script:
 # https://github.com/denoland/deno_install/blob/master/install.ps1

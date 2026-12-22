@@ -28,13 +28,17 @@ for package in packages/*; do
 	echo "  $package"
 
 	# Ignore cli/core/types packages
-	if [[ ("$package" == *"cli"*) || ("$package" == *"core"*) || ("$package" == *"types"*) ]]; then
+	if [[ ("$package" == *"moon"*) || ("$package" == *"types"*) ]]; then
 		echo "Skipping"
 	else
 		cd "./$package" || exit
 
+		# Pack with yarn, as npm doesn't replace "workspace:" dependency ranges
+		tarball="$(mktemp -d)/package.tgz"
+		yarn pack --out "$tarball"
+
 		# Will fail if the version already exists, so ignore it
-		npm publish --tag "$tag" --access public || true
+		npm publish "$tarball" --tag "$tag" --access public || true
 
 		cd ../..
 	fi

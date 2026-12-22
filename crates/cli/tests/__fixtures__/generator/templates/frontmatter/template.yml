@@ -1,4 +1,2 @@
-$schema: 'https://moonrepo.dev/schemas/template.json'
-
 title: 'Frontmatter'
 description: 'Testing frontmatter in template files.'

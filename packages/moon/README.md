@@ -1,25 +1,23 @@
-# @moonrepo/cli
+# @titontech/moon
 
-The official CLI for [moon](https://moonrepo.dev), a build system and repo management tool for the
+The official CLI for [moon](https://titon.dev/moon), a build system and repo management tool for the
 web ecosystem, written in Rust! Supports JavaScript, TypeScript, Bash, Rust, Go, and much more!
 
-- [Documentation](https://moonrepo.dev/docs)
-- [Getting started](https://moonrepo.dev/docs/install)
-- [Feature comparison](https://moonrepo.dev/docs/comparison)
-- [FAQ](https://moonrepo.dev/docs/faq)
+- [Documentation](https://titon.dev/moon/docs)
+- [Getting started](https://titon.dev/moon/docs/start)
 
 ## Installation
 
 moon can be installed with bash:
 
 ```shell
-curl -fsSL https://moonrepo.dev/install/moon.sh | bash
+curl -fsSL https://titon.dev/install/moon.sh | bash
 ```
 
 Or with npm, pnpm, or yarn.
 
 ```shell
-yarn add --dev @moonrepo/cli
+yarn add --dev @titontech/moon
 ```
 
 Once installed, initialize moon in your repository.
@@ -30,8 +28,8 @@ moon init
 
 ## Usage
 
-Once [projects](https://moonrepo.dev/docs/create-project) and
-[tasks](https://moonrepo.dev/docs/create-task) have been configured, tasks can be ran with:
+Once [projects](https://titon.dev/moon/docs/start/projects) and
+[tasks](https://titon.dev/moon/docs/start/tasks) have been configured, tasks can be ran with:
 
 ```bash
 # Run `lint` in project `app`

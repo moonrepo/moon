@@ -9,7 +9,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn find_website_root(cwd: &Path) -> (PathBuf, bool) {
-    for lookup in ["../moonrepo/website/web", "../website/web"] {
+    for lookup in [
+        "../moonrepo/website/web",
+        "../titon/website/web",
+        "../website/web",
+    ] {
         let dir = cwd.join(lookup);
 
         if dir.exists() {

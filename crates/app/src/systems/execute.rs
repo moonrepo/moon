@@ -71,7 +71,7 @@ pub async fn check_for_new_version(
                         Checkpoint::Announcement,
                         format!(
                             "Install with: {}",
-                            color::url("https://moonrepo.dev/docs/install"),
+                            color::url("https://titon.dev/moon/docs"),
                         ),
                     )?;
                 }

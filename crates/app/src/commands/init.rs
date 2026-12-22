@@ -154,7 +154,7 @@ pub async fn init(session: MoonSession, args: InitArgs) -> SessionResult {
                 )
 
                 View(padding_top: 1, flex_direction: FlexDirection::Column) {
-                    StyledText(content: "Learn more: <url>https://moonrepo.dev/docs</url>")
+                    StyledText(content: "Learn more: <url>https://titon.dev/moon/docs/start</url>")
                     StyledText(content: "Need help?  <url>https://discord.gg/qCh9MEynv2</url>")
                 }
             }

@@ -17,14 +17,14 @@ const social = [
 	},
 	{
 		label: 'Twitter',
-		to: 'https://twitter.com/tothemoonrepo',
+		to: 'https://twitter.com/titontech',
 	},
 ];
 
 const config: Config = {
 	title: 'moonrepo',
 	tagline: 'A developer productivity tooling platform.',
-	url: 'https://moonrepo.dev',
+	url: 'https://moonrepo.dev', // Don't change to titon!
 	baseUrl: '/',
 	onBrokenLinks: 'throw',
 	onBrokenMarkdownLinks: 'warn',
@@ -191,7 +191,7 @@ const config: Config = {
 					items: social,
 				},
 			],
-			copyright: `Copyright © ${new Date().getFullYear()}, moonrepo, Inc.`,
+			copyright: `Copyright © ${new Date().getFullYear()}, Titon Tech, LLC`,
 		},
 		prism: {
 			theme: prismTheme,

@@ -28,7 +28,7 @@ metadata:
 A workflow-oriented diagnostic skill for troubleshooting moon tasks. This is not a reference manual
 — it guides you through a structured debugging flow so you can isolate the problem quickly.
 
-For conceptual background, see the [moon documentation](https://moonrepo.dev/docs).
+For conceptual background, see the [moon documentation](https://titon.dev/moon/docs).
 
 **Before you start:** Ask the user for the `<project>:<task>` target to debug. If they haven't
 provided a specific target, prompt them for it — the diagnostic flow requires a concrete target to

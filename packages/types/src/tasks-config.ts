@@ -742,7 +742,6 @@ export interface TaskConfig {
 /**
  * Configures tasks and task related settings that'll be inherited by all
  * matching projects.
- * Docs: https://moonrepo.dev/docs/config/tasks
  */
 export interface InheritedTasksConfig {
 	/** @default '../cache/schemas/tasks.json' */
@@ -1293,7 +1292,6 @@ export interface PartialTaskConfig {
 /**
  * Configures tasks and task related settings that'll be inherited by all
  * matching projects.
- * Docs: https://moonrepo.dev/docs/config/tasks
  */
 export interface PartialInheritedTasksConfig {
 	/** @default '../cache/schemas/tasks.json' */

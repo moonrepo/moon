@@ -30,10 +30,10 @@
   "sponsor": {
     "url": "https://github.com/moonrepo/moon"
   },
-  "homepage": "https://github.com/moonrepo/moon/tree/master/packages/vscode-extension",
+  "homepage": "git+https://github.com/moonrepo/moon.git/tree/master/packages/vscode-extension",
   "repository": {
     "type": "git",
-    "url": "https://github.com/moonrepo/moon.git",
+    "url": "git+https://github.com/moonrepo/moon.git",
     "directory": "packages/vscode-extension"
   },
   "scripts": {
@@ -44,8 +44,8 @@
     "publish:ovsx": "ovsx publish --no-dependencies -p $OPENVSX_TOKEN"
   },
   "devDependencies": {
-    "@moonrepo/report": "workspace:^",
-    "@moonrepo/types": "workspace:^",
+    "@titontech/moon-report": "workspace:^",
+    "@titontech/moon-types": "workspace:^",
     "@types/semver": "^7.7.1",
     "@types/vscode": "1.140.0",
     "@vscode/test-electron": "^3.1.0",
@@ -76,7 +76,7 @@
       "properties": {
         "moon.binPath": {
           "type": "string",
-          "default": "node_modules/@moonrepo/cli/moon",
+          "default": "node_modules/@titontech/moon/moon",
           "markdownDescription": "Path to the moon binary, relative from the `moon.rootPrefixes` setting."
         },
         "moon.hideTasks": {
@@ -92,7 +92,7 @@
         "moon.rootPrefixes": {
           "type": "array",
           "default": [],
-          "markdownDescription": "Relative paths from the editor root to find moon's [workspace root](https://moonrepo.dev/docs/concepts/workspace)."
+          "markdownDescription": "Relative paths from the editor root to find moon's [workspace root](https://titon.dev/moon/docs/workspace)."
         }
       }
     },
@@ -317,22 +317,22 @@
     "viewsWelcome": [
       {
         "view": "moonProjects",
-        "contents": "Unable to find the workspace root. Has moon been installed? Try opening a file.\n[Install moon](https://moonrepo.dev/docs/install)\nIf moon was installed in a sub-folder, update the [moon.rootPrefixes](command:moon.openSettings) setting.",
+        "contents": "Unable to find the workspace root. Has moon been installed? Try opening a file.\n[Install moon](https://titon.dev/moon/docs)\nIf moon was installed in a sub-folder, update the [moon.rootPrefixes](command:moon.openSettings) setting.",
         "when": "!moon.inWorkspaceRoot"
       },
       {
         "view": "moonProjects",
-        "contents": "Unable to find moon's binary. Has the [@moonrepo/cli](https://www.npmjs.com/package/@moonrepo/cli) package or `moon` global been installed?\n[Learn more](https://moonrepo.dev/docs/install)\nThe path to moon's binary can be customized with the [moon.binPath](command:moon.openSettings) setting.",
+        "contents": "Unable to find moon's binary. Has the [@titontech/moon](https://www.npmjs.com/package/@titontech/moon) package or `moon` global been installed?\n[Learn more](https://titon.dev/moon/docs)\nThe path to moon's binary can be customized with the [moon.binPath](command:moon.openSettings) setting.",
         "when": "moon.inWorkspaceRoot && !moon.hasBinary"
       },
       {
         "view": "moonProjectsExternal",
-        "contents": "Unable to find the workspace root. Has moon been installed? Try opening a file.\n[Install moon](https://moonrepo.dev/docs/install)\nIf moon was installed in a sub-folder, update the [moon.rootPrefixes](command:moon.openSettings) setting.",
+        "contents": "Unable to find the workspace root. Has moon been installed? Try opening a file.\n[Install moon](https://titon.dev/moon/docs)\nIf moon was installed in a sub-folder, update the [moon.rootPrefixes](command:moon.openSettings) setting.",
         "when": "!moon.inWorkspaceRoot"
       },
       {
         "view": "moonProjectsExternal",
-        "contents": "Unable to find moon's binary. Has the [@moonrepo/cli](https://www.npmjs.com/package/@moonrepo/cli) package or `moon` global been installed?\n[Learn more](https://moonrepo.dev/docs/install)\nThe path to moon's binary can be customized with the [moon.binPath](command:moon.openSettings) setting.",
+        "contents": "Unable to find moon's binary. Has the [@titontech/moon](https://www.npmjs.com/package/@titontech/moon) package or `moon` global been installed?\n[Learn more](https://titon.dev/moon/docs)\nThe path to moon's binary can be customized with the [moon.binPath](command:moon.openSettings) setting.",
         "when": "moon.inWorkspaceRoot && !moon.hasBinary"
       }
     ]

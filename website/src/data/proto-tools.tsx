@@ -6,19 +6,16 @@ export interface ProtoTool {
 	devicon?: string;
 
 	// Plugin information:
-	// https://moonrepo.dev/docs/proto/plugins#enabling-plugins
 	locator?: string;
 	format: 'toml' | 'wasm';
 	id: string;
 	author: string | { name: string; email?: string; url?: string };
 
 	// Available global binaries/directories:
-	// https://moonrepo.dev/docs/proto/wasm-plugin#locating-binaries
 	bins?: string[];
 	globalsDirs?: string[];
 
 	// Version detection sources:
-	// https://moonrepo.dev/docs/proto/wasm-plugin#detecting-versions
 	detectionSources?: {
 		file: string;
 		label?: string;

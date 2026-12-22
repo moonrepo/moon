@@ -1,5 +1,5 @@
 {
-  "name": "@moonrepo/cli",
+  "name": "@titontech/moon",
   "version": "3.0.0-alpha.2",
   "type": "commonjs",
   "description": "moon command line and core system.",
@@ -23,18 +23,18 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/moonrepo/moon",
-    "directory": "packages/cli"
+    "directory": "packages/moon"
   },
   "dependencies": {
     "detect-libc": "^2.1.2"
   },
   "optionalDependencies": {
-    "@moonrepo/core-linux-arm64-gnu": "3.0.0-alpha.2",
-    "@moonrepo/core-linux-arm64-musl": "3.0.0-alpha.2",
-    "@moonrepo/core-linux-x64-gnu": "3.0.0-alpha.2",
-    "@moonrepo/core-linux-x64-musl": "3.0.0-alpha.2",
-    "@moonrepo/core-macos-arm64": "3.0.0-alpha.2",
-    "@moonrepo/core-macos-x64": "3.0.0-alpha.2",
-    "@moonrepo/core-windows-x64-msvc": "3.0.0-alpha.2"
+    "@titontech/moon-linux-arm64-gnu": "3.0.0-alpha.2",
+    "@titontech/moon-linux-arm64-musl": "3.0.0-alpha.2",
+    "@titontech/moon-linux-x64-gnu": "3.0.0-alpha.2",
+    "@titontech/moon-linux-x64-musl": "3.0.0-alpha.2",
+    "@titontech/moon-macos-arm64": "3.0.0-alpha.2",
+    "@titontech/moon-macos-x64": "3.0.0-alpha.2",
+    "@titontech/moon-windows-x64-msvc": "3.0.0-alpha.2"
   }
 }

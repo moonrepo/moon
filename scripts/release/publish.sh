@@ -33,8 +33,12 @@ for package in packages/*; do
 	else
 		cd "./$package" || exit
 
+		# Pack with yarn, as npm doesn't replace "workspace:" dependency ranges
+		tarball="$(mktemp -d)/package.tgz"
+		yarn pack --out "$tarball"
+
 		# Will fail if the version already exists, so ignore it
-		npm publish --tag "$tag" --access public || true
+		npm publish "$tarball" --tag "$tag" --access public || true
 
 		cd ../..
 	fi

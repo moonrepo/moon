@@ -123,10 +123,8 @@ export default function DocBreadcrumbs() {
 			<div>
 				<Admonition type="info">
 					<p>
-						Documentation is currently for the upcoming <a href="/blog/moon-v3.0">moon v3</a>.
-						Documentation for older versions has been frozen and can be found here:{' '}
-						<a href="https://github.com/moonrepo/moon/tree/release-2.0/website/docs">v2</a>,
-						<a href="https://github.com/moonrepo/moon/tree/release-1.0/website/docs">v1</a>
+						moonrepo has renamed to Titon. View the new website at{' '}
+						<a href="https://titon.dev/blog/titon">titon.dev</a>!
 					</p>
 				</Admonition>
 			</div>

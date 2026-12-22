@@ -1,4 +1,4 @@
-# @moonrepo/cli
+# @titon/moon
 
 The official CLI for [moon](https://titon.dev/moon), a build system and repo management tool for the
 web ecosystem, written in Rust! Supports JavaScript, TypeScript, Bash, Rust, Go, and much more!
@@ -17,7 +17,7 @@ curl -fsSL https://titon.dev/install/moon.sh | bash
 Or with npm, pnpm, or yarn.
 
 ```shell
-yarn add --dev @moonrepo/cli
+yarn add --dev @titon/moon
 ```
 
 Once installed, initialize moon in your repository.

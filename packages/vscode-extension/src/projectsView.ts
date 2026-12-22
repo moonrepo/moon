@@ -7,7 +7,7 @@ import type {
 	Project,
 	StackType,
 	Task as ProjectTask,
-} from '@moonrepo/types';
+} from '@titon/moon-types';
 import { satisfies } from 'semver';
 import vscode, {
 	Disposable,

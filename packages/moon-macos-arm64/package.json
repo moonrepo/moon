@@ -1,29 +1,26 @@
 {
-  "name": "@moonrepo/core-linux-arm64-musl",
+  "name": "@titon/moon-macos-arm64",
   "version": "3.0.0-alpha.2",
-  "description": "Linux arm64 musl binary for moon.",
+  "description": "macOS ARM64 (Silicon) binary for moon.",
   "keywords": [
     "moon",
     "repo",
-    "linux",
-    "arm64",
-    "musl"
+    "macos",
+    "darwin",
+    "arm64"
   ],
   "os": [
-    "linux"
+    "darwin"
   ],
   "cpu": [
     "arm64"
-  ],
-  "libc": [
-    "musl"
   ],
   "author": "Miles Johnson",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/moonrepo/moon",
-    "directory": "packages/core-linux-arm64-musl"
+    "url": "https://github.com/titon/moon",
+    "directory": "packages/moon-macos-arm64"
   },
   "publishConfig": {
     "access": "public",

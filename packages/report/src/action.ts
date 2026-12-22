@@ -1,4 +1,4 @@
-import type { Action, ActionStatus } from '@moonrepo/types';
+import type { Action, ActionStatus } from '@titon/moon-types';
 
 import { getDurationInMillis } from './time';
 

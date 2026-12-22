@@ -1,4 +1,4 @@
-import type { RunReport } from '@moonrepo/types';
+import type { RunReport } from '@titon/moon-types';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { prepareReportActions, sortReport } from '../src';

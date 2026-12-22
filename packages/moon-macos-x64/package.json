@@ -1,16 +1,16 @@
 {
-  "name": "@moonrepo/core-windows-x64-msvc",
+  "name": "@titon/moon-macos-x64",
   "version": "3.0.0-alpha.2",
-  "description": "Windows x64 MSVC binary for moon.",
+  "description": "macOS x64 (Intel) binary for moon.",
   "keywords": [
     "moon",
     "repo",
-    "windows",
-    "x64",
-    "msvc"
+    "macos",
+    "darwin",
+    "x64"
   ],
   "os": [
-    "win32"
+    "darwin"
   ],
   "cpu": [
     "x64"
@@ -19,14 +19,14 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/moonrepo/moon",
-    "directory": "packages/core-windows-x64-msvc"
+    "url": "https://github.com/titon/moon",
+    "directory": "packages/moon-macos-x64"
   },
   "publishConfig": {
     "access": "public",
     "executableFiles": [
-      "moon.exe",
-      "moonx.exe"
+      "moon",
+      "moonx"
     ]
   }
 }

@@ -1,5 +1,5 @@
 {
-  "name": "@moonrepo/report",
+  "name": "@titon/moon-report",
   "version": "2.0.1",
   "type": "commonjs",
   "description": "Utilities working with moon run reports.",
@@ -15,7 +15,7 @@
   "types": "./cjs/index.d.cts",
   "repository": {
     "type": "git",
-    "url": "https://github.com/moonrepo/moon",
+    "url": "https://github.com/titon/moon",
     "directory": "packages/report"
   },
   "files": [
@@ -23,7 +23,7 @@
     "src/**/*"
   ],
   "dependencies": {
-    "@moonrepo/types": "workspace:^"
+    "@titon/moon-types": "workspace:^"
   },
   "scripts": {
     "build": "vp pack"

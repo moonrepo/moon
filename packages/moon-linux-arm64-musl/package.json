@@ -1,19 +1,19 @@
 {
-  "name": "@moonrepo/core-linux-x64-musl",
+  "name": "@titon/moon-linux-arm64-musl",
   "version": "3.0.0-alpha.2",
-  "description": "Linux x64 musl binary for moon.",
+  "description": "Linux arm64 musl binary for moon.",
   "keywords": [
     "moon",
     "repo",
     "linux",
-    "x64",
+    "arm64",
     "musl"
   ],
   "os": [
     "linux"
   ],
   "cpu": [
-    "x64"
+    "arm64"
   ],
   "libc": [
     "musl"
@@ -22,8 +22,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/moonrepo/moon",
-    "directory": "packages/core-linux-x64-musl"
+    "url": "https://github.com/titon/moon",
+    "directory": "packages/moon-linux-arm64-musl"
   },
   "publishConfig": {
     "access": "public",

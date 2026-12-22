@@ -1,4 +1,4 @@
-import type { Action } from '@moonrepo/types';
+import type { Action } from '@titon/moon-types';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { isFlaky, isSlow } from '../src';

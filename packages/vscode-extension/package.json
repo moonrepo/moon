@@ -28,12 +28,12 @@
     "Other"
   ],
   "sponsor": {
-    "url": "https://github.com/moonrepo/moon"
+    "url": "https://github.com/titon/moon"
   },
-  "homepage": "https://github.com/moonrepo/moon/tree/master/packages/vscode-extension",
+  "homepage": "https://github.com/titon/moon/tree/master/packages/vscode-extension",
   "repository": {
     "type": "git",
-    "url": "https://github.com/moonrepo/moon.git",
+    "url": "https://github.com/titon/moon",
     "directory": "packages/vscode-extension"
   },
   "scripts": {
@@ -44,8 +44,8 @@
     "publish:ovsx": "ovsx publish --no-dependencies -p $OPENVSX_TOKEN"
   },
   "devDependencies": {
-    "@moonrepo/report": "workspace:^",
-    "@moonrepo/types": "workspace:^",
+    "@titon/moon-report": "workspace:^",
+    "@titon/moon-types": "workspace:^",
     "@types/semver": "^7.7.1",
     "@types/vscode": "1.140.0",
     "@vscode/test-electron": "^3.1.0",
@@ -76,7 +76,7 @@
       "properties": {
         "moon.binPath": {
           "type": "string",
-          "default": "node_modules/@moonrepo/cli/moon",
+          "default": "node_modules/@titon/moon/moon",
           "markdownDescription": "Path to the moon binary, relative from the `moon.rootPrefixes` setting."
         },
         "moon.hideTasks": {
@@ -322,7 +322,7 @@
       },
       {
         "view": "moonProjects",
-        "contents": "Unable to find moon's binary. Has the [@moonrepo/cli](https://www.npmjs.com/package/@moonrepo/cli) package or `moon` global been installed?\n[Learn more](https://titon.dev/moon/docs)\nThe path to moon's binary can be customized with the [moon.binPath](command:moon.openSettings) setting.",
+        "contents": "Unable to find moon's binary. Has the [@titon/moon](https://www.npmjs.com/package/@titon/moon) package or `moon` global been installed?\n[Learn more](https://titon.dev/moon/docs)\nThe path to moon's binary can be customized with the [moon.binPath](command:moon.openSettings) setting.",
         "when": "moon.inWorkspaceRoot && !moon.hasBinary"
       },
       {
@@ -332,7 +332,7 @@
       },
       {
         "view": "moonProjectsExternal",
-        "contents": "Unable to find moon's binary. Has the [@moonrepo/cli](https://www.npmjs.com/package/@moonrepo/cli) package or `moon` global been installed?\n[Learn more](https://titon.dev/moon/docs)\nThe path to moon's binary can be customized with the [moon.binPath](command:moon.openSettings) setting.",
+        "contents": "Unable to find moon's binary. Has the [@titon/moon](https://www.npmjs.com/package/@titon/moon) package or `moon` global been installed?\n[Learn more](https://titon.dev/moon/docs)\nThe path to moon's binary can be customized with the [moon.binPath](command:moon.openSettings) setting.",
         "when": "moon.inWorkspaceRoot && !moon.hasBinary"
       }
     ]

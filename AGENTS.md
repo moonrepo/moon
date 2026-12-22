@@ -2,8 +2,8 @@
 
 Guidance for AI coding agents working in the **moon** repository. moon is a repository management,
 organization, orchestration, and notification tool for the web ecosystem. The core is written in
-Rust and ships alongside a set of `@moonrepo/*` npm packages. moon is built _with_ moon, so every
-npm package is itself a moon project.
+Rust and ships alongside a set of `@titon/*` npm packages. moon is built _with_ moon, so every npm
+package is itself a moon project.
 
 ## Repository layout
 
@@ -11,7 +11,7 @@ npm package is itself a moon project.
 | ------------ | ------------------------------------------------------------------- |
 | `.moon/`     | moon workspace config (`workspace.yml`, `toolchains.yml`, `tasks/`) |
 | `crates/*`   | Rust crates; `crates/cli` is the default binary                     |
-| `packages/*` | TypeScript npm packages; `@moonrepo/*` scope                        |
+| `packages/*` | TypeScript npm packages; `@titon/*` scope                           |
 | `wasm/*`     | Test WASM plugins built for `wasm32-wasip1`                         |
 | `website/`   | Documentation site (also a moon project)                            |
 

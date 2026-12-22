@@ -71,7 +71,7 @@ $ claude mcp add --transport http titon https://titon.dev/api/mcp
 ```
 
 This server is for our documentation. For agents to work with your own workspace, use the one that's
-built into moon, [`moon mcp`](../moon/docs/commands/mcp.mdx).
+built into moon, `moon mcp`.
 
 ## What this means for you
 
@@ -95,6 +95,16 @@ $ bash <(curl -fsSL https://titon.dev/install/proto.sh)
 **Everything else is still named moonrepo, for now.** Our GitHub organization, the `@moonrepo` npm
 packages, our GitHub Actions, the plugin registry, and the VS Code extension will move to Titon over
 time. We'll announce each move in advance, so keep using the current names until then.
+
+## Rename timeline
+
+To help you plan for the transition from moonrepo to Titon, here's the expected timeline for renaming our projects and resources:
+
+- `moonrepo` GitHub organization to `titon` - January 1st 2027
+- `@moonrepo` npm package scope to `@titon` - January 1st 2027
+- `moonrepo.dev` redirect to `titon.dev` - January 31st 2027
+- `moonrepo.app` URLs - January 31st 2027
+- `moonrepo` Nix cache / VS Code extension - TBD
 
 ## Tell us what you think
 

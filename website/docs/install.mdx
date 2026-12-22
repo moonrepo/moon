@@ -79,17 +79,17 @@ If you are using Git Bash on Windows, you can run the [Unix commands](#linux-mac
 ### npm
 
 moon is also packaged and shipped as a single binary through the
-[`@moonrepo/cli`](https://www.npmjs.com/package/@moonrepo/cli) npm package. Begin by installing this
+[`@titon/moon`](https://www.npmjs.com/package/@titon/moon) npm package. Begin by installing this
 package at the root of the repository.
 
-<AddDepsTabs dep="@moonrepo/cli" dev />
+<AddDepsTabs dep="@titon/moon" dev />
 
-If you are installing with Bun, you'll need to add `@moonrepo/cli` as a
+If you are installing with Bun, you'll need to add `@titon/moon` as a
 [trusted dependency](https://bun.sh/docs/install/lifecycle#trusteddependencies).
 
 :::info
 
-When a global `moon` binary is executed, and the `@moonrepo/cli` binary exists within the
+When a global `moon` binary is executed, and the `@titon/moon` binary exists within the
 repository, the npm package version will be executed instead. We do this because the npm package
 denotes the exact version the repository is pinned it.
 

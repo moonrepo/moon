@@ -1,13 +1,13 @@
 {
-  "name": "@moonrepo/core-linux-x64-gnu",
+  "name": "@titon/moon-linux-x64-musl",
   "version": "3.0.0-alpha.2",
-  "description": "Linux x64 GNU binary for moon.",
+  "description": "Linux x64 musl binary for moon.",
   "keywords": [
     "moon",
     "repo",
     "linux",
     "x64",
-    "gnu"
+    "musl"
   ],
   "os": [
     "linux"
@@ -16,14 +16,14 @@
     "x64"
   ],
   "libc": [
-    "glibc"
+    "musl"
   ],
   "author": "Miles Johnson",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/moonrepo/moon",
-    "directory": "packages/core-linux-x64-gnu"
+    "url": "https://github.com/titon/moon",
+    "directory": "packages/moon-linux-x64-musl"
   },
   "publishConfig": {
     "access": "public",

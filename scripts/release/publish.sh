@@ -28,7 +28,7 @@ for package in packages/*; do
 	echo "  $package"
 
 	# Ignore cli/core/types packages
-	if [[ ("$package" == *"cli"*) || ("$package" == *"core"*) || ("$package" == *"types"*) ]]; then
+	if [[ ("$package" == *"moon"*) || ("$package" == *"types"*) ]]; then
 		echo "Skipping"
 	else
 		cd "./$package" || exit

@@ -22,7 +22,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/titon/moon",
+    "url": "git+https://github.com/moonrepo/moon.git",
     "directory": "packages/moon-linux-arm64-gnu"
   },
   "publishConfig": {

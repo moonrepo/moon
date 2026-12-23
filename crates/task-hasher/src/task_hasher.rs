@@ -1,6 +1,7 @@
 use crate::task_fingerprint::TaskFingerprint;
 use crate::task_hasher_error::TaskHasherError;
 use miette::IntoDiagnostic;
+use moon_hash::ContentHash;
 use moon_app_context::AppContext;
 use moon_common::color;
 use moon_common::path::{PathExt, WorkspaceRelativePath, WorkspaceRelativePathBuf};
@@ -96,7 +97,16 @@ impl<'task> TaskHasher<'task> {
             let bag = GlobalEnvBag::instance();
 
             for input in &self.task.input_env {
-                self.fingerprint.input_env.insert(input, bag.get(input));
+                // Only store a hash of the value, as the fingerprint is
+                // persisted to the local cache and uploaded to remote
+                // caches, and input env vars may contain secrets.
+                let value = bag
+                    .get(input)
+                    .map(|value| ContentHash::hash_bytes(value))
+                    .transpose()?
+                    .map(|hash| hash.as_str().to_owned());
+
+                self.fingerprint.input_env.insert(input, value);
             }
         }
 

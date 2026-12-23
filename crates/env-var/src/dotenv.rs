@@ -40,7 +40,10 @@ impl<'a> DotEnv<'a> {
     ) -> miette::Result<IndexMap<String, Option<String>>> {
         let mut vars = IndexMap::default();
 
-        for (i, line) in content.as_ref().lines().enumerate() {
+        // Some editors, mostly on Windows, start UTF-8 files with a byte order mark
+        let content = content.as_ref().trim_start_matches('\u{feff}');
+
+        for (i, line) in content.lines().enumerate() {
             let line_no = i + 1;
 
             let Some((key, value, quote)) =

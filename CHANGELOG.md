@@ -517,6 +517,8 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where a `.env` file saved with a UTF-8 byte order mark would fail to parse on its
+  first line.
 - Fixed an issue where toolchain globals directories came before tool executables in a task's
   `PATH`, so a copy of a tool in a globals directory, like `~/.bun/bin/bun`, ran instead of the
   configured version. The globals of every toolchain now come after the executables of every

@@ -6204,7 +6204,6 @@ dependencies = [
  "moon_config",
  "moon_target",
  "rustc-hash",
- "scc",
  "serde",
  "serde_json",
  "starbase_sandbox",

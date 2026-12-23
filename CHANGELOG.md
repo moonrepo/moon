@@ -272,10 +272,9 @@
       its ancestor directories, instead of every project scanning every changed file.
     - Changed files that are matched by content (the `content` input setting) are now read once,
       instead of once for every task that matches against them.
-    - Compiled glob sets are now cached by their patterns, and shared between all tasks with the
-      same globs, which most tasks have through inheritance and defaults. Previously, every task
-      compiled its own copy, which was the single largest cost of tracking. Changed files are also
-      only matched against each distinct glob set once, instead of once per task.
+    - Changed files are now only matched against each distinct set of globs once, and the matches are
+      shared between all tasks with the same globs. Previously, every task compiled its own glob set,
+      which was the single largest cost of tracking. The compiled sets are not kept in memory.
 - **Cache**
   - The `cache.unstable_sharedWorktreeCache` setting no longer requires the `casOutputsCache`
     experiment, as task outputs are now always stored in the local content-addressable store.
@@ -374,12 +373,14 @@
     they're ignored by the root `.gitignore`, like build artifacts. Explicit file inputs, like
     `.env`, are still hashed. The default `vcs` strategy already worked this way.
     [#2517](https://github.com/moonrepo/moon/issues/2517)
-  - Compiled glob sets are now cached for the lifetime of the process, and shared everywhere the
-    same patterns are matched. Compiling a glob set takes ~175-280µs, while a cached one takes
-    ~0.1µs, and previously, the `hasher.ignorePatterns` and `hasher.ignoreMissingPatterns` settings
-    were compiled for every task that was hashed, which cost ~450µs per task. The same applies to a
-    task's outputs when hydrating them from the cache, the `affectedFiles.filter` task option, and
-    the project globs that the daemon's watcher matches on every file change.
+  - Compiled glob sets of settings and task outputs are now cached for the lifetime of the process,
+    and shared everywhere the same patterns are matched. The sets of task inputs are not cached, as
+    a large workspace has thousands of distinct ones, which use too much memory. Compiling a glob
+    set takes ~175-280µs, while a cached one takes ~0.1µs, and previously, the
+    `hasher.ignorePatterns` and `hasher.ignoreMissingPatterns` settings were compiled for every task
+    that was hashed, which cost ~450µs per task. The same applies to a task's outputs when hydrating
+    them from the cache, the `affectedFiles.filter` task option, and the project globs that the
+    daemon's watcher matches on every file change.
   - The files of a directory covered by a glob input are now listed by reading the git index and
     walking the directory in-process, instead of running `git ls-files` for every project. A cached
     run of 600 tasks in 200 projects no longer starts 200 git processes, and takes 0.66s instead of

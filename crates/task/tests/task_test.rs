@@ -89,7 +89,6 @@ mod task {
 
     mod create_globset {
         use super::*;
-        use std::sync::Arc;
 
         fn create_task(inputs: &[&str], outputs: &[&str]) -> Task {
             Task {
@@ -116,32 +115,20 @@ mod task {
         }
 
         #[test]
-        fn shares_compiled_sets_with_the_same_patterns() {
-            let a = create_task(&["src/**/*", "*.json"], &["dist/**/*"])
-                .create_globset()
-                .unwrap();
-            let b = create_task(&["*.json", "src/**/*"], &["dist/**/*"])
-                .create_globset()
-                .unwrap();
+        fn returns_the_same_patterns_regardless_of_order() {
+            let a = create_task(&["src/**/*", "*.json"], &["dist/**/*"]);
+            let b = create_task(&["*.json", "src/**/*"], &["dist/**/*"]);
+            let c = create_task(&["*.json", "src/**/*"], &[]);
 
-            assert!(Arc::ptr_eq(&a, &b));
-            assert!(a.matches("src/index.ts"));
-            assert!(a.matches("package.json"));
-            assert!(!a.matches("dist/index.js"));
-            assert!(!a.matches("other/file.ts"));
-        }
+            assert_eq!(a.get_globset_patterns(), b.get_globset_patterns());
+            assert_ne!(b.get_globset_patterns(), c.get_globset_patterns());
 
-        #[test]
-        fn doesnt_share_compiled_sets_with_different_patterns() {
-            let a = create_task(&["src/**/*"], &[]).create_globset().unwrap();
-            let b = create_task(&["src/**/*"], &["dist/**/*"])
-                .create_globset()
-                .unwrap();
-            let c = create_task(&["lib/**/*"], &[]).create_globset().unwrap();
+            let globset = a.create_globset().unwrap();
 
-            assert!(!Arc::ptr_eq(&a, &b));
-            assert!(!Arc::ptr_eq(&a, &c));
-            assert!(!Arc::ptr_eq(&b, &c));
+            assert!(globset.matches("src/index.ts"));
+            assert!(globset.matches("package.json"));
+            assert!(!globset.matches("dist/index.js"));
+            assert!(!globset.matches("other/file.ts"));
         }
 
         #[test]
@@ -166,9 +153,8 @@ mod task {
 
         #[test]
         fn treats_negated_inputs_as_negations() {
-            let globset = create_task(&["src/**/*", "!src/**/*.test.ts"], &[])
-                .create_globset()
-                .unwrap();
+            let task = create_task(&["src/**/*", "!src/**/*.test.ts"], &[]);
+            let globset = task.create_globset().unwrap();
 
             assert!(globset.matches("src/index.ts"));
             assert!(!globset.matches("src/index.test.ts"));

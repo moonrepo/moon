@@ -14,7 +14,6 @@ moon_config = { version = "3.0.1", path = "../config" }
 moon_target = { version = "4.0.0", path = "../target" }
 miette = { workspace = true }
 rustc-hash = { workspace = true }
-scc = { workspace = true }
 serde = { workspace = true }
 starbase_utils = { workspace = true, features = ["glob"] }
 

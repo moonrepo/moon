@@ -6,6 +6,7 @@ use moon_common::color;
 use moon_common::path::{PathExt, WorkspaceRelativePath, WorkspaceRelativePathBuf};
 use moon_config::{HasherConfig, HasherWalkStrategy};
 use moon_env_var::GlobalEnvBag;
+use moon_hash::ContentHash;
 use moon_project::Project;
 use moon_task::{Target, Task};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -96,7 +97,16 @@ impl<'task> TaskHasher<'task> {
             let bag = GlobalEnvBag::instance();
 
             for input in &self.task.input_env {
-                self.fingerprint.input_env.insert(input, bag.get(input));
+                // Only store a hash of the value, as the fingerprint is
+                // persisted to the local cache and uploaded to remote
+                // caches, and input env vars may contain secrets.
+                let value = bag
+                    .get(input)
+                    .map(ContentHash::hash_bytes)
+                    .transpose()?
+                    .map(|hash| hash.as_str().to_owned());
+
+                self.fingerprint.input_env.insert(input, value);
             }
         }
 

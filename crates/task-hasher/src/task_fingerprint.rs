@@ -32,8 +32,10 @@ fingerprint!(
         // Input files and globs mapped to a unique hash
         pub inputs: BTreeMap<WorkspaceRelativePathBuf, String>,
 
-        // Input environment variables (`None` when not set,
-        // which is different than set to an empty string)
+        // Input environment variables mapped to a hash of their value
+        // (`None` when not set, which is different than set to an
+        // empty string). Values are hashed as they may be secrets and
+        // the fingerprint is persisted and uploaded to remote caches.
         pub input_env: BTreeMap<&'task str, Option<String>>,
 
         // Relative output paths

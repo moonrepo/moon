@@ -1299,16 +1299,26 @@ mod task_hasher {
             let empty = serialize_input_env("MOON_HASHER_INPUT_ENV_A", Some("")).await;
 
             assert_eq!(unset, r#"[{"MOON_HASHER_INPUT_ENV_A":null}]"#);
-            assert_eq!(empty, r#"[{"MOON_HASHER_INPUT_ENV_A":""}]"#);
+            assert_eq!(
+                empty,
+                r#"[{"MOON_HASHER_INPUT_ENV_A":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}]"#
+            );
         }
 
-        // So that existing hashes are unchanged
+        // Values may be secrets, and the fingerprint is persisted to
+        // the local cache and uploaded to remote caches, so only a
+        // hash of the value is stored.
+        // https://github.com/moonrepo/moon/issues/2876
         #[tokio::test(flavor = "multi_thread")]
-        async fn set_values_serialize_as_strings() {
+        async fn set_values_serialize_as_hashes() {
+            let serialized =
+                serialize_input_env("MOON_HASHER_INPUT_ENV_B", Some("value")).await;
+
             assert_eq!(
-                serialize_input_env("MOON_HASHER_INPUT_ENV_B", Some("value")).await,
-                r#"[{"MOON_HASHER_INPUT_ENV_B":"value"}]"#
+                serialized,
+                r#"[{"MOON_HASHER_INPUT_ENV_B":"cd42404d52ad55ccfa9aca4adc828aa5800ad9d385a0671fbcbf724118320619"}]"#
             );
+            assert!(!serialized.contains("value"));
         }
     }
 }

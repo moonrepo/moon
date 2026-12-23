@@ -8,12 +8,10 @@ use moon_config::{
 };
 use moon_target::Target;
 use rustc_hash::{FxHashMap, FxHashSet};
-use scc::hash_map::Entry;
 use starbase_utils::fs;
 use starbase_utils::glob::{self, GlobSet, GlobWalkOptions, split_patterns};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
 
 cacheable!(
     #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -226,11 +224,6 @@ cacheable!(
     }
 );
 
-/// Compiled glob sets, cached by their patterns. Many tasks share the same
-/// globs, through inheritance or defaults, and compiling them is expensive.
-static GLOBSET_CACHE: LazyLock<scc::HashMap<String, Arc<glob::GlobSet<'static>>>> =
-    LazyLock::new(scc::HashMap::new);
-
 impl Task {
     /// Return the input globs to walk and match with.
     pub fn get_input_globs(&self) -> Vec<&WorkspaceRelativePathBuf> {
@@ -248,30 +241,39 @@ impl Task {
             .collect()
     }
 
-    /// Create a globset of all input globs to match with. Compiled sets
-    /// are cached, and shared between all tasks with the same patterns.
-    pub fn create_globset(&self) -> miette::Result<Arc<glob::GlobSet<'static>>> {
-        self.create_globset_from(self.get_input_globs())
+    /// Return the patterns to match all input globs with, as sorted
+    /// expressions and negations, so that they're equal for all tasks
+    /// with the same globs.
+    pub fn get_globset_patterns(&self) -> (Vec<&str>, Vec<&str>) {
+        self.get_globset_patterns_from(self.get_input_globs())
+    }
+
+    /// Create a globset of all input globs to match with. Compiled sets use
+    /// a lot of memory, so don't hold on to them for longer than necessary.
+    pub fn create_globset(&self) -> miette::Result<glob::GlobSet<'_>> {
+        let (expressions, negations) = self.get_globset_patterns();
+
+        Ok(glob::GlobSet::new_split(expressions, negations)?)
     }
 
     /// Create a globset of the input globs to match with, excluding those that
     /// are only used to determine affected status, for hashing and affected files.
-    pub fn create_globset_without_affected_only(
-        &self,
-    ) -> miette::Result<Arc<glob::GlobSet<'static>>> {
-        self.create_globset_from(
+    pub fn create_globset_without_affected_only(&self) -> miette::Result<glob::GlobSet<'_>> {
+        let (expressions, negations) = self.get_globset_patterns_from(
             self.input_globs
                 .iter()
                 .filter(|(_, params)| !params.affected_only)
                 .map(|(glob, params)| params.get_glob(glob))
                 .collect::<Vec<_>>(),
-        )
+        );
+
+        Ok(glob::GlobSet::new_split(expressions, negations)?)
     }
 
-    fn create_globset_from<'glob>(
-        &self,
-        input_globs: impl IntoIterator<Item = &'glob WorkspaceRelativePathBuf> + fmt::Debug,
-    ) -> miette::Result<Arc<glob::GlobSet<'static>>> {
+    fn get_globset_patterns_from<'glob>(
+        &'glob self,
+        input_globs: Vec<&'glob WorkspaceRelativePathBuf>,
+    ) -> (Vec<&'glob str>, Vec<&'glob str>) {
         // Both inputs/outputs may have a mix of negated and
         // non-negated globs, so we must split them into groups
         let (gi, ni) = split_patterns(input_globs);
@@ -288,29 +290,11 @@ impl Task {
         negations.extend(ni);
         negations.extend(no);
 
-        // Pattern order doesn't affect matching, so sort them
-        // for a stable key that's shared between tasks
+        // Pattern order doesn't affect matching
         expressions.sort_unstable();
         negations.sort_unstable();
 
-        let key = format!("{}\n{}", expressions.join("\0"), negations.join("\0"));
-
-        if let Some(globset) =
-            GLOBSET_CACHE.read_sync(key.as_str(), |_, globset| Arc::clone(globset))
-        {
-            return Ok(globset);
-        }
-
-        Ok(match GLOBSET_CACHE.entry_sync(key) {
-            Entry::Occupied(entry) => Arc::clone(entry.get()),
-            Entry::Vacant(entry) => {
-                let globset = glob::GlobSet::new_split_cached(expressions, negations)?;
-
-                entry.insert_entry(Arc::clone(&globset));
-
-                globset
-            }
-        })
+        (expressions, negations)
     }
 
     /// Return a list of affected files filtered down from the provided

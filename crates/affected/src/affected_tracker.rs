@@ -609,7 +609,7 @@ fn is_task_directly_affected(
     let glob_matches = if task.input_globs.is_empty() {
         None
     } else {
-        Some(cache.match_globs(&task.create_globset()?, changed_files))
+        Some(cache.match_globs(task, changed_files)?)
     };
 
     for file in changed_files {
@@ -642,26 +642,29 @@ struct CheckCache {
     /// may match against the same file, so it's only read once.
     file_contents: scc::HashMap<WorkspaceRelativePathBuf, Option<Arc<String>>>,
 
-    /// The changed files that each compiled glob set matches, keyed by the
-    /// set's address, as sets are shared between tasks with the same patterns.
-    /// Every task matches the same files, so each set only matches them once.
-    glob_matches: scc::HashMap<usize, Arc<FxHashSet<WorkspaceRelativePathBuf>>>,
+    /// The changed files that each set of glob patterns matches. Tasks with
+    /// the same patterns match the same files, so they're only matched once.
+    /// The compiled sets are not kept, as they use far more memory.
+    glob_matches: scc::HashMap<String, Arc<FxHashSet<WorkspaceRelativePathBuf>>>,
 }
 
 impl CheckCache {
     fn match_globs(
         &self,
-        globset: &Arc<GlobSet<'static>>,
+        task: &Task,
         changed_files: &FxHashSet<WorkspaceRelativePathBuf>,
-    ) -> Arc<FxHashSet<WorkspaceRelativePathBuf>> {
-        let key = Arc::as_ptr(globset).addr();
+    ) -> miette::Result<Arc<FxHashSet<WorkspaceRelativePathBuf>>> {
+        let (expressions, negations) = task.get_globset_patterns();
+        let key = format!("{}\n{}", expressions.join("\0"), negations.join("\0"));
 
         if let Some(matches) = self
             .glob_matches
             .read_sync(&key, |_, matches| Arc::clone(matches))
         {
-            return matches;
+            return Ok(matches);
         }
+
+        let globset = GlobSet::new_split(expressions, negations)?;
 
         let matches = Arc::new(
             changed_files
@@ -673,7 +676,7 @@ impl CheckCache {
 
         let _ = self.glob_matches.insert_sync(key, Arc::clone(&matches));
 
-        matches
+        Ok(matches)
     }
 
     fn read_file(

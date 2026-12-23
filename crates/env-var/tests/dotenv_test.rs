@@ -392,4 +392,20 @@ mod dotenv {
         assert_eq!(vars.get("B").unwrap().as_ref().unwrap(), "a");
         assert_eq!(vars.get("C").unwrap().as_ref().unwrap(), "a");
     }
+
+    #[test]
+    fn load_ignores_utf8_bom() {
+        let vars = DotEnv::default()
+            .load("\u{feff}FOO=bar\nBAZ=$FOO", Path::new("/dev/null"))
+            .unwrap();
+
+        assert_eq!(vars.get("FOO").unwrap().as_ref().unwrap(), "bar");
+        assert_eq!(vars.get("BAZ").unwrap().as_ref().unwrap(), "bar");
+
+        let vars = DotEnv::default()
+            .load("\u{feff}# comment\r\nFOO=bar\r\n", Path::new("/dev/null"))
+            .unwrap();
+
+        assert_eq!(vars.get("FOO").unwrap().as_ref().unwrap(), "bar");
+    }
 }

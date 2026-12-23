@@ -226,7 +226,7 @@ fn find_trailing_comment(line: &str) -> Option<usize> {
                 // apostrophe in an unquoted value ("don't") is not a quote.
                 if index == first_char && (ch == '"' || ch == '\'') {
                     quote = Some(ch);
-                } else if ch == '#' && index > 0 && value[..index].ends_with(' ') {
+                } else if ch == '#' && value[..index].ends_with([' ', '\t']) {
                     return Some(value_start + index - 1);
                 }
             }

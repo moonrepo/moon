@@ -320,6 +320,27 @@ mod dotenv {
     }
 
     #[test]
+    fn load_strips_comments_after_a_tab() {
+        let vars = DotEnv::default()
+            .load(
+                "A=value\t# comment\nB=\"value\"\t# comment\nC='value' \t# comment\nD=a\t#b c\nE=a#b\nF=\"a\t# b\"",
+                Path::new("/dev/null"),
+            )
+            .unwrap();
+
+        for (key, expected) in [
+            ("A", "value"),
+            ("B", "value"),
+            ("C", "value"),
+            ("D", "a"),
+            ("E", "a#b"),
+            ("F", "a\t# b"),
+        ] {
+            assert_eq!(vars.get(key).unwrap().as_deref(), Some(expected), "{key}");
+        }
+    }
+
+    #[test]
     fn expand_with_namespaces() {
         let dot = DotEnv::default();
         let mut env = IndexMap::default();

@@ -699,6 +699,8 @@
 - Fixed an issue where the `preserve` merge strategy would drop a task's `checks`, `deps`, `env`,
   `inputs`, `outputs`, `tags`, and `toolchains` when the first config in the inheritance chain did
   not define them. The first defined value is now preserved, like `args`.
+- Fixed an issue where a comment in a `.env` file that followed a tab became part of the value,
+  including the quotes of a quoted value.
 
 #### 🧩 Plugins
 

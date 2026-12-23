@@ -1,6 +1,6 @@
 [package]
 name = "moon_cli"
-version = "3.0.0-alpha.2"
+version = "3.0.0-alpha.3"
 edition = "2024"
 repository = "https://github.com/moonrepo/moon"
 publish = false

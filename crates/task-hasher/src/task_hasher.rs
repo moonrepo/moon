@@ -102,7 +102,7 @@ impl<'task> TaskHasher<'task> {
                 // caches, and input env vars may contain secrets.
                 let value = bag
                     .get(input)
-                    .map(|value| ContentHash::hash_bytes(value))
+                    .map(ContentHash::hash_bytes)
                     .transpose()?
                     .map(|hash| hash.as_str().to_owned());
 

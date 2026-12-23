@@ -1311,8 +1311,7 @@ mod task_hasher {
         // https://github.com/moonrepo/moon/issues/2876
         #[tokio::test(flavor = "multi_thread")]
         async fn set_values_serialize_as_hashes() {
-            let serialized =
-                serialize_input_env("MOON_HASHER_INPUT_ENV_B", Some("value")).await;
+            let serialized = serialize_input_env("MOON_HASHER_INPUT_ENV_B", Some("value")).await;
 
             assert_eq!(
                 serialized,

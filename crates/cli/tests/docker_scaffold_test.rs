@@ -146,6 +146,55 @@ mod docker_scaffold {
         }
 
         #[test]
+        fn applies_exclusions_from_the_project_root() {
+            let sandbox = create_moon_sandbox("docker");
+
+            sandbox.create_file("scaffold/sub/keep.txt", "");
+            sandbox.create_file("scaffold/sub/skip.txt", "");
+            sandbox.create_file("scaffold/.git/config", "");
+            sandbox.append_file(
+                "scaffold/moon.yml",
+                r#"
+docker:
+  scaffold:
+    sourcesPhaseGlobs: ['sub/**/*', '.git/**/*', '!/sub/skip.txt']
+"#,
+            );
+
+            sandbox
+                .run_bin(|cmd| {
+                    cmd.arg("docker").arg("scaffold").arg("scaffold");
+                })
+                .success();
+
+            let docker = sandbox.path().join(".moon/docker/sources");
+
+            assert!(docker.join("scaffold/sub/keep.txt").exists());
+            assert!(!docker.join("scaffold/sub/skip.txt").exists());
+            assert!(!docker.join("scaffold/.git/config").exists());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn doesnt_copy_symlinks() {
+            let sandbox = create_moon_sandbox("docker");
+
+            std::os::unix::fs::symlink("file.txt", sandbox.path().join("scaffold/link.txt"))
+                .unwrap();
+
+            sandbox
+                .run_bin(|cmd| {
+                    cmd.arg("docker").arg("scaffold").arg("scaffold");
+                })
+                .success();
+
+            let docker = sandbox.path().join(".moon/docker/sources");
+
+            assert!(docker.join("scaffold/file.txt").exists());
+            assert!(!docker.join("scaffold/link.txt").exists());
+        }
+
+        #[test]
         fn doesnt_copy_vendor_files() {
             let sandbox = create_moon_sandbox("docker");
 

@@ -484,4 +484,174 @@ mod query_tasks {
             assert_eq!(targets, ["tasks:lint"]);
         }
     }
+
+    mod exclude_cached {
+        use super::*;
+
+        fn create_cache_sandbox() -> MoonSandbox {
+            let sandbox = create_query_sandbox();
+
+            sandbox.create_file("cache/src.txt", "source");
+            sandbox.create_file("cache/test.txt", "test");
+            sandbox.create_file(
+                "cache/moon.yml",
+                r#"tasks:
+  build:
+    command: 'noop'
+    inputs: ['src.txt']
+  test:
+    command: 'noop'
+    inputs: ['test.txt']
+    deps: ['build']
+  uncached:
+    command: 'noop'
+    inputs: ['src.txt']
+    options:
+      cache: false
+  writes:
+    script: 'echo built > out.txt'
+    inputs: ['src.txt']
+    outputs: ['out.txt']
+  consumes:
+    command: 'noop'
+    inputs: ['test.txt']
+    deps:
+      - target: 'writes'
+        cacheStrategy: 'outputs'
+"#,
+            );
+
+            sandbox
+        }
+
+        fn query_targets(sandbox: &MoonSandbox, exclude_cached: bool) -> Vec<String> {
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("query").arg("tasks").args(["--project", "cache"]);
+
+                if exclude_cached {
+                    cmd.arg("--exclude-cached");
+                }
+            });
+
+            let json: QueryTasksResult = serde_json::from_str(assert.stdout().trim()).unwrap();
+
+            if exclude_cached {
+                assert!(json.options.exclude_cached);
+            } else {
+                assert!(!json.options.exclude_cached);
+            }
+
+            extract_targets(&json)
+        }
+
+        #[test]
+        fn leaves_results_unchanged_without_the_flag() {
+            let sandbox = create_cache_sandbox();
+
+            sandbox.run_bin(|cmd| {
+                cmd.arg("run").arg("cache:build");
+            });
+
+            assert_eq!(
+                query_targets(&sandbox, false),
+                [
+                    "cache:build",
+                    "cache:consumes",
+                    "cache:test",
+                    "cache:uncached",
+                    "cache:writes"
+                ]
+            );
+        }
+
+        #[test]
+        fn excludes_tasks_that_have_already_been_cached() {
+            let sandbox = create_cache_sandbox();
+
+            sandbox.run_bin(|cmd| {
+                cmd.arg("run").arg("cache:build").arg("cache:test");
+            });
+
+            assert_eq!(
+                query_targets(&sandbox, true),
+                ["cache:consumes", "cache:uncached", "cache:writes"]
+            );
+        }
+
+        #[test]
+        fn includes_a_task_again_after_its_inputs_change() {
+            let sandbox = create_cache_sandbox();
+
+            sandbox.run_bin(|cmd| {
+                cmd.arg("run").arg("cache:build").arg("cache:test");
+            });
+
+            sandbox.create_file("cache/src.txt", "changed");
+
+            let targets = query_targets(&sandbox, true);
+
+            // `build` reads `src.txt`, so its hash changed. `test` only reads
+            // `test.txt`, and its dependency on `build` is ignored because
+            // `build` declares no outputs, so `test` stays cached.
+            assert!(targets.contains(&"cache:build".to_string()));
+            assert!(!targets.contains(&"cache:test".to_string()));
+            assert!(targets.contains(&"cache:uncached".to_string()));
+        }
+
+        #[test]
+        fn keeps_tasks_that_disable_caching() {
+            let sandbox = create_cache_sandbox();
+
+            sandbox.run_bin(|cmd| {
+                cmd.arg("run").arg("cache:uncached");
+            });
+
+            assert!(query_targets(&sandbox, true).contains(&"cache:uncached".to_string()));
+        }
+
+        #[test]
+        fn keeps_a_dependent_when_output_files_are_missing() {
+            let sandbox = create_cache_sandbox();
+
+            sandbox.run_bin(|cmd| {
+                cmd.arg("run").arg("cache:writes").arg("cache:consumes");
+            });
+
+            assert!(!query_targets(&sandbox, true).contains(&"cache:consumes".to_string()));
+
+            std::fs::remove_file(sandbox.path().join("cache/out.txt")).unwrap();
+
+            let targets = query_targets(&sandbox, true);
+
+            assert!(targets.contains(&"cache:consumes".to_string()));
+        }
+
+        #[test]
+        fn works_with_affected() {
+            let sandbox = create_cache_sandbox();
+
+            sandbox.run_bin(|cmd| {
+                cmd.arg("run").arg("cache:build").arg("cache:test");
+            });
+
+            change_files(&sandbox, ["cache/src.txt"]);
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("query").arg("tasks").args([
+                    "--project",
+                    "cache",
+                    "--affected",
+                    "--dependents",
+                    "deep",
+                    "--exclude-cached",
+                ]);
+            });
+
+            let json: QueryTasksResult = serde_json::from_str(assert.stdout().trim()).unwrap();
+            let targets = extract_targets(&json);
+
+            assert!(targets.contains(&"cache:build".to_string()));
+            assert!(!targets.contains(&"cache:test".to_string()));
+        }
+    }
 }

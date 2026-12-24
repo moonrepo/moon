@@ -1,6 +1,6 @@
 use moon_affected::Depth;
 use moon_common::{cacheable, cacheable_enum};
-use moon_target::TargetLocator;
+use moon_target::{Target, TargetLocator};
 use rustc_hash::FxHashMap;
 
 cacheable!(
@@ -55,7 +55,7 @@ cacheable!(
 
         /// Weights of tasks by target (`project:task`) or by task ID
         /// (`:task`), in which to balance jobs. Unlisted tasks weigh 1.
-        pub job_weights: FxHashMap<String, u64>,
+        pub job_weights: FxHashMap<Target, u64>,
     }
 );
 

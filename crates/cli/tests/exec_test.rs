@@ -3302,6 +3302,58 @@ tasks:
                 assert.failure().code(1);
             }
         }
+
+        #[test]
+        fn warns_about_job_weights_that_do_not_match_a_task() {
+            let sandbox = create_empty_moon_sandbox();
+            sandbox.with_default_projects();
+            sandbox.create_file(
+                "app/moon.yml",
+                r#"
+tasks:
+  base:
+    command: 'noop'
+    options:
+      internal: true
+  build:
+    command: 'noop'
+    deps: ['base']
+  other:
+    command: 'noop'
+"#,
+            );
+            sandbox.create_file(
+                "plan.json",
+                r#"{
+  "pipeline": {
+    "job": 0,
+    "jobTotal": 1,
+    "jobWeights": {
+      "app:build": 2, "app:other": 2, ":base": 2, "app:biuld": 2, ":tset": 2
+    }
+  },
+  "targets": ["app:build"]
+}"#,
+            );
+            sandbox.enable_git();
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("exec").args(["--plan", "plan.json"]);
+            });
+
+            let output = format!("{}{}", assert.stderr(), assert.stdout());
+
+            assert!(
+                predicate::str::contains(
+                    "Job weights that don't match a task are ignored: :tset, app:biuld"
+                )
+                .eval(&output)
+            );
+            // The list ends there, so tasks that aren't selected aren't in it
+            assert!(!predicate::str::contains("app:biuld,").eval(&output));
+
+            assert.success();
+        }
     }
 
     mod plan {

@@ -87,6 +87,10 @@ For advanced use cases, `targets` can be an object with one of two strategies:
 
 Use in combination with [`pipeline.job`](#pipeline) to select which partition to run.
 
+An empty list (`[]`, `{ "include": [] }`, or `{ "jobs": [] }`) is the same as omitting `targets`, so
+`moon ci` selects all tasks. If a script generates the plan and there is nothing to run, don't run
+moon.
+
 ### `pipeline`
 
 Controls how the pipeline executes tasks.
@@ -104,7 +108,9 @@ Controls how the pipeline executes tasks.
 - `jobWeights` (`Record<string, number>`) - Weights of tasks in which to balance jobs, when moon
   splits the targets. Keys are a target (`app:build`), or a task in every project (`:test`), where
   a target takes precedence. Weights must be whole numbers, so round durations. Tasks that aren't
-  listed weigh 1. Has no effect when targets are partitioned. <VersionLabel version="3.0.0" />
+  listed weigh 1. Keys that don't match a task are ignored with a warning, and keys that aren't valid
+  targets, such as globs, are an error. Has no effect when targets are partitioned.
+  <VersionLabel version="3.0.0" />
 
 ### `graph`
 

@@ -226,7 +226,8 @@
     that share dependencies are placed in the same job when that doesn't make the run finish later,
     so shared dependencies run in fewer jobs. A job that's empty because other jobs have all the
     targets passes. Weigh tasks with the new `pipeline.jobWeights` setting in execution plans, a map
-    of targets or `:task` IDs to whole numbers, such as durations recorded in previous runs.
+    of targets or `:task` IDs to whole numbers, such as durations recorded in previous runs. Keys
+    that don't match a task log a warning.
   - `moon ci` now runs all tasks when passed an execution plan that doesn't define targets, instead
     of prompting for them.
 - **Action pipeline**

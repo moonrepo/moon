@@ -14,7 +14,7 @@ pub struct RunRequirements {
     pub interactive: bool,                   // Entire pipeline is interactive
     pub job: Option<usize>,                  // Current job index
     pub job_total: Option<usize>,            // Total amount of jobs
-    pub job_weights: FxHashMap<String, u64>, // Task weights by target or `:task`
+    pub job_weights: FxHashMap<Target, u64>, // Task weights by target or `:task`
     pub skip_affected: bool,                 // Skip all affected checks
     pub skip_persistent: bool,               // Skip persistent tasks that aren't a dependency
 }

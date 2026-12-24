@@ -1,5 +1,6 @@
 use moon_affected::Depth;
 use moon_exec_plan::*;
+use moon_target::Target;
 
 fn parse(json: &str) -> ExecutionPlan {
     serde_json::from_str(json).unwrap()
@@ -48,8 +49,16 @@ mod pipeline_block {
     fn parses_job_weights() {
         let plan = parse(r#"{ "pipeline": { "jobWeights": { "app:build": 120, ":test": 30 } } }"#);
 
-        assert_eq!(plan.pipeline.job_weights["app:build"], 120);
-        assert_eq!(plan.pipeline.job_weights[":test"], 30);
+        let weights = plan.pipeline.job_weights;
+
+        assert_eq!(weights[&Target::parse("app:build").unwrap()], 120);
+        assert_eq!(weights[&Target::parse(":test").unwrap()], 30);
+    }
+
+    #[test]
+    #[should_panic(expected = "Invalid target")]
+    fn errors_for_invalid_job_weight_targets() {
+        parse(r#"{ "pipeline": { "jobWeights": { "app:*": 5 } } }"#);
     }
 
     #[test]

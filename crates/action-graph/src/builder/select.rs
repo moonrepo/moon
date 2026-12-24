@@ -27,7 +27,7 @@ use moon_workspace_graph::{GraphConnections, WorkspaceGraph};
 use petgraph::Direction;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
-use tracing::debug;
+use tracing::{debug, warn};
 
 /// The identity of a task instance: its target, and the args and env of the
 /// dependency that inserted it. The interactive and persistent flags aren't
@@ -506,6 +506,9 @@ impl<'query> TaskSelector<'query> {
                 .iter()
                 .map(|&i| (&candidates[i].0, candidates[i].1))
                 .collect::<Vec<_>>();
+
+            self.warn_unknown_job_weights(reqs);
+
             let (closures, weights) = self.collect_closures(&sorted, reqs)?;
             let assignment = assign_jobs(&closures, &weights, job_total);
             let mut jobs = vec![0; candidates.len()];
@@ -542,6 +545,50 @@ impl<'query> TaskSelector<'query> {
             size,
             assigned_elsewhere,
         })
+    }
+
+    /// Warn about job weights that don't match a task in the workspace, as a
+    /// typo would otherwise go unnoticed, and the task would weigh 1.
+    fn warn_unknown_job_weights(&self, reqs: &RunRequirements) {
+        if reqs.job_weights.is_empty() {
+            return;
+        }
+
+        // Includes internal tasks, as they run as dependencies
+        let nodes = &self.workspace_graph.tasks.nodes;
+        let ids = nodes
+            .keys()
+            .filter_map(|target| target.find_task_id())
+            .collect::<FxHashSet<_>>();
+
+        let mut unknown = reqs
+            .job_weights
+            .keys()
+            .filter(|target| match target.project {
+                TargetProjectScope::All => target.find_task_id().is_none_or(|id| !ids.contains(id)),
+                _ => !nodes.contains_key(*target),
+            })
+            .collect::<Vec<_>>();
+
+        if unknown.is_empty() {
+            return;
+        }
+
+        unknown.sort();
+
+        // Weights from previous runs can list many tasks that no longer exist
+        let mut list = unknown
+            .iter()
+            .take(10)
+            .map(|target| color::id(target.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        if unknown.len() > 10 {
+            list.push_str(&format!(", and {} more", unknown.len() - 10));
+        }
+
+        warn!("Job weights that don't match a task are ignored: {list}");
     }
 
     /// The tasks that each candidate runs (itself, and the dependencies that
@@ -1447,8 +1494,12 @@ fn is_persistent_task_skipped(task: &Task, origin: TaskOrigin, reqs: &RunRequire
 /// target, then for the task ID (`:task`), then 1.
 fn get_task_weight(task: &Task, reqs: &RunRequirements) -> u64 {
     reqs.job_weights
-        .get(task.target.as_str())
-        .or_else(|| reqs.job_weights.get(&format!(":{}", task.id)))
+        .get(&task.target)
+        .or_else(|| {
+            Target::new("", &task.id)
+                .ok()
+                .and_then(|target| reqs.job_weights.get(&target))
+        })
         .copied()
         .unwrap_or(1)
 }

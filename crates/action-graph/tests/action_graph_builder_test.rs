@@ -6115,8 +6115,8 @@ mod action_graph_builder {
                         job: Some(job),
                         job_total: Some(2),
                         job_weights: FxHashMap::from_iter([
-                            (":cleanup".to_owned(), 2),
-                            (":cleanup-dep".to_owned(), 2),
+                            (Target::parse(":cleanup").unwrap(), 2),
+                            (Target::parse(":cleanup-dep").unwrap(), 2),
                         ]),
                         no_dependencies,
                         ..Default::default()
@@ -6146,9 +6146,9 @@ mod action_graph_builder {
             let mut container = ActionGraphContainer::new(sandbox.path());
             let wg = container.create_workspace_graph().await;
             let weights = FxHashMap::from_iter([
-                ("partition-weights:job-light-1".to_owned(), 6),
-                (":job-light-1".to_owned(), 1),
-                (":job-heavy".to_owned(), 6),
+                (Target::parse("partition-weights:job-light-1").unwrap(), 6),
+                (Target::parse(":job-light-1").unwrap(), 1),
+                (Target::parse(":job-heavy").unwrap(), 6),
             ]);
             let mut targets = vec![];
 

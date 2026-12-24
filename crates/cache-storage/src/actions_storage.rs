@@ -40,6 +40,9 @@ pub struct CacheContext {
     pub cache_shared_dir: Option<PathBuf>,
     pub cache_config: Arc<CacheConfig>,
     pub config_dir: PathBuf,
+    /// Directory for locks that are shared by all worktrees of the
+    /// repository, which lives outside of them.
+    pub locks_shared_dir: PathBuf,
     pub remote_config: Arc<RemoteConfig>,
     pub remote_debug: bool,
     pub workspace_root: PathBuf,
@@ -52,6 +55,7 @@ impl CacheContext {
             cache_shared_dir: None,
             cache_config: Arc::new(CacheConfig::default()),
             config_dir: root.join(".moon"),
+            locks_shared_dir: root.join(".moon/cache/locks/shared"),
             remote_config: Arc::new(RemoteConfig::default()),
             remote_debug: false,
             workspace_root: root.to_path_buf(),

@@ -732,7 +732,9 @@ tasks:
 
         mod lock {
             use super::*;
-            use std::process::{Command, Stdio};
+            use std::path::PathBuf;
+            use std::process::{Child, Command, Stdio};
+            use std::time::{Duration, Instant};
 
             // Tasks log when they start and end, from which we can determine
             // the maximum number of tasks that were running at the same time
@@ -753,6 +755,55 @@ tasks:
                 assert_eq!(current, 0, "every task must have ended:\n{log}");
 
                 max
+            }
+
+            // Output is written to files, as a process holding the lock would
+            // block on a full pipe that isn't read while waiting on the other
+            fn spawn_task(sandbox: &MoonSandbox, dir: &Path, task: &str) -> (Child, PathBuf) {
+                let output = dir.join(format!("{task}.output.log"));
+                let child = Command::new(env!("CARGO_BIN_EXE_moon"))
+                    .args(["exec", &format!("lock:{task}")])
+                    .current_dir(dir)
+                    .envs(&sandbox.settings.env)
+                    // Tasks in every worktree log to the same file
+                    .env("LOCK_LOG_DIR", sandbox.path().join("lock"))
+                    .stdout(Stdio::null())
+                    .stderr(std::fs::File::create(&output).unwrap())
+                    .spawn()
+                    .unwrap();
+
+                (child, output)
+            }
+
+            // Fail instead of hanging, if the processes deadlock
+            fn wait_for_tasks(mut children: Vec<(Child, PathBuf)>) {
+                let deadline = Instant::now() + Duration::from_secs(120);
+
+                while !children.is_empty() {
+                    let mut index = 0;
+
+                    while index < children.len() {
+                        let (child, output) = &mut children[index];
+
+                        if let Some(status) = child.try_wait().unwrap() {
+                            assert!(status.success(), "{}", fs::read_file(output).unwrap());
+
+                            children.remove(index);
+                        } else {
+                            index += 1;
+                        }
+                    }
+
+                    if Instant::now() > deadline {
+                        for (child, _) in &mut children {
+                            let _ = child.kill();
+                        }
+
+                        panic!("processes did not finish within 120s");
+                    }
+
+                    std::thread::sleep(Duration::from_millis(100));
+                }
             }
 
             fn run_tasks(sandbox: &MoonSandbox, kind: &str) {
@@ -808,53 +859,134 @@ tasks:
             fn runs_tasks_with_a_file_lock_one_at_a_time_across_processes() {
                 let sandbox = create_cases_sandbox();
 
-                // Output is written to files, as a process holding the lock would
-                // block on a full pipe that isn't read while waiting on the other
-                let children = ["file1", "file2"].map(|task| {
-                    let log = sandbox.path().join(format!("{task}.output.log"));
-                    let child = Command::new(env!("CARGO_BIN_EXE_moon"))
-                        .args(["exec", &format!("lock:{task}")])
-                        .current_dir(sandbox.path())
-                        .envs(&sandbox.settings.env)
-                        .stdout(Stdio::null())
-                        .stderr(std::fs::File::create(&log).unwrap())
-                        .spawn()
-                        .unwrap();
-
-                    (child, log)
-                });
-
-                // Fail instead of hanging, if the processes deadlock
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-                let mut children = Vec::from(children);
-
-                while !children.is_empty() {
-                    let mut index = 0;
-
-                    while index < children.len() {
-                        let (child, log) = &mut children[index];
-
-                        if let Some(status) = child.try_wait().unwrap() {
-                            assert!(status.success(), "{}", fs::read_file(log).unwrap());
-
-                            children.remove(index);
-                        } else {
-                            index += 1;
-                        }
-                    }
-
-                    if std::time::Instant::now() > deadline {
-                        for (child, _) in &mut children {
-                            let _ = child.kill();
-                        }
-
-                        panic!("processes did not finish within 120s");
-                    }
-
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                }
+                wait_for_tasks(vec![
+                    spawn_task(&sandbox, sandbox.path(), "file1"),
+                    spawn_task(&sandbox, sandbox.path(), "file2"),
+                ]);
 
                 assert_eq!(get_max_concurrency(&sandbox, "file"), 1);
+            }
+
+            mod worktrees {
+                use super::*;
+
+                fn create_worktree(sandbox: &MoonSandbox) -> PathBuf {
+                    sandbox.run_git(|cmd| {
+                        cmd.args(["worktree", "add", "wt"]);
+                    });
+
+                    sandbox.path().join("wt")
+                }
+
+                // Runs `repositoryHold` until `release_holder` is called
+                fn spawn_holder(sandbox: &MoonSandbox) -> (Child, PathBuf) {
+                    let holder = spawn_task(sandbox, sandbox.path(), "repositoryHold");
+
+                    wait_for_output(&sandbox.path().join("lock/repository.log"), "start");
+
+                    holder
+                }
+
+                fn release_holder(sandbox: &MoonSandbox) {
+                    sandbox.create_file("lock/release", "");
+                }
+
+                fn wait_for_output(file: &Path, text: &str) {
+                    let deadline = Instant::now() + Duration::from_secs(120);
+
+                    while !fs::read_file(file).is_ok_and(|output| output.contains(text)) {
+                        assert!(
+                            Instant::now() < deadline,
+                            "{file:?} did not contain {text:?} within 120s"
+                        );
+
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+
+                #[test]
+                fn runs_tasks_with_a_repository_file_lock_one_at_a_time() {
+                    let sandbox = create_cases_sandbox();
+                    let worktree = create_worktree(&sandbox);
+
+                    let holder = spawn_holder(&sandbox);
+                    let waiter = spawn_task(&sandbox, &worktree, "repository1");
+
+                    // Long enough for its task to start, if it didn't wait
+                    wait_for_output(&waiter.1, "Waiting to acquire task lock");
+                    std::thread::sleep(Duration::from_secs(2));
+
+                    assert!(
+                        !fs::read_file(&waiter.1)
+                            .unwrap()
+                            .contains("Acquired task lock")
+                    );
+
+                    release_holder(&sandbox);
+                    wait_for_tasks(vec![holder, waiter]);
+
+                    assert_eq!(get_max_concurrency(&sandbox, "repository"), 1);
+                }
+
+                #[test]
+                fn doesnt_share_a_workspace_file_lock() {
+                    let sandbox = create_cases_sandbox();
+                    let worktree = create_worktree(&sandbox);
+
+                    // Held by a task in the base checkout
+                    let path = sandbox.path().join(".moon/cache/locks/task-file.lock");
+
+                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+
+                    let file = std::fs::File::create(path).unwrap();
+                    file.lock().unwrap();
+
+                    wait_for_tasks(vec![spawn_task(&sandbox, &worktree, "file1")]);
+                }
+
+                #[test]
+                fn releases_a_repository_file_lock_when_the_task_fails() {
+                    let sandbox = create_cases_sandbox();
+                    let worktree = create_worktree(&sandbox);
+
+                    let (mut failed, _) = spawn_task(&sandbox, sandbox.path(), "repositoryFail");
+
+                    assert!(!failed.wait().unwrap().success());
+
+                    // Removed by the process, and not only unlocked when it exited
+                    let locks_dir = sandbox.path().join(".moon/cache/locks");
+
+                    assert!(
+                        fs::read_dir(&locks_dir)
+                            .unwrap()
+                            .iter()
+                            .any(|entry| entry.path().is_dir())
+                    );
+                    assert!(
+                        !fs::read_dir_all(&locks_dir)
+                            .unwrap()
+                            .iter()
+                            .any(|entry| entry.file_name() == "task-repository.lock")
+                    );
+
+                    wait_for_tasks(vec![spawn_task(&sandbox, &worktree, "repository1")]);
+                }
+
+                #[test]
+                fn releases_a_repository_file_lock_when_the_process_is_killed() {
+                    let sandbox = create_cases_sandbox();
+                    let worktree = create_worktree(&sandbox);
+
+                    let (mut holder, _) = spawn_holder(&sandbox);
+
+                    holder.kill().unwrap();
+                    holder.wait().unwrap();
+
+                    wait_for_tasks(vec![spawn_task(&sandbox, &worktree, "repository1")]);
+
+                    // Its task outlives the process, so stop it
+                    release_holder(&sandbox);
+                }
             }
         }
     }

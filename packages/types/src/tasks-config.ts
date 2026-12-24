@@ -364,11 +364,21 @@ export type TaskOptionEnvFile = boolean | string | string[];
 /** Which task environment variables override system environment variables. */
 export type TaskOptionEnvOverride = boolean | string[];
 
+/** The scope in which a file lock is shared between moon processes. */
+export type TaskOptionLockScope = 'workspace' | 'repository';
+
 /** The type of locking mechanism for task synchronization. */
 export type TaskOptionLock =
 	| {
 			/** Unique name of the lock. */
 			name: string;
+			/**
+			 * The scope in which the lock is shared. Defaults to `workspace`.
+			 *
+			 * @default 'workspace'
+			 * @type {'workspace' | 'repository'}
+			 */
+			scope: TaskOptionLockScope;
 			type: 'file';
 	  }
 	| {
@@ -972,6 +982,12 @@ export type PartialTaskOptionLock =
 	| {
 			/** Unique name of the lock. */
 			name?: string | null;
+			/**
+			 * The scope in which the lock is shared. Defaults to `workspace`.
+			 *
+			 * @default 'workspace'
+			 */
+			scope?: TaskOptionLockScope | null;
 			type: 'file';
 	  }
 	| {

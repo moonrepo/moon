@@ -1512,13 +1512,24 @@
       "description": "The type of locking mechanism for task synchronization.",
       "anyOf": [
         {
-          "description": "A file system lock that only allows 1 concurrent holder, across all moon processes running in the workspace.",
+          "description": "A file system lock that only allows 1 concurrent holder, across all moon processes running in the workspace, or in the repository (based on its scope).",
           "type": "object",
           "properties": {
             "name": {
               "title": "name",
               "description": "Unique name of the lock.",
               "type": "string"
+            },
+            "scope": {
+              "title": "scope",
+              "description": "The scope in which the lock is shared. Defaults to workspace.",
+              "default": "workspace",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TaskOptionLockScope"
+                }
+              ],
+              "markdownDescription": "The scope in which the lock is shared. Defaults to `workspace`."
             },
             "type": {
               "title": "type",
@@ -1570,6 +1581,11 @@
           "markdownDescription": "An in-memory semaphore lock that allows 1 or more concurrent holders, within the current moon process."
         }
       ]
+    },
+    "TaskOptionLockScope": {
+      "description": "The scope in which a file lock is shared between moon processes.",
+      "type": "string",
+      "enum": ["workspace", "repository"]
     },
     "TaskOptionOnFailure": {
       "description": "How a failure of the task affects the action pipeline.",

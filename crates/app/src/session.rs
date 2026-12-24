@@ -220,6 +220,10 @@ impl MoonSession {
                 cache_shared_dir: None,
                 cache_config: Arc::new(self.workspace_config.cache.clone()),
                 config_dir: self.config_dir.clone(),
+                locks_shared_dir: CacheEngine::get_locks_shared_dir(
+                    &self.moon_env.cache_dir,
+                    &self.get_vcs_adapter()?.get_repository_root()?,
+                )?,
                 remote_config: Arc::new(self.workspace_config.remote.clone()),
                 remote_debug: GlobalEnvBag::instance().should_debug_remote(),
                 workspace_root: self.workspace_root.clone(),

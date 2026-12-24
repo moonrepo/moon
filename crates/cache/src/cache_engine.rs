@@ -5,7 +5,7 @@ use moon_cache_item::*;
 use moon_cache_storage::{ActionsStorage, CacheContext, ObjectsStorage};
 use moon_common::path::{WorkspaceRelativePathBuf, encode_component};
 use moon_env_var::GlobalEnvBag;
-use moon_hash::{ContentHasher, Digest};
+use moon_hash::{ContentHash, ContentHasher, Digest};
 use moon_time::parse_duration;
 use serde::Serialize;
 use starbase_utils::fs::{FileLock, RemoveDirContentsResult};
@@ -221,14 +221,40 @@ impl CacheEngine {
         Ok(guard)
     }
 
+    /// Like [`CacheEngine::create_lock_async`], but the lock is shared by all
+    /// worktrees of the repository, instead of only being held in this workspace.
+    pub async fn create_shared_lock_async<T: AsRef<str>>(
+        &self,
+        name: T,
+    ) -> miette::Result<FileLock> {
+        let mut guard = FileLock::new_async(self.get_shared_lock_path(name.as_ref())).await?;
+        guard.remove_on_unlock();
+
+        Ok(guard)
+    }
+
     pub fn get_lock_path(&self, name: &str) -> PathBuf {
-        let mut name = encode_component(name);
+        self.cache_dir.join("locks").join(encode_lock_name(name))
+    }
 
-        if !name.ends_with(".lock") {
-            name.push_str(".lock");
-        }
+    pub fn get_shared_lock_path(&self, name: &str) -> PathBuf {
+        self.context.locks_shared_dir.join(encode_lock_name(name))
+    }
 
-        self.cache_dir.join("locks").join(name)
+    /// Return the directory for locks that are shared by all worktrees of a
+    /// repository. It lives in the moon home directory, keyed by the repository
+    /// root, so that unrelated repositories don't share locks.
+    pub fn get_locks_shared_dir(
+        home_cache_dir: &Path,
+        repository_root: &Path,
+    ) -> miette::Result<PathBuf> {
+        // Worktrees may resolve the root through a different link than the
+        // base checkout, so compare the real path
+        let root = std::fs::canonicalize(repository_root)
+            .unwrap_or_else(|_| repository_root.to_path_buf());
+        let hash = ContentHash::hash_bytes(root.to_string_lossy().as_bytes())?;
+
+        Ok(home_cache_dir.join("locks").join(&hash[0..16]))
     }
 
     pub async fn hash_files(
@@ -318,4 +344,14 @@ impl CacheEngine {
 
         self.mode
     }
+}
+
+fn encode_lock_name(name: &str) -> String {
+    let mut name = encode_component(name);
+
+    if !name.ends_with(".lock") {
+        name.push_str(".lock");
+    }
+
+    name
 }

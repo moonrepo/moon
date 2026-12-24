@@ -79,6 +79,7 @@ fn generate_project(out_dir: &Path) -> miette::Result<()> {
                 "TaskOptionEnvFile".into(),
                 "TaskOptionEnvOverride".into(),
                 "TaskOptionLock".into(),
+                "TaskOptionLockScope".into(),
                 "TaskOptionOnFailure".into(),
                 "TaskOptionOnFailureConfig".into(),
                 "TaskOptionOnFailureEntry".into(),

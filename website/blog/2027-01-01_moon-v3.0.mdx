@@ -573,7 +573,8 @@ within the current moon process. In v3, it has been replaced by a new
 - `mutex` - An in-memory lock that allows 1 task at a time, within the current moon process. This
   is the previous `mutex` behavior.
 - `file` - A file system lock that allows 1 task at a time, across all moon processes running in the
-  workspace, like when moon is ran in multiple terminals at once.
+  workspace, like when moon is ran in multiple terminals at once. With `scope: 'repository'`, it's
+  also shared with the other worktrees of the repository.
 - `semaphore` - An in-memory lock that allows up to `permits` tasks at a time (defaults to 8),
   within the current moon process. This is useful for resources that can handle some concurrency,
   like a pool of browsers for end-to-end tests.

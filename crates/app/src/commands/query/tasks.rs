@@ -9,6 +9,7 @@ use moon_common::{Id, is_ci};
 use moon_workspace_graph::GraphConnections;
 use starbase_utils::json;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use tracing::instrument;
 
 #[derive(Args, Clone, Debug)]
@@ -131,11 +132,17 @@ pub async fn tasks(session: MoonSession, args: QueryTasksArgs) -> SessionResult 
         layout_graph.place_all().await?;
         let layout_graph = layout_graph.build();
 
+        let concurrency = session
+            .cli
+            .concurrency
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |count| count.get()));
+
         tasks = crate::queries::cached_tasks::exclude_cached_tasks(
             &app_context,
-            &layout_graph,
-            &workspace_graph,
+            Arc::new(layout_graph),
+            Arc::clone(&workspace_graph),
             tasks,
+            concurrency,
         )
         .await?;
     }

@@ -294,7 +294,9 @@
 - **CLI**
   - Added an `--exclude-cached` option to `moon query tasks`, which removes tasks that already have
     a confirmed cache hit. Tasks whose cache status cannot be determined without running
-    dependencies are kept, so CI can shard only the work that still needs to run.
+    dependencies are kept, so CI can shard only the work that still needs to run. Hashes match a
+    run, including resolved toolchain versions, uncached dependencies, and tasks skipped by
+    `runInCI`.
   - Added a `moon layout-graph` (`moon lg`) command, that serves an interactive graph of the
     dependencies roots (like a package manager workspace) that toolchains locate, and the projects
     that belong to each, with their role. Pass `--info` to print each root's version, files, and

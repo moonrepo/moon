@@ -653,5 +653,130 @@ mod query_tasks {
             assert!(targets.contains(&"cache:build".to_string()));
             assert!(!targets.contains(&"cache:test".to_string()));
         }
+
+        #[test]
+        fn keeps_a_dependent_when_dependency_outputs_are_from_another_hash() {
+            let sandbox = create_query_sandbox();
+
+            sandbox.create_file(
+                "stale/moon.yml",
+                r#"tasks:
+  writes:
+    command: cp src.txt out.txt
+    inputs: ['src.txt']
+    outputs: ['out.txt']
+  consumes:
+    command: cp out.txt final.txt
+    inputs: []
+    outputs: ['final.txt']
+    deps:
+      - target: '~:writes'
+        cacheStrategy: outputs
+"#,
+            );
+            sandbox.create_file("stale/src.txt", "B");
+
+            sandbox.run_bin(|cmd| {
+                cmd.arg("run").arg("stale:writes");
+            });
+
+            sandbox.create_file("stale/src.txt", "A");
+
+            sandbox.run_bin(|cmd| {
+                cmd.arg("run").arg("stale:consumes");
+            });
+
+            sandbox.create_file("stale/src.txt", "B");
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("query")
+                    .arg("tasks")
+                    .args(["--project", "stale", "--exclude-cached"]);
+            });
+
+            let json: QueryTasksResult = serde_json::from_str(assert.stdout().trim()).unwrap();
+            let targets = extract_targets(&json);
+
+            assert!(!targets.contains(&"stale:writes".to_string()));
+            assert!(targets.contains(&"stale:consumes".to_string()));
+        }
+
+        #[test]
+        fn excludes_a_dependent_of_an_uncached_dependency() {
+            let sandbox = create_query_sandbox();
+
+            sandbox.create_file("hashdep/in.txt", "in");
+            sandbox.create_file("hashdep/dep.txt", "dep");
+            sandbox.create_file(
+                "hashdep/moon.yml",
+                r#"tasks:
+  dep:
+    command: cp dep.txt out.txt
+    inputs: ['dep.txt']
+    outputs: ['out.txt']
+    options:
+      cache: false
+  parent:
+    command: 'noop'
+    inputs: ['in.txt']
+    deps: ['dep']
+"#,
+            );
+
+            sandbox.run_bin(|cmd| {
+                cmd.arg("run").arg("hashdep:parent");
+            });
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("query")
+                    .arg("tasks")
+                    .args(["--project", "hashdep", "--exclude-cached"]);
+            });
+
+            let json: QueryTasksResult = serde_json::from_str(assert.stdout().trim()).unwrap();
+            let targets = extract_targets(&json);
+
+            assert!(targets.contains(&"hashdep:dep".to_string()));
+            assert!(!targets.contains(&"hashdep:parent".to_string()));
+        }
+
+        #[test]
+        fn keeps_a_dependent_when_ci_skips_the_dependency() {
+            let sandbox = create_query_sandbox();
+
+            sandbox.create_file("ciskip/in.txt", "in");
+            sandbox.create_file("ciskip/dep.txt", "dep");
+            sandbox.create_file(
+                "ciskip/moon.yml",
+                r#"tasks:
+  dep:
+    command: cp dep.txt out.txt
+    inputs: ['dep.txt']
+    outputs: ['out.txt']
+    options:
+      runInCI: skip
+  parent:
+    command: 'noop'
+    inputs: ['in.txt']
+    deps: ['dep']
+"#,
+            );
+
+            sandbox.run_bin(|cmd| {
+                cmd.arg("run").arg("ciskip:parent");
+            });
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("query")
+                    .arg("tasks")
+                    .args(["--project", "ciskip", "--exclude-cached"])
+                    .env("CI", "true");
+            });
+
+            let json: QueryTasksResult = serde_json::from_str(assert.stdout().trim()).unwrap();
+            let targets = extract_targets(&json);
+
+            assert!(targets.contains(&"ciskip:parent".to_string()));
+        }
     }
 }

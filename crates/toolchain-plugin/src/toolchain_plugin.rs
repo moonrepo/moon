@@ -430,6 +430,32 @@ impl ToolchainPlugin {
             .await
     }
 
+    /// Resolve a version requirement and remember the result, without installing
+    /// the toolchain. Task hashing uses the resolved version, so a query that
+    /// hashes tasks must resolve the same way a run does during setup.
+    pub async fn resolve_version(
+        &self,
+        version: &UnresolvedVersionSpec,
+    ) -> miette::Result<Option<VersionSpec>> {
+        if let Some(resolved) = self.get_resolved_version(version).await {
+            return Ok(Some(resolved));
+        }
+
+        let Some(tool) = &self.tool else {
+            return Ok(None);
+        };
+
+        let tool = tool.read().await;
+        let mut spec = ToolSpec::new(version.to_owned());
+        let resolved = Resolver::resolve(&tool, &mut spec, false).await?;
+
+        self.resolved_versions_cache
+            .upsert_async(version.to_owned(), resolved.clone())
+            .await;
+
+        Ok(Some(resolved))
+    }
+
     #[instrument(skip(self))]
     pub async fn activate_environment(
         &self,

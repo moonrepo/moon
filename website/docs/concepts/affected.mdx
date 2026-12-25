@@ -16,8 +16,12 @@ variables, and graph relations.
 ### Files
 
 A file is considered changed if it has been added, modified, deleted, renamed, moved, copied, so on
-and so forth. This state is determined by the version control system (VCS) in use, such as Git,
-Mercurial, or Subversion. For Git, this is determined by the `git status` command.
+and so forth. This state is determined by Git (the only supported VCS): locally from the working
+tree (`git status`), and between revisions by diffing from the merge base of the base and head
+revisions (or `HEAD~1` against `HEAD` on the default branch in CI), falling back to a direct diff
+against the base when no merge base can be resolved. Diffs run with `--no-renames`, so a move or
+rename is reported as both a delete and an add. See
+[`moon query changed-files`](../commands/query/changed-files) for the full comparison rules.
 
 For a project, any changed file that is within the project folder (starts with the project source),
 triggers affected.

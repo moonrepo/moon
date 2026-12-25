@@ -287,24 +287,36 @@ mod dotenv {
         assert_eq!(dot.substitute_value("KEY", "${EMPTY?}", &env), "$EMPTY");
         assert_eq!(dot.substitute_value("KEY", "${MISSING?}", &env), "$MISSING");
 
-        // : with default -fallback (use when empty/missing)
+        // Default flag: `:-` falls back when unset/empty, `-` only when unset
         assert_eq!(
             dot.substitute_value("KEY", "${EMPTY:-fallback}", &env),
             "fallback"
         );
+        assert_eq!(dot.substitute_value("KEY", "${EMPTY-fallback}", &env), "");
         assert_eq!(
             dot.substitute_value("KEY", "${PRESENT:-fallback}", &env),
+            "value"
+        );
+        assert_eq!(
+            dot.substitute_value("KEY", "${PRESENT-fallback}", &env),
             "value"
         );
         assert_eq!(
             dot.substitute_value("KEY", "${MISSING:-fallback}", &env),
             "fallback"
         );
+        assert_eq!(
+            dot.substitute_value("KEY", "${MISSING-fallback}", &env),
+            "fallback"
+        );
 
-        // : with alternate +alt (use alt when non-empty)
+        // Alternate flag: `:+` requires non-empty, `+` only requires set
         assert_eq!(dot.substitute_value("KEY", "${PRESENT:+alt}", &env), "alt");
+        assert_eq!(dot.substitute_value("KEY", "${PRESENT+alt}", &env), "alt");
         assert_eq!(dot.substitute_value("KEY", "${EMPTY:+alt}", &env), "");
+        assert_eq!(dot.substitute_value("KEY", "${EMPTY+alt}", &env), "alt");
         assert_eq!(dot.substitute_value("KEY", "${MISSING:+alt}", &env), "");
+        assert_eq!(dot.substitute_value("KEY", "${MISSING+alt}", &env), "");
     }
 
     #[test]

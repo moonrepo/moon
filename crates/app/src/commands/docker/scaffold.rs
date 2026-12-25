@@ -46,8 +46,29 @@ impl ScaffoldWorkflow {
 
     fn copy_files(&self, globs: Vec<String>, src: &Path, dst: &Path) -> miette::Result<()> {
         if !globs.is_empty() {
-            for abs_file in glob::walk_files(src, &globs)? {
-                fs::copy_file(&abs_file, dst.join(abs_file.strip_prefix(src).unwrap()))?;
+            // Strips the leading `/` of globs like `!/dir/**`, which the walk would ignore
+            let (includes, excludes) = glob::split_patterns(&globs);
+            let exclusions = glob::GlobSet::new_split_cached(&[] as &[&str], &excludes)?;
+            let patterns = includes
+                .iter()
+                .map(|glob| glob.to_string())
+                .chain(excludes.iter().map(|glob| format!("!{glob}")))
+                .collect::<Vec<_>>();
+
+            for abs_file in glob::walk_fast_with_options(
+                src,
+                &patterns,
+                glob::GlobWalkOptions::default().files(),
+            )? {
+                let rel_file = abs_file.strip_prefix(src).unwrap();
+
+                // The walk applies exclusions relative to each glob's folder, so apply
+                // them again from the root. It also returns symlinks.
+                if abs_file.is_symlink() || exclusions.is_excluded(rel_file) {
+                    continue;
+                }
+
+                fs::copy_file(&abs_file, dst.join(rel_file))?;
             }
         }
 

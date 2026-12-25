@@ -341,6 +341,9 @@
     reads, and its console no longer wakes up every 100ms while idle. Running `moon daemon server`
     directly still prints its logs.
 - **Docker**
+  - `moon docker scaffold` is faster, as it now compiles each set of globs once and reuses it across
+    projects. `lib/**/*` no longer copies `lib/node_modules` when no toolchain excludes it, and a
+    glob that uses a file as a folder, like `file.txt/*`, is now an error.
   - `moon docker prune` now places the focused projects of the scaffold into the layout graph, and
     prunes each dependencies root that they belong to, instead of locating roots itself. Unfocused
     projects are still matched against each root's members.

@@ -1,7 +1,7 @@
 use moon_affected::Affected;
 use moon_cache::CacheEngine;
 use moon_common::path::WorkspaceRelativePathBuf;
-use moon_config::{TaskOptionLock, TaskOutputStyle};
+use moon_config::{TaskOptionLock, TaskOptionLockScope, TaskOutputStyle};
 use moon_target::{Target, TargetLocator};
 use rustc_hash::{FxHashMap, FxHashSet};
 use scc::hash_map::Entry;
@@ -24,7 +24,7 @@ pub enum TargetLock {
     /// A file system lock, and an in-memory mutex that tasks within this
     /// process acquire first, so that only 1 of them waits on the file
     /// system at a time.
-    File(String, Arc<Mutex<()>>),
+    File(String, TaskOptionLockScope, Arc<Mutex<()>>),
     Mutex(Arc<Mutex<()>>),
     Semaphore(Arc<Semaphore>, u8),
 }
@@ -32,7 +32,9 @@ pub enum TargetLock {
 impl TargetLock {
     pub fn new(config: &TaskOptionLock) -> Self {
         match config {
-            TaskOptionLock::File { name } => Self::File(name.to_owned(), Arc::new(Mutex::new(()))),
+            TaskOptionLock::File { name, scope } => {
+                Self::File(name.to_owned(), *scope, Arc::new(Mutex::new(())))
+            }
             TaskOptionLock::Mutex { .. } => Self::Mutex(Arc::new(Mutex::new(()))),
             TaskOptionLock::Semaphore { permits, .. } => {
                 Self::Semaphore(Arc::new(Semaphore::new(*permits as usize)), *permits)
@@ -42,13 +44,17 @@ impl TargetLock {
 
     pub async fn lock(&self, cache_engine: &CacheEngine) -> miette::Result<TargetLockGuard> {
         match self {
-            Self::File(name, mutex) => {
+            Self::File(name, scope, mutex) => {
                 let guard = Arc::clone(mutex).lock_owned().await;
 
                 // Prefixed so that it can't collide with moon's own locks
-                let file = cache_engine
-                    .create_lock_async(format!("task-{name}"))
-                    .await?;
+                let name = format!("task-{name}");
+                let file = match scope {
+                    TaskOptionLockScope::Workspace => cache_engine.create_lock_async(name).await?,
+                    TaskOptionLockScope::Repository => {
+                        cache_engine.create_shared_lock_async(name).await?
+                    }
+                };
 
                 Ok(TargetLockGuard::File(file, guard))
             }
@@ -161,7 +167,7 @@ pub struct ActionContext {
 impl ActionContext {
     pub async fn get_or_create_lock(&self, config: &TaskOptionLock) -> TargetLock {
         let key = match config {
-            TaskOptionLock::File { name } => format!("file:{name}"),
+            TaskOptionLock::File { name, scope } => format!("file:{scope}:{name}"),
             TaskOptionLock::Mutex { name } => format!("mutex:{name}"),
             TaskOptionLock::Semaphore { name, permits } => format!("semaphore:{name}:{permits}"),
         };

@@ -722,9 +722,9 @@ tasks:
 **Unexpected serialization:** If multiple tasks share a lock, they run one at a time (or `permits`
 at a time) instead of in parallel. This can make the pipeline much slower than expected.
 
-**Tasks that should share a lock don't:** Tasks only share a lock when its `type`, `name`, and
-`permits` all match. A `mutex` and a `file` lock with the same name, or two semaphores with
-different `permits`, are separate locks that never block each other.
+**Tasks that should share a lock don't:** Tasks only share a lock when its `type`, `name`,
+`permits`, and `scope` all match. A `mutex` and a `file` lock with the same name, or two semaphores
+with different `permits`, are separate locks that never block each other.
 
 **`mutex` doesn't protect against other moon processes:** a `mutex` or `semaphore` only exists
 within one moon process, so two moon commands running at once (like in two terminals) can run tasks
@@ -733,6 +733,10 @@ with the same lock concurrently. Use a `file` lock for resources shared across p
 **A `file` lock held by another process:** a task with a `file` lock waits while any other moon
 process in the workspace holds it, like a long-running `moon run` in another terminal. The lock file
 is `.moon/cache/locks/task-<name>.lock`, and is removed when released.
+
+**A `file` lock isn't shared between worktrees:** every VCS worktree is a workspace of its own. Set
+`scope: 'repository'` on the `file` lock to share it with the moon processes in all worktrees of the
+repository. Its lock file is `~/.moon/cache/locks/<hash>/task-<name>.lock` instead.
 
 **Combined with deps:** If task A (lock "x") depends on task B (lock "x"), and both need to run, B
 acquires the lock, completes, then A acquires it. This is fine. (Dependency cycles never get this

@@ -76,3 +76,39 @@ tasks:
       lock:
         type: 'file'
         name: 'file'
+
+  repository1:
+    command: 'node ./lock.mjs repository.log'
+    options:
+      cache: false
+      lock:
+        type: 'file'
+        name: 'repository'
+        scope: 'repository'
+
+  repository2:
+    command: 'node ./lock.mjs repository.log'
+    options:
+      cache: false
+      lock:
+        type: 'file'
+        name: 'repository'
+        scope: 'repository'
+
+  repositoryHold:
+    command: 'node ./lock.mjs repository.log release'
+    options:
+      cache: false
+      lock:
+        type: 'file'
+        name: 'repository'
+        scope: 'repository'
+
+  repositoryFail:
+    command: 'node ./missing.mjs'
+    options:
+      cache: false
+      lock:
+        type: 'file'
+        name: 'repository'
+        scope: 'repository'

@@ -376,6 +376,8 @@ impl WorkspaceMocker {
             cache_shared_dir: None,
             cache_config: Arc::new(self.workspace_config.cache.clone()),
             config_dir: self.config_dir.clone(),
+            // Within the sandbox, instead of the moon home directory
+            locks_shared_dir: self.config_dir.join("cache/locks/shared"),
             remote_config: Arc::new(self.workspace_config.remote.clone()),
             remote_debug: false,
             workspace_root: self.workspace_root.clone(),

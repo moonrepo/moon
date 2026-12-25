@@ -1873,7 +1873,7 @@ options:
 
         mod lock {
             use super::*;
-            use moon_config::TaskOptionLock;
+            use moon_config::{TaskOptionLock, TaskOptionLockScope};
 
             #[test]
             #[should_panic(expected = "unknown field `mutex`")]
@@ -1890,7 +1890,44 @@ options:
 
                 assert_eq!(
                     config.options.lock,
-                    Some(TaskOptionLock::File { name: "db".into() })
+                    Some(TaskOptionLock::File {
+                        name: "db".into(),
+                        scope: TaskOptionLockScope::Workspace
+                    })
+                );
+            }
+
+            #[test]
+            fn supports_file_scope() {
+                let config = test_parse_config(
+                    "options:\n  lock:\n    type: file\n    name: db\n    scope: repository",
+                    load_config_from_code,
+                );
+
+                assert_eq!(
+                    config.options.lock,
+                    Some(TaskOptionLock::File {
+                        name: "db".into(),
+                        scope: TaskOptionLockScope::Repository
+                    })
+                );
+            }
+
+            #[test]
+            #[should_panic(expected = "unknown variant `machine`")]
+            fn errors_on_unknown_scope() {
+                test_parse_config(
+                    "options:\n  lock:\n    type: file\n    name: db\n    scope: machine",
+                    load_config_from_code,
+                );
+            }
+
+            #[test]
+            #[should_panic(expected = "unknown field `scope`")]
+            fn errors_on_scope_for_mutex() {
+                test_parse_config(
+                    "options:\n  lock:\n    type: mutex\n    name: db\n    scope: repository",
+                    load_config_from_code,
                 );
             }
 
@@ -1998,7 +2035,13 @@ options:
             #[test]
             fn returns_name_and_type() {
                 for (lock, kind) in [
-                    (TaskOptionLock::File { name: "a".into() }, "file"),
+                    (
+                        TaskOptionLock::File {
+                            name: "a".into(),
+                            scope: TaskOptionLockScope::Workspace,
+                        },
+                        "file",
+                    ),
                     (TaskOptionLock::Mutex { name: "a".into() }, "mutex"),
                     (
                         TaskOptionLock::Semaphore {

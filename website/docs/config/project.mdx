@@ -1756,10 +1756,28 @@ tasks:
         permits: 2
 ```
 
-A lock is identified by its `type` and `name` (and `permits` for semaphores), so tasks only share a
-lock when all of them match. For example, a `mutex` and a `semaphore` named `db` are separate locks,
-and don't limit each other. The lock is held for as long as the task runs, so avoid locking
-[`persistent`](#persistent) tasks that other tasks run alongside, as they would wait forever.
+Every VCS worktree is a workspace of its own, so a `file` lock isn't shared between them. When the
+worktrees share what the lock protects (like the machine's memory, a port, or a local database), set
+the `scope` of the `file` lock to `repository`. The lock is then shared by all moon processes
+running in the repository, including its other worktrees. It's created in `~/.moon/cache/locks`
+instead, so these processes must use the same moon home directory. Defaults to `workspace`.
+
+```yaml title="moon.yml" {5-8}
+tasks:
+  test:
+    # ...
+    options:
+      lock:
+        type: 'file'
+        name: 'jest'
+        scope: 'repository'
+```
+
+A lock is identified by its `type` and `name` (and `permits` for semaphores, or `scope` for files),
+so tasks only share a lock when all of them match. For example, a `mutex` and a `semaphore` named
+`db` are separate locks, and don't limit each other. The lock is held for as long as the task runs,
+so avoid locking [`persistent`](#persistent) tasks that other tasks run alongside, as they would
+wait forever.
 
 #### `merge`<VersionLabel version="1.29.0" />
 

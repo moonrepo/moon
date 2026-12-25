@@ -132,17 +132,34 @@ fn validate_lock_permits<C>(
     Ok(())
 }
 
+config_unit_enum!(
+    /// The scope in which a file lock is shared between moon processes.
+    #[derive(ConfigEnum, Default)]
+    pub enum TaskOptionLockScope {
+        /// All moon processes running in the workspace.
+        #[default]
+        Workspace,
+        /// All moon processes running in the repository,
+        /// including its other worktrees.
+        Repository,
+    }
+);
+
 config_enum!(
     /// The type of locking mechanism for task synchronization.
     #[derive(Config)]
     #[serde(tag = "type")]
     pub enum TaskOptionLock {
         /// A file system lock that only allows 1 concurrent holder,
-        /// across all moon processes running in the workspace.
+        /// across all moon processes running in the workspace,
+        /// or in the repository (based on its scope).
         File {
             /// Unique name of the lock.
             #[setting(required, validate = validate::not_empty)]
             name: String,
+
+            /// The scope in which the lock is shared. Defaults to `workspace`.
+            scope: TaskOptionLockScope,
         },
         /// An in-memory mutex lock that only allows 1 concurrent holder,
         /// within the current moon process.
@@ -168,7 +185,7 @@ config_enum!(
 impl TaskOptionLock {
     pub fn get_name(&self) -> &str {
         match self {
-            Self::File { name } => name,
+            Self::File { name, .. } => name,
             Self::Mutex { name } => name,
             Self::Semaphore { name, .. } => name,
         }

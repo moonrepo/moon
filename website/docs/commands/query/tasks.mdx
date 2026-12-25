@@ -62,8 +62,8 @@ All option values are case-insensitive regex patterns.
 - `--type <regex>` - Filter tasks of this type.
 - `--exclude-cached` - Exclude tasks that already have a cached result, locally or remotely.
   A task is removed only when its hash can be computed and a cache hit is confirmed. Tasks whose
-  cache status depends on dependency outputs are kept unless those outputs are the dependency's
-  previous run still on disk, so a later run still schedules them. The query host must see the
+  cache status depends on dependency outputs are kept unless a run would reuse the files already
+  on disk, so a later run still schedules them. The query host must see the
   same files, environment, and cache as the eventual run. <VersionLabel version="3.0.0" />
 
 ### Configuration

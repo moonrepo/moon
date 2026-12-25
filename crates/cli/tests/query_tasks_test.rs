@@ -702,6 +702,47 @@ mod query_tasks {
         }
 
         #[test]
+        fn keeps_a_dependent_when_the_dependency_is_not_cached() {
+            let sandbox = create_query_sandbox();
+
+            sandbox.create_file(
+                "miss/moon.yml",
+                r#"tasks:
+  writes:
+    command: cp src.txt out.txt
+    inputs: ['src.txt']
+    outputs: ['out.txt']
+  consumes:
+    command: cp out.txt final.txt
+    inputs: []
+    outputs: ['final.txt']
+    deps:
+      - target: '~:writes'
+        cacheStrategy: outputs
+"#,
+            );
+            sandbox.create_file("miss/src.txt", "A");
+
+            sandbox.run_bin(|cmd| {
+                cmd.arg("run").arg("miss:consumes");
+            });
+
+            sandbox.create_file("miss/src.txt", "C");
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("query")
+                    .arg("tasks")
+                    .args(["--project", "miss", "--exclude-cached"]);
+            });
+
+            let json: QueryTasksResult = serde_json::from_str(assert.stdout().trim()).unwrap();
+            let targets = extract_targets(&json);
+
+            assert!(targets.contains(&"miss:writes".to_string()));
+            assert!(targets.contains(&"miss:consumes".to_string()));
+        }
+
+        #[test]
         fn excludes_a_dependent_of_an_uncached_dependency() {
             let sandbox = create_query_sandbox();
 

@@ -62,6 +62,11 @@ pub async fn exclude_cached_tasks(
         }
 
         let mut set = JoinSet::new();
+        // Dependencies finish in an earlier wave, so one snapshot covers the wave.
+        let reusable = {
+            let state = state.lock().await;
+            Arc::new(state.outputs_reusable.clone())
+        };
 
         for task in &ready {
             finished.insert(task.target.clone());
@@ -71,15 +76,11 @@ pub async fn exclude_cached_tasks(
             let layout_graph = Arc::clone(&layout_graph);
             let workspace_graph = Arc::clone(&workspace_graph);
             let context = Arc::clone(&context);
-            let state = Arc::clone(&state);
+            let reusable = Arc::clone(&reusable);
             let task = Arc::clone(task);
 
             set.spawn(async move {
                 let _permit = permit.acquire_owned().await.expect("semaphore is open");
-                let (reusable, cached) = {
-                    let state = state.lock().await;
-                    (state.outputs_reusable.clone(), state.cached.clone())
-                };
 
                 let probe = probe_task(
                     &app_context,
@@ -88,7 +89,6 @@ pub async fn exclude_cached_tasks(
                     &context,
                     &task,
                     &reusable,
-                    &cached,
                 )
                 .await;
 
@@ -159,7 +159,6 @@ async fn probe_task(
     context: &ActionContext,
     task: &Arc<Task>,
     outputs_reusable: &FxHashSet<Target>,
-    cached: &FxHashSet<Target>,
 ) -> Probe {
     if task.is_excluded_from_current_os() {
         return Probe::Known {
@@ -179,7 +178,7 @@ async fn probe_task(
         };
     }
 
-    if !dependencies_are_determined(workspace_graph, context, task, outputs_reusable, cached) {
+    if !dependencies_are_determined(workspace_graph, context, task, outputs_reusable) {
         return Probe::Unknown;
     }
 
@@ -260,7 +259,6 @@ fn dependencies_are_determined(
     context: &ActionContext,
     task: &Task,
     outputs_reusable: &FxHashSet<Target>,
-    cached: &FxHashSet<Target>,
 ) -> bool {
     for dep in &task.deps {
         if !dep.type_of.is_required_type() {
@@ -274,23 +272,21 @@ fn dependencies_are_determined(
             return false;
         };
 
-        // Outputs are hashed as inputs of this task. Trust the files on disk
-        // only when a run would reuse them without hydrating, which is the
-        // previous-output cache hit. A storage hit leaves stale files in place
-        // until the run restores them.
-        if matches!(
-            dep.cache_strategy,
-            Some(TaskDependencyCacheStrategy::Outputs)
-        ) && cached.contains(&dep.target)
-            && !outputs_reusable.contains(&dep.target)
-        {
-            return false;
-        }
-
+        // Outputs are hashed as inputs of this task. A run rewrites those files
+        // unless it reuses the dependency's previous outputs, so a dependent
+        // can be checked only after that previous-output hit. Tasks a run
+        // leaves out, because of `runInCI` or another operating system, do not
+        // rewrite their files, so the files already on disk are what a run hashes.
         if matches!(
             dep.cache_strategy,
             Some(TaskDependencyCacheStrategy::Outputs)
         ) {
+            let skipped = matches!(state, TargetState::Passthrough | TargetState::SkippedOs);
+
+            if !skipped && !outputs_reusable.contains(&dep.target) {
+                return false;
+            }
+
             let Ok(dep_task) = workspace_graph.get_task(&dep.target) else {
                 return false;
             };
@@ -358,11 +354,17 @@ async fn resolve_toolchain_versions(
                 continue;
             };
 
-            let Some(version) = spec.req else {
+            let Some(version) = spec.req.clone() else {
                 continue;
             };
 
             if !seen.insert((toolchain_id.clone(), version.to_string())) {
+                continue;
+            }
+
+            // A run skips toolchain setup in these cases and hashes the version
+            // requirement as written, so the query must not resolve it either.
+            if toolchain_setup_is_skipped(&spec) {
                 continue;
             }
 
@@ -379,6 +381,17 @@ async fn resolve_toolchain_versions(
             }
         }
     }
+}
+
+fn toolchain_setup_is_skipped(spec: &moon_toolchain::ToolchainSpec) -> bool {
+    let bag = moon_env_var::GlobalEnvBag::instance();
+
+    if spec.is_global() || moon_toolchain::is_using_global_toolchain(bag, &spec.id) {
+        return true;
+    }
+
+    moon_actions::utils::should_skip_action_matching("MOON_SKIP_SETUP_TOOLCHAIN", spec.target())
+        .is_some()
 }
 
 fn required_deps_finished(task: &Task, finished: &FxHashSet<Target>) -> bool {

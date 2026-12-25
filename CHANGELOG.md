@@ -296,7 +296,7 @@
     a confirmed cache hit. Tasks whose cache status cannot be determined without running
     dependencies are kept, so CI can shard only the work that still needs to run. Hashes match a
     run, including resolved toolchain versions, uncached dependencies, and tasks skipped by
-    `runInCI`.
+    `runInCI`. Dependency outputs are trusted only when a run would reuse the files already on disk.
   - Added a `moon layout-graph` (`moon lg`) command, that serves an interactive graph of the
     dependencies roots (like a package manager workspace) that toolchains locate, and the projects
     that belong to each, with their role. Pass `--info` to print each root's version, files, and

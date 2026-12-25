@@ -8973,9 +8973,29 @@ stacked as such:
 | `configuration` | Configuration files or infrastructure.                              |
 | `unknown`       | When not configured.                                                |
 
-When the project `stack` setting is defined, it alters these rules to allow these kinds of
-relationships. For example, a frontend application can depend on a backend application, but not
-another frontend application.
+Layer relationships are only enforced between projects in the same `stack`, or when either project's
+stack is `unknown`. When two projects declare different (non-`unknown`) stacks, the layer check does
+not apply at all. For example, a frontend application can depend on a backend application, but not
+another frontend application, because the first two are in different stacks while the last two are
+both in the `frontend` stack.
+
+An `infrastructure` application can likewise depend on a `backend` application, provided each
+declares its own `stack` (rather than leaving it as `unknown`):
+
+```yaml title="infra/moon.yml"
+stack: 'infrastructure'
+layer: 'application'
+dependsOn:
+  - 'server'
+```
+
+```yaml title="server/moon.yml"
+stack: 'backend'
+layer: 'application'
+```
+
+If both applications are in the same stack, or either one leaves `stack` unset (`unknown`), the
+dependency is rejected.
 
 ```yaml title=".moon/workspace.yml" {2}
 constraints:

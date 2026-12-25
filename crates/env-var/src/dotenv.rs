@@ -2,9 +2,11 @@ use crate::dotenv_error::DotEnvError;
 use crate::env_substitutor::EnvSubstitutor;
 use crate::global_bag::GlobalEnvBag;
 use indexmap::IndexMap;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use starbase_utils::fs;
 use std::path::Path;
+
+pub type DotEnvVars = IndexMap<String, Option<String>>;
 
 #[derive(Debug, PartialEq)]
 pub enum QuoteStyle {
@@ -38,7 +40,20 @@ impl<'a> DotEnv<'a> {
         content: impl AsRef<str>,
         path: impl AsRef<Path>,
     ) -> miette::Result<IndexMap<String, Option<String>>> {
+        self.load_with_external_vars(content, path)
+            .map(|(vars, _)| vars)
+    }
+
+    /// Parse a `.env` file and also return the names of variables referenced
+    /// via substitution that were not satisfied by a prior assignment in the
+    /// same file (and therefore resolve from the environment).
+    pub fn load_with_external_vars(
+        &self,
+        content: impl AsRef<str>,
+        path: impl AsRef<Path>,
+    ) -> miette::Result<(DotEnvVars, FxHashSet<String>)> {
         let mut vars = IndexMap::default();
+        let mut external_vars = FxHashSet::default();
 
         // Some editors, mostly on Windows, start UTF-8 files with a byte order mark
         let content = content.as_ref().trim_start_matches('\u{feff}');
@@ -62,13 +77,24 @@ impl<'a> DotEnv<'a> {
             } else if quote == QuoteStyle::Single {
                 Some(value)
             } else {
-                Some(self.substitute_value(&key, &value, &vars))
+                let (substituted, replaced) =
+                    self.substitute_value_with_replaced(&key, &value, &vars);
+
+                for var in replaced {
+                    // Self-references bypass local vars in EnvSubstitutor, and
+                    // `null` assignments fall through to global vars.
+                    if var == key || !matches!(vars.get(&var), Some(Some(_))) {
+                        external_vars.insert(var);
+                    }
+                }
+
+                Some(substituted)
             };
 
             vars.insert(key, value);
         }
 
-        Ok(vars)
+        Ok((vars, external_vars))
     }
 
     pub fn load_file(
@@ -76,6 +102,13 @@ impl<'a> DotEnv<'a> {
         path: impl AsRef<Path>,
     ) -> miette::Result<IndexMap<String, Option<String>>> {
         self.load(fs::read_file(path.as_ref())?, path.as_ref())
+    }
+
+    pub fn load_file_with_external_vars(
+        &self,
+        path: impl AsRef<Path>,
+    ) -> miette::Result<(DotEnvVars, FxHashSet<String>)> {
+        self.load_with_external_vars(fs::read_file(path.as_ref())?, path.as_ref())
     }
 
     pub fn parse_line(&self, line: &str) -> miette::Result<Option<(String, String, QuoteStyle)>> {
@@ -159,13 +192,24 @@ impl<'a> DotEnv<'a> {
         value: &str,
         env: &IndexMap<String, Option<String>>,
     ) -> String {
+        self.substitute_value_with_replaced(key, value, env).0
+    }
+
+    fn substitute_value_with_replaced(
+        &self,
+        key: &str,
+        value: &str,
+        env: &IndexMap<String, Option<String>>,
+    ) -> (String, FxHashSet<String>) {
         let mut substitutor = EnvSubstitutor::default().with_local_vars(env);
 
         if let Some(vars) = &self.global_vars {
             substitutor = substitutor.with_global_vars(vars);
         }
 
-        substitutor.substitute_with_key(key, value)
+        let value = substitutor.substitute_with_key(key, value);
+
+        (value, substitutor.replaced)
     }
 
     fn unescape(&self, value: &str) -> String {

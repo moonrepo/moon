@@ -2,10 +2,10 @@ use crate::task_fingerprint::TaskFingerprint;
 use crate::task_hasher_error::TaskHasherError;
 use miette::IntoDiagnostic;
 use moon_app_context::AppContext;
-use moon_common::color;
 use moon_common::path::{PathExt, WorkspaceRelativePath, WorkspaceRelativePathBuf};
-use moon_config::{HasherConfig, HasherWalkStrategy};
-use moon_env_var::GlobalEnvBag;
+use moon_common::{color, is_ci};
+use moon_config::{HasherConfig, HasherWalkStrategy, Input};
+use moon_env_var::{DotEnv, GlobalEnvBag};
 use moon_hash::ContentHash;
 use moon_project::Project;
 use moon_task::{Target, Task};
@@ -108,6 +108,58 @@ impl<'task> TaskHasher<'task> {
 
                 self.fingerprint.input_env.insert(input, value);
             }
+        }
+
+        self.hash_env_file_vars()?;
+
+        Ok(())
+    }
+
+    fn hash_env_file_vars(&mut self) -> miette::Result<()> {
+        let Some(env_files) = &self.task.options.env_files else {
+            return Ok(());
+        };
+
+        let bag = GlobalEnvBag::instance();
+        let ci = is_ci();
+        let mut external_vars = FxHashSet::default();
+
+        for input in env_files {
+            let Input::File(file) = input else {
+                continue;
+            };
+
+            let env_path = file
+                .to_workspace_relative(self.project.source.as_str())
+                .to_path(&self.app_context.workspace_root);
+
+            // Match CommandBuilder::inject_env: skip missing files and local-only
+            // files in CI.
+            if !env_path.exists()
+                || (ci
+                    && env_path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.ends_with(".local")))
+            {
+                continue;
+            }
+
+            let (_, vars) = DotEnv::default()
+                .with_global_vars(bag)
+                .load_file_with_external_vars(&env_path)?;
+
+            external_vars.extend(vars);
+        }
+
+        for var in external_vars {
+            let value = bag
+                .get(&var)
+                .map(ContentHash::hash_bytes)
+                .transpose()?
+                .map(|hash| hash.as_str().to_owned());
+
+            self.fingerprint.env_file_vars.insert(var, value);
         }
 
         Ok(())

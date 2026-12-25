@@ -1319,5 +1319,77 @@ mod task_hasher {
             );
             assert!(!serialized.contains("value"));
         }
+
+        // https://github.com/moonrepo/moon/issues/2818 (hjbima)
+        #[tokio::test(flavor = "multi_thread")]
+        async fn hashes_env_vars_substituted_in_env_file() {
+            let mode_key = "MOON_HASHER_ENVFILE_MODE";
+            let self_key = "MOON_HASHER_ENVFILE_SELF";
+            let single_key = "MOON_HASHER_ENVFILE_SINGLE";
+            let bag = GlobalEnvBag::instance();
+
+            let sandbox = create_sandbox("inputs");
+            sandbox.enable_git();
+            sandbox.create_file(
+                ".env",
+                format!(
+                    "LOCAL=1\nFROM_LOCAL=$LOCAL\nOTHER=${{{mode_key}-dflt}}\n{self_key}=${{{self_key}:-fallback}}\nSINGLE='${{{single_key}}}'\n"
+                ),
+            );
+
+            let (wg, app) = mock_workspace(sandbox.path()).await;
+            let (vcs_config, _) = create_hasher_configs();
+            let project = wg.get_project("root").unwrap();
+            let task = wg.get_task_from_project("root", "envFile").unwrap();
+
+            let serialize = |fp: &moon_task_hasher::TaskFingerprint<'_>| {
+                let mut hasher = ContentHasher::new("test");
+                hasher.hash_content(fp).unwrap();
+                hasher.serialize().unwrap().to_owned()
+            };
+
+            bag.remove(mode_key);
+            bag.remove(self_key);
+            bag.remove(single_key);
+            let unset = serialize(&generate_hash(&project, &task, &wg, &app, &vcs_config).await);
+
+            bag.set(mode_key, "");
+            let empty = serialize(&generate_hash(&project, &task, &wg, &app, &vcs_config).await);
+
+            bag.set(mode_key, "super-secret-value");
+            let set = serialize(&generate_hash(&project, &task, &wg, &app, &vcs_config).await);
+
+            bag.set(single_key, "ignored-single-quoted");
+            let single = serialize(&generate_hash(&project, &task, &wg, &app, &vcs_config).await);
+
+            bag.remove(mode_key);
+            bag.remove(self_key);
+            bag.remove(single_key);
+
+            assert_ne!(
+                unset, empty,
+                "unset and empty envFile var must hash differently"
+            );
+            assert_ne!(
+                empty, set,
+                "empty and set envFile var must hash differently"
+            );
+            assert_eq!(
+                set, single,
+                "single-quoted envFile vars are not substituted"
+            );
+            assert!(
+                !set.contains("super-secret-value"),
+                "raw secret value must not appear in fingerprint"
+            );
+            assert!(
+                set.contains(mode_key) && set.contains(self_key),
+                "expected external envFile vars in fingerprint: {set}"
+            );
+            assert!(
+                !set.contains("LOCAL"),
+                "file-local envFile vars should not be recorded as external: {set}"
+            );
+        }
     }
 }

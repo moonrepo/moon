@@ -429,4 +429,35 @@ mod dotenv {
 
         assert_eq!(vars.get("FOO").unwrap().as_ref().unwrap(), "bar");
     }
+
+    #[test]
+    fn load_tracks_external_substituted_vars() {
+        let global = GlobalEnvBag::default();
+        global.set("MODE", "prod");
+
+        let content = "\
+# $COMMENT_ONLY
+LOCAL=1
+FROM_LOCAL=$LOCAL
+NULL_VAR=null
+FROM_NULL=${NULL_VAR:-fallback}
+OTHER=${MODE:-dev}
+SELF=${SELF:-default}
+NO_EXPAND=${IGNORED!}
+SINGLE='${SINGLE_VAR}'
+DOUBLE=\"$DOUBLE_VAR\"
+";
+
+        let (vars, external_vars) = DotEnv::default()
+            .with_global_vars(&global)
+            .load_with_external_vars(content, Path::new("/dev/null"))
+            .unwrap();
+
+        assert_eq!(vars.get("OTHER").unwrap().as_deref(), Some("prod"));
+
+        let mut external = external_vars.into_iter().collect::<Vec<_>>();
+        external.sort();
+
+        assert_eq!(external, vec!["DOUBLE_VAR", "MODE", "NULL_VAR", "SELF"]);
+    }
 }

@@ -3248,6 +3248,114 @@ tasks:
         }
     }
 
+    mod jobs {
+        use super::*;
+
+        // The chain is placed in the first job, which leaves the second empty
+        #[test]
+        fn passes_when_other_jobs_have_all_targets() {
+            let sandbox = create_chain_sandbox();
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("run")
+                    .args(["a:build", "b:build", "c:build"])
+                    .args(["--job", "1", "--job-total", "2"]);
+            });
+
+            let output = assert.output();
+
+            assert!(predicate::str::contains("No tasks to run in this job").eval(&output));
+            assert!(!predicate::str::contains("No tasks found").eval(&output));
+
+            assert.success();
+        }
+
+        // No job runs anything, so an empty job must not hide it
+        #[test]
+        fn fails_when_every_target_is_skipped() {
+            let sandbox = create_empty_moon_sandbox();
+            sandbox.with_default_projects();
+            sandbox.create_file(
+                "app/moon.yml",
+                r#"
+tasks:
+  one:
+    command: 'noop'
+    options:
+      runInCI: false
+  two:
+    command: 'noop'
+    options:
+      runInCI: false
+"#,
+            );
+            sandbox.enable_git();
+
+            for job in ["0", "1"] {
+                let assert = sandbox.run_bin(|cmd| {
+                    cmd.arg("run")
+                        .args(["app:one", "app:two"])
+                        .args(["--job", job, "--job-total", "2"])
+                        .env("CI", "true");
+                });
+
+                assert.failure().code(1);
+            }
+        }
+
+        #[test]
+        fn warns_about_job_weights_that_do_not_match_a_task() {
+            let sandbox = create_empty_moon_sandbox();
+            sandbox.with_default_projects();
+            sandbox.create_file(
+                "app/moon.yml",
+                r#"
+tasks:
+  base:
+    command: 'noop'
+    options:
+      internal: true
+  build:
+    command: 'noop'
+    deps: ['base']
+  other:
+    command: 'noop'
+"#,
+            );
+            sandbox.create_file(
+                "plan.json",
+                r#"{
+  "pipeline": {
+    "job": 0,
+    "jobTotal": 1,
+    "jobWeights": {
+      "app:build": 2, "app:other": 2, ":base": 2, "app:biuld": 2, ":tset": 2
+    }
+  },
+  "targets": ["app:build"]
+}"#,
+            );
+            sandbox.enable_git();
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("exec").args(["--plan", "plan.json"]);
+            });
+
+            let output = format!("{}{}", assert.stderr(), assert.stdout());
+
+            assert!(
+                predicate::str::contains(
+                    "Job weights that don't match a task are ignored: :tset, app:biuld"
+                )
+                .eval(&output)
+            );
+            // The list ends there, so tasks that aren't selected aren't in it
+            assert!(!predicate::str::contains("app:biuld,").eval(&output));
+
+            assert.success();
+        }
+    }
+
     mod plan {
         use super::*;
 

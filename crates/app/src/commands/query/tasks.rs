@@ -9,6 +9,7 @@ use moon_common::{Id, is_ci};
 use moon_workspace_graph::GraphConnections;
 use starbase_utils::json;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use tracing::instrument;
 
 #[derive(Args, Clone, Debug)]
@@ -64,6 +65,13 @@ pub struct QueryTasksArgs {
 
     #[arg(long = "type", help = "Filter tasks of this type", help_heading = HEADING_FILTERS)]
     type_of: Option<String>,
+
+    #[arg(
+        long,
+        help = "Exclude tasks that already have a cached result. Tasks whose cache status cannot be determined without running dependencies are kept",
+        help_heading = HEADING_FILTERS
+    )]
+    exclude_cached: bool,
 }
 
 #[instrument(skip(session))]
@@ -81,6 +89,7 @@ pub async fn tasks(session: MoonSession, args: QueryTasksArgs) -> SessionResult 
         tags: args.tags,
         toolchain: args.toolchain,
         type_of: args.type_of,
+        exclude_cached: args.exclude_cached,
     };
 
     // Filter down to affected tasks only
@@ -115,7 +124,28 @@ pub async fn tasks(session: MoonSession, args: QueryTasksArgs) -> SessionResult 
     }
 
     // Query for tasks that match the filters
-    let tasks = query_tasks(&workspace_graph, &options).await?;
+    let mut tasks = query_tasks(&workspace_graph, &options).await?;
+
+    if args.exclude_cached {
+        let app_context = session.get_app_context().await?;
+        let mut layout_graph = session.build_layout_graph().await?;
+        layout_graph.place_all().await?;
+        let layout_graph = layout_graph.build();
+
+        let concurrency = session
+            .cli
+            .concurrency
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |count| count.get()));
+
+        tasks = crate::queries::cached_tasks::exclude_cached_tasks(
+            &app_context,
+            Arc::new(layout_graph),
+            Arc::clone(&workspace_graph),
+            tasks,
+            concurrency,
+        )
+        .await?;
+    }
 
     let mut result = QueryTasksResult {
         tasks: BTreeMap::default(),

@@ -7,7 +7,7 @@ use moon_config::{
     test_utils::*,
 };
 use moon_env_var::GlobalEnvBag;
-use moon_project::Project;
+use moon_project::{FileGroup, Project};
 use moon_task::{TaskFileInput, TaskGlobInput};
 use moon_task_expander::{ExpandedResult, TokenExpander};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -1622,6 +1622,67 @@ mod token_expander {
                     ..ExpandedResult::default()
                 }
             );
+        }
+
+        // https://github.com/moonrepo/moon/issues/2818
+        #[test]
+        fn expands_env_var_globs_in_file_group_envs_and_group_funcs() {
+            let sandbox = create_sandbox("file-group");
+            let project_graph = create_project_graph([]);
+            let mut project = create_project(sandbox.path());
+
+            let mut group = FileGroup::new("env_globs").unwrap();
+            group
+                .add(&Input::EnvVar("FG_GLOB_EXACT".into()), "")
+                .unwrap();
+            group
+                .add(&Input::EnvVarGlob("FG_GLOB_TEST_*".into()), "")
+                .unwrap();
+            project.file_groups.insert(Id::raw("env_globs"), group);
+
+            let bag = GlobalEnvBag::instance();
+            bag.set("FG_GLOB_TEST_ONE", "1");
+            bag.set("FG_GLOB_TEST_TWO", "2");
+            bag.set("FG_GLOB_OTHER", "3");
+
+            let context = create_context(sandbox.path());
+            let mut expander = TokenExpander::new(&project_graph, &project, &context);
+
+            let mut envs_task = create_task();
+            envs_task.inputs = vec![Input::TokenFunc("@envs(env_globs)".into())];
+            let mut envs_result = expander.expand_inputs(&envs_task).unwrap();
+            envs_result.env.sort();
+
+            let mut group_task = create_task();
+            group_task.inputs = vec![Input::TokenFunc("@group(env_globs)".into())];
+            let mut group_result = expander.expand_inputs(&group_task).unwrap();
+            group_result.env.sort();
+
+            let mut input_task = create_task();
+            input_task.inputs = vec![Input::FileGroup(FileGroupInput {
+                group: Id::raw("env_globs"),
+                format: FileGroupInputFormat::Envs,
+                affected_only: false,
+            })];
+            let mut input_result = expander.expand_inputs(&input_task).unwrap();
+            input_result.env.sort();
+
+            bag.remove("FG_GLOB_TEST_ONE");
+            bag.remove("FG_GLOB_TEST_TWO");
+            bag.remove("FG_GLOB_OTHER");
+
+            let expected = ExpandedResult {
+                env: vec![
+                    "FG_GLOB_EXACT".into(),
+                    "FG_GLOB_TEST_ONE".into(),
+                    "FG_GLOB_TEST_TWO".into(),
+                ],
+                ..ExpandedResult::default()
+            };
+
+            assert_eq!(envs_result, expected);
+            assert_eq!(group_result, expected);
+            assert_eq!(input_result, expected);
         }
 
         #[test]

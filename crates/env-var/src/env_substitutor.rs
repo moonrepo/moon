@@ -108,24 +108,32 @@ impl<'bag> EnvSubstitutor<'bag> {
                         value.to_string()
                     }
                 }
-                // Expand with default if empty
-                Some(":" | ":-" | "-") => {
-                    let value = self.get_replacement_value(key, parent_key);
-
-                    if value.is_empty() {
+                // Expand with default if unset or empty
+                Some(":" | ":-") => match self.find_replacement_value(key, parent_key) {
+                    Some(value) if !value.is_empty() => value.to_string(),
+                    _ => fallback.to_owned(),
+                },
+                // Expand with default only if unset
+                Some("-") => self
+                    .find_replacement_value(key, parent_key)
+                    .map_or_else(|| fallback.to_owned(), |value| value.to_string()),
+                // Expand with alternate if set and not empty
+                Some(":+") => {
+                    if self
+                        .find_replacement_value(key, parent_key)
+                        .is_some_and(|value| !value.is_empty())
+                    {
                         fallback.to_owned()
                     } else {
-                        value.to_string()
+                        String::new()
                     }
                 }
-                // Expand with alternate if not empty
-                Some(":+" | "+") => {
-                    let value = self.get_replacement_value(key, parent_key);
-
-                    if value.is_empty() {
-                        value.to_string()
-                    } else {
+                // Expand with alternate if set (even if empty)
+                Some("+") => {
+                    if self.find_replacement_value(key, parent_key).is_some() {
                         fallback.to_owned()
+                    } else {
+                        String::new()
                     }
                 }
                 // Expand
@@ -151,20 +159,25 @@ impl<'bag> EnvSubstitutor<'bag> {
     // from the local map, and instead only pull from the
     // globals. Otherwise we hit recursion!
     pub fn get_replacement_value(&self, key: &str, parent_key: Option<&str>) -> Cow<'_, str> {
+        self.find_replacement_value(key, parent_key)
+            .unwrap_or_else(|| Cow::Owned(String::new()))
+    }
+
+    fn find_replacement_value(&self, key: &str, parent_key: Option<&str>) -> Option<Cow<'_, str>> {
         let is_self = parent_key.is_some_and(|k| k == key);
 
         // Then check the locals
         if !is_self && let Some(Some(val)) = self.local_vars.get(&String::from(key)) {
-            return Cow::Borrowed(val);
+            return Some(Cow::Borrowed(val));
         }
 
         // Otherwise the globals
         if let Some(bag) = &self.global_vars
             && let Some(val) = bag.get(key)
         {
-            return Cow::Owned(val);
+            return Some(Cow::Owned(val));
         }
 
-        Cow::Owned(String::new())
+        None
     }
 }

@@ -130,17 +130,22 @@ Depot, follow these steps:
 - Add the token as a `DEPOT_TOKEN` environment variable to your moon pipelines
 
 Once these steps have been completed, you can enable remote caching in moon with the following
-configuration. If your Depot account has more than 1 organization, you'll need to set the
-`X-Depot-Org` header.
+configuration. The `X-Depot-Org` header is only required when authenticating with a user token, and
+you belong to more than 1 organization. Organization tokens, like the one created above, don't need
+it.
 
 ```yaml title=".moon/workspace.yml"
 remote:
   host: 'grpcs://cache.depot.dev'
   auth:
     token: 'DEPOT_TOKEN'
+    # Only for user tokens with more than 1 organization
     headers:
       'X-Depot-Org': '<your-org-id>'
 ```
+
+View Depot's [moonrepo documentation](https://depot.dev/docs/cache/integrations/moonrepo) for using
+the cache in Docker builds and on their GitHub Actions runners.
 
 ## FAQ
 

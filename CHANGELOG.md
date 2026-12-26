@@ -517,6 +517,8 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where environment variables in file group glob patterns were not expanded during
+  task expansion. ([#2818](https://github.com/moonrepo/moon/issues/2818))
 - Fixed an issue where a `.env` file saved with a UTF-8 byte order mark would fail to parse on its
   first line.
 - Fixed an issue where toolchain globals directories came before tool executables in a task's

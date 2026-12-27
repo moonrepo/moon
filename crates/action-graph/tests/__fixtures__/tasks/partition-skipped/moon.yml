@@ -1,0 +1,17 @@
+tasks:
+  dep-1: {}
+  dep-2: {}
+  dep-3: {}
+  dep-4: {}
+  dep-5: {}
+  dep-6: {}
+  job-skipped:
+    deps: [dep-1, dep-2, dep-3, dep-4, dep-5, dep-6]
+    options:
+      runInCI: false
+  job-1: {}
+  job-2: {}
+  job-3: {}
+  job-4: {}
+  job-5: {}
+  job-6: {}

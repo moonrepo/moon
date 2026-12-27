@@ -175,6 +175,28 @@ the total number of jobs available, and `--job` is the current index (0 based) a
 When these options are passed, moon will only run affected [targets](../concepts/target) based on
 the current job slice.
 
+Jobs are balanced by the weight of the tasks that each job runs, including dependencies. Targets
+that share dependencies are placed in the same job when that doesn't make the run finish later. A
+task weighs 1 by default. To weigh tasks by something else, such as durations recorded in previous
+runs, set [`pipeline.jobWeights`](./exec-plan#pipeline) in an execution plan, and pass the same plan
+to every job.
+
+```json title="plan.json"
+{
+  "pipeline": {
+    "jobTotal": 2,
+    "jobWeights": {
+      "app:build": 120,
+      ":test": 30
+    }
+  }
+}
+```
+
+```shell
+$ moon ci --plan plan.json --job 0
+```
+
 <Tabs groupId="ci-env">
 <TabItem value="github" label="GitHub">
 

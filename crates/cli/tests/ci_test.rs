@@ -168,6 +168,61 @@ mod ci {
         }
     }
 
+    mod jobs {
+        use super::*;
+
+        // Affected checks are disabled in a shallow clone, so an empty job
+        // isn't empty because nothing is affected
+        #[test]
+        fn passes_in_a_shallow_clone_when_other_jobs_have_all_targets() {
+            let sandbox = create_chain_sandbox();
+            let head = std::fs::read_to_string(sandbox.path().join(".git/refs/heads/master"));
+
+            sandbox.create_file(".git/shallow", head.unwrap());
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("ci").args(["--job", "1", "--job-total", "2"]);
+            });
+
+            let output = assert.output();
+
+            assert!(predicate::str::contains("No tasks to run in this job").eval(&output));
+
+            assert.success();
+        }
+    }
+
+    mod plan {
+        use super::*;
+
+        #[test]
+        fn runs_all_tasks_when_the_plan_has_no_targets() {
+            let sandbox = create_persistent_sandbox();
+
+            commit_files(&sandbox, ["app/build.txt", "app/server.txt"]);
+
+            sandbox.create_file(
+                "plan.json",
+                r#"{ "pipeline": { "jobWeights": { "app:build": 5 } } }"#,
+            );
+
+            // Don't affect `app:e2e` through its dependency on `app:server`
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.arg("ci")
+                    .args(["--plan", "plan.json"])
+                    .args(["--base", "master"])
+                    .args(["--affected-depth", "none"]);
+            });
+
+            let output = assert.output();
+
+            assert!(predicate::str::contains("RunTask(app:build)").eval(&output));
+            assert!(!predicate::str::contains("(app:server)").eval(&output));
+
+            assert.success();
+        }
+    }
+
     mod persistent {
         use super::*;
 

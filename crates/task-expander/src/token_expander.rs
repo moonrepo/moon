@@ -332,17 +332,7 @@ impl<'graph> TokenExpander<'graph> {
                     result.env.push(var.to_owned());
                 }
                 Input::EnvVarGlob(var_glob) => {
-                    let pattern =
-                        Regex::new(format!("^{}$", var_glob.replace('*', "[A-Z0-9_]+")).as_str())
-                            .unwrap();
-
-                    bag.list(|var_name, _| {
-                        if let Some(var_name) = var_name.to_str()
-                            && pattern.is_match(var_name)
-                        {
-                            result.env.push(var_name.to_owned());
-                        }
-                    });
+                    expand_env_var_glob(bag, var_glob, &mut result.env);
                 }
                 Input::TokenFunc(func) => {
                     let inner_result = self.replace_function(task, func)?;
@@ -819,7 +809,7 @@ impl<'graph> TokenExpander<'graph> {
                     .extend(group.dirs(&self.context.workspace_root, loose_check)?);
             }
             "envs" if self.scope == TokenScope::Inputs => {
-                result.env.extend(group.env.clone());
+                extend_env_inputs(GlobalEnvBag::instance(), &group.env, &mut result.env);
             }
             "files" => {
                 result
@@ -834,7 +824,7 @@ impl<'graph> TokenExpander<'graph> {
                 result.globs.extend(group.get_globs());
 
                 if self.scope == TokenScope::Inputs {
-                    result.env.extend(group.env.clone());
+                    extend_env_inputs(GlobalEnvBag::instance(), &group.env, &mut result.env);
                 }
             }
             _ => {}
@@ -1021,5 +1011,31 @@ impl<'graph> TokenExpander<'graph> {
         });
 
         task.input_env.extend(set);
+    }
+}
+
+fn expand_env_var_glob(bag: &GlobalEnvBag, var_glob: &str, out: &mut Vec<String>) {
+    let pattern = Regex::new(&format!(
+        "^{}$",
+        regex::escape(var_glob).replace(r"\*", "[A-Z0-9_]+")
+    ))
+    .unwrap();
+
+    bag.list(|var_name, _| {
+        if let Some(var_name) = var_name.to_str()
+            && pattern.is_match(var_name)
+        {
+            out.push(var_name.to_owned());
+        }
+    });
+}
+
+fn extend_env_inputs(bag: &GlobalEnvBag, vars: &[String], out: &mut Vec<String>) {
+    for var in vars {
+        if var.contains('*') {
+            expand_env_var_glob(bag, var, out);
+        } else {
+            out.push(var.to_owned());
+        }
     }
 }

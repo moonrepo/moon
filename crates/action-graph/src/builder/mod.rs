@@ -15,6 +15,7 @@
 mod assemble;
 mod place;
 mod select;
+mod shard;
 
 use crate::action_graph::ActionGraph;
 use crate::action_graph_error::ActionGraphError;
@@ -426,17 +427,19 @@ impl ActionGraphBuilder {
 
         for (id, result) in plan.results {
             match result {
-                RequestResult::Partition { targets, size } => {
+                RequestResult::Partition(partition) => {
                     report.partitions.insert(
                         id,
                         RunPartition {
-                            targets: targets
+                            targets: partition
+                                .targets
                                 .into_iter()
                                 .map(|(instance, target)| {
                                     (assembled.instance_nodes[instance], target)
                                 })
                                 .collect(),
-                            size,
+                            size: partition.size,
+                            assigned_elsewhere: partition.assigned_elsewhere,
                         },
                     );
                 }

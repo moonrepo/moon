@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+
+{
+# The rest of this script is one group in braces. bash reads a group up to its
+# closing brace before it runs any of it. Piped in from curl, a download that
+# stops early is then a syntax error and nothing runs. Read line by line, bash
+# would run the part that arrived and could exit 0 with proto not installed.
+
 # Copyright 2026 Titon Tech, LLC
 
 # Thanks to Deno for the original script:
@@ -196,3 +203,4 @@ fi
 export STARBASE_FORCE_TTY=true
 
 exec "$bin_path" setup "${setup_args[@]}"
+}

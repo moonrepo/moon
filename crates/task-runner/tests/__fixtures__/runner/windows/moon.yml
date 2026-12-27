@@ -108,6 +108,13 @@ tasks:
         type: file
         name: lock
 
+  with-lock-global-file:
+    extends: success
+    options:
+      lock:
+        type: global-file
+        name: lock
+
   with-lock-mutex:
     extends: success
     options:

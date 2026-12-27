@@ -167,7 +167,7 @@ typealias TaskOptionEnvFile = Boolean | String | Listing<String>
 typealias TaskOptionEnvOverride = Boolean | Listing<String>
 
 /// The type of locking mechanism for task synchronization.
-typealias TaskOptionLock = TaskOptionLockFile | TaskOptionLockMutex | TaskOptionLockSemaphore
+typealias TaskOptionLock = TaskOptionLockFile | TaskOptionLockGlobalFile | TaskOptionLockMutex | TaskOptionLockSemaphore
 
 /// How a failure of the task affects the action pipeline.
 typealias TaskOptionOnFailure = "allow" | "expect"
@@ -199,6 +199,16 @@ class TaskOptionLockFile {
   name: String
 
   type: "file"
+}
+
+/// A file system lock that only allows 1 concurrent holder,
+/// across all moon processes running in the repository,
+/// including its other worktrees.
+class TaskOptionLockGlobalFile {
+  /// Unique name of the lock.
+  name: String
+
+  type: "global-file"
 }
 
 /// An in-memory mutex lock that only allows 1 concurrent holder,

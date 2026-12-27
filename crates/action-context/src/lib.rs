@@ -25,6 +25,8 @@ pub enum TargetLock {
     /// process acquire first, so that only 1 of them waits on the file
     /// system at a time.
     File(String, Arc<Mutex<()>>),
+    /// Like a file lock, but for a file in the global cache directory.
+    GlobalFile(String, Arc<Mutex<()>>),
     Mutex(Arc<Mutex<()>>),
     Semaphore(Arc<Semaphore>, u8),
 }
@@ -33,6 +35,9 @@ impl TargetLock {
     pub fn new(config: &TaskOptionLock) -> Self {
         match config {
             TaskOptionLock::File { name } => Self::File(name.to_owned(), Arc::new(Mutex::new(()))),
+            TaskOptionLock::GlobalFile { name } => {
+                Self::GlobalFile(name.to_owned(), Arc::new(Mutex::new(())))
+            }
             TaskOptionLock::Mutex { .. } => Self::Mutex(Arc::new(Mutex::new(()))),
             TaskOptionLock::Semaphore { permits, .. } => {
                 Self::Semaphore(Arc::new(Semaphore::new(*permits as usize)), *permits)
@@ -48,6 +53,14 @@ impl TargetLock {
                 // Prefixed so that it can't collide with moon's own locks
                 let file = cache_engine
                     .create_lock_async(format!("task-{name}"))
+                    .await?;
+
+                Ok(TargetLockGuard::File(file, guard))
+            }
+            Self::GlobalFile(name, mutex) => {
+                let guard = Arc::clone(mutex).lock_owned().await;
+                let file = cache_engine
+                    .create_global_lock_async(format!("task-{name}"))
                     .await?;
 
                 Ok(TargetLockGuard::File(file, guard))
@@ -162,6 +175,7 @@ impl ActionContext {
     pub async fn get_or_create_lock(&self, config: &TaskOptionLock) -> TargetLock {
         let key = match config {
             TaskOptionLock::File { name } => format!("file:{name}"),
+            TaskOptionLock::GlobalFile { name } => format!("global-file:{name}"),
             TaskOptionLock::Mutex { name } => format!("mutex:{name}"),
             TaskOptionLock::Semaphore { name, permits } => format!("semaphore:{name}:{permits}"),
         };

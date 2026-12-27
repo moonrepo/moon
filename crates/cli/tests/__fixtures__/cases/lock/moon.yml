@@ -76,3 +76,35 @@ tasks:
       lock:
         type: 'file'
         name: 'file'
+
+  global1:
+    command: 'node ./lock.mjs global.log'
+    options:
+      cache: false
+      lock:
+        type: 'global-file'
+        name: 'global'
+
+  global2:
+    command: 'node ./lock.mjs global.log'
+    options:
+      cache: false
+      lock:
+        type: 'global-file'
+        name: 'global'
+
+  globalHold:
+    command: 'node ./lock.mjs global.log release'
+    options:
+      cache: false
+      lock:
+        type: 'global-file'
+        name: 'global'
+
+  globalFail:
+    command: 'node ./missing.mjs'
+    options:
+      cache: false
+      lock:
+        type: 'global-file'
+        name: 'global'

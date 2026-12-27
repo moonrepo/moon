@@ -14,7 +14,7 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.10e4c66d.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.4fdffd82.js" defer="defer"></script>
 <script src="/assets/js/main.316fd7eb.js" defer="defer"></script>
 </head>
 <body>
@@ -55,6 +55,9 @@ partition:</li>
 </ul>
 <div class="language-json codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-json codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token punctuation" style="color:#cad4e2">{</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token property" style="color:#b7a9f9">&quot;targets&quot;</span><span class="token operator" style="color:#b7a9f9">:</span><span class="token plain"> </span><span class="token punctuation" style="color:#cad4e2">{</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token property" style="color:#b7a9f9">&quot;jobs&quot;</span><span class="token operator" style="color:#b7a9f9">:</span><span class="token plain"> </span><span class="token punctuation" style="color:#cad4e2">[</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">[</span><span class="token string" style="color:#c9e166">&quot;app:build&quot;</span><span class="token punctuation" style="color:#cad4e2">,</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">&quot;app:test&quot;</span><span class="token punctuation" style="color:#cad4e2">]</span><span class="token punctuation" style="color:#cad4e2">,</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">      </span><span class="token punctuation" style="color:#cad4e2">[</span><span class="token string" style="color:#c9e166">&quot;lib:build&quot;</span><span class="token punctuation" style="color:#cad4e2">,</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">&quot;lib:test&quot;</span><span class="token punctuation" style="color:#cad4e2">]</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">    </span><span class="token punctuation" style="color:#cad4e2">]</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">  </span><span class="token punctuation" style="color:#cad4e2">}</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token punctuation" style="color:#cad4e2">}</span><br></div></code></pre></div></div>
 <p>Use in combination with <a href="#pipeline" class=""><code>pipeline.job</code></a> to select which partition to run.</p>
+<p>An empty list (<code>[]</code>, <code>{ &quot;include&quot;: [] }</code>, or <code>{ &quot;jobs&quot;: [] }</code>) is the same as omitting <code>targets</code>, so
+<code>moon ci</code> selects all tasks. If a script generates the plan and there is nothing to run, don&#x27;t run
+moon.</p>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="pipeline"><code>pipeline</code><a href="#pipeline" class="hash-link" aria-label="Direct link to pipeline" title="Direct link to pipeline" translate="no">​</a></h3>
 <p>Controls how the pipeline executes tasks.</p>
 <ul>
@@ -64,10 +67,17 @@ partition:</li>
 <li class=""><code>noActions</code> (<code>boolean</code>) - Skip sync and setup actions. Same as <code>--no-actions</code>.</li>
 <li class=""><code>onFailure</code> (<code>&quot;bail&quot; | &quot;continue&quot;</code>) - When a task fails, either bail the pipeline immediately or
 continue running other tasks. Same as <code>--on-failure</code>.</li>
-<li class=""><code>job</code> (<code>number</code>) - Index of the current job (0-based). Used with partitioned targets; errors if
-targets are not partitioned. Same as <code>--job</code>.</li>
-<li class=""><code>jobTotal</code> (<code>number</code>) - Total number of jobs. Used with partitioned targets. Same as
-<code>--job-total</code>.</li>
+<li class=""><code>job</code> (<code>number</code>) - Index of the current job (0-based). Selects the partition to run when targets are
+partitioned, otherwise moon splits the targets across jobs. Same as <code>--job</code>.</li>
+<li class=""><code>jobTotal</code> (<code>number</code>) - Total number of jobs. Must match the number of partitions when targets are
+partitioned. Same as <code>--job-total</code>.</li>
+<li class=""><code>jobWeights</code> (<code>Record&lt;string, number&gt;</code>) - Weights of tasks in which to balance jobs, when moon
+splits the targets. Keys are a target (<code>app:build</code>), or a task in every project (<code>:test</code>), where
+a target takes precedence. Weights must be whole numbers, so round durations. Tasks that aren&#x27;t
+listed weigh 1. Keys that don&#x27;t match a task are ignored with a warning, and keys that aren&#x27;t valid
+targets, such as globs, are an error. Has no effect when targets are partitioned.<!-- -->
+<span class="inline-flex items-center px-1 py-0.5 rounded text-xs font-bold uppercase bg-pink-100 text-pink-900 ml-2">v3.0.0</span>
+</li>
 </ul>
 <h3 class="anchor anchorTargetStickyNavbar_tleR" id="graph"><code>graph</code><a href="#graph" class="hash-link" aria-label="Direct link to graph" title="Direct link to graph" translate="no">​</a></h3>
 <p>Controls which dependency and dependent tasks are inserted into the action graph.

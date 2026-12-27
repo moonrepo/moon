@@ -374,6 +374,11 @@ export type TaskOptionLock =
 	| {
 			/** Unique name of the lock. */
 			name: string;
+			type: 'global-file';
+	  }
+	| {
+			/** Unique name of the lock. */
+			name: string;
 			type: 'mutex';
 	  }
 	| {
@@ -973,6 +978,11 @@ export type PartialTaskOptionLock =
 			/** Unique name of the lock. */
 			name?: string | null;
 			type: 'file';
+	  }
+	| {
+			/** Unique name of the lock. */
+			name?: string | null;
+			type: 'global-file';
 	  }
 	| {
 			/** Unique name of the lock. */

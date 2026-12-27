@@ -37,11 +37,13 @@ pub struct TaskManifestSource {
 #[derive(Clone, Debug)]
 pub struct CacheContext {
     pub cache_dir: PathBuf,
+    pub cache_global_dir: PathBuf,
     pub cache_shared_dir: Option<PathBuf>,
     pub cache_config: Arc<CacheConfig>,
     pub config_dir: PathBuf,
     pub remote_config: Arc<RemoteConfig>,
     pub remote_debug: bool,
+    pub repository_root: PathBuf,
     pub workspace_root: PathBuf,
 }
 
@@ -49,11 +51,13 @@ impl CacheContext {
     pub fn new(root: &Path) -> Self {
         Self {
             cache_dir: root.join(".moon/cache"),
+            cache_global_dir: root.join(".moon/cache/global"),
             cache_shared_dir: None,
             cache_config: Arc::new(CacheConfig::default()),
             config_dir: root.join(".moon"),
             remote_config: Arc::new(RemoteConfig::default()),
             remote_debug: false,
+            repository_root: root.to_path_buf(),
             workspace_root: root.to_path_buf(),
         }
     }

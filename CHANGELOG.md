@@ -340,6 +340,10 @@
     task outputs or code owners. Token functions that return globs as-is, like `@globs` and
     `@group`, error for them outside of task inputs.
     [Learn more](https://moonrepo.dev/docs/concepts/file-pattern#parent-traversal).
+  - Added a `global-file` task lock type, like `lock: { type: 'global-file', name: 'db' }`. It's a
+    `file` lock that's shared by all moon processes running in the repository, including its other
+    worktrees, while a `file` lock is only shared by the moon processes running in the workspace.
+    ([#2802](https://github.com/moonrepo/moon/issues/2802))
   - Stabilized the `cache.unstable_sharedWorktreeCache` setting in `.moon/workspace.config`. Use
     `cache.sharedWorktreeCache` instead.
   - Stabilized the `unstable_daemon` setting in `.moon/workspace.config`. Use `daemon` instead.

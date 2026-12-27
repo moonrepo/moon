@@ -1741,6 +1741,10 @@ The following lock types are supported, each requiring a unique `name`:
 
 - `file` - A file system lock that allows 1 task at a time, across all moon processes running in
   the workspace, for example, in multiple terminals. The lock is created in `.moon/cache/locks`.
+- `global-file` - A file system lock that allows 1 task at a time, across all moon processes running
+  in the repository, including its other VCS worktrees, which a `file` lock isn't shared with. The
+  lock is created in `~/.moon/cache/locks`, so these processes must use the same moon home
+  directory.
 - `mutex` - An in-memory lock that allows 1 task at a time, within the current moon process.
 - `semaphore` - An in-memory lock that allows up to `permits` tasks at a time (defaults to `8`),
   within the current moon process.

@@ -14,7 +14,7 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.4fdffd82.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.1b22e60b.js" defer="defer"></script>
 <script src="/assets/js/main.316fd7eb.js" defer="defer"></script>
 </head>
 <body>
@@ -824,6 +824,10 @@ resource) you can use the <code>lock</code> option to prevent them from running 
 <ul>
 <li class=""><code>file</code> - A file system lock that allows 1 task at a time, across all moon processes running in
 the workspace, for example, in multiple terminals. The lock is created in <code>.moon/cache/locks</code>.</li>
+<li class=""><code>global-file</code> - A file system lock that allows 1 task at a time, across all moon processes running
+in the repository, including its other VCS worktrees, which a <code>file</code> lock isn&#x27;t shared with. The
+lock is created in <code>~/.moon/cache/locks</code>, so these processes must use the same moon home
+directory.</li>
 <li class=""><code>mutex</code> - An in-memory lock that allows 1 task at a time, within the current moon process.</li>
 <li class=""><code>semaphore</code> - An in-memory lock that allows up to <code>permits</code> tasks at a time (defaults to <code>8</code>),
 within the current moon process.</li>

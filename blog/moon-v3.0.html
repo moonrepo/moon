@@ -14,7 +14,7 @@
 
 
 <link rel="search" type="application/opensearchdescription+xml" title="moonrepo" href="/opensearch.xml"><link rel="stylesheet" href="/assets/css/styles.6007aebf.css">
-<script src="/assets/js/runtime~main.4fdffd82.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.1b22e60b.js" defer="defer"></script>
 <script src="/assets/js/main.316fd7eb.js" defer="defer"></script>
 </head>
 <body>
@@ -393,13 +393,15 @@ root, instead of the directory that moon was run from.</li>
 <p>Since v1.24, the <code>mutex</code> task option has prevented tasks that use the same &quot;virtual resource&quot;, like
 a database, from running at the same time. However, it only ever allowed 1 task at a time, and only
 within the current moon process. In v3, it has been replaced by a new
-<a class="" href="/docs/config/project#lock"><code>lock</code></a> option, which supports 3 types of locks, each identified by a
+<a class="" href="/docs/config/project#lock"><code>lock</code></a> option, which supports 4 types of locks, each identified by a
 <code>name</code>.</p>
 <ul>
 <li class=""><code>mutex</code> - An in-memory lock that allows 1 task at a time, within the current moon process. This
 is the previous <code>mutex</code> behavior.</li>
 <li class=""><code>file</code> - A file system lock that allows 1 task at a time, across all moon processes running in the
 workspace, like when moon is ran in multiple terminals at once.</li>
+<li class=""><code>global-file</code> - A file system lock that allows 1 task at a time, across all moon processes running
+in the repository, including its other worktrees.</li>
 <li class=""><code>semaphore</code> - An in-memory lock that allows up to <code>permits</code> tasks at a time (defaults to 8),
 within the current moon process. This is useful for resources that can handle some concurrency,
 like a pool of browsers for end-to-end tests.</li>

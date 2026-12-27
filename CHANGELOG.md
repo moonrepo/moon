@@ -526,6 +526,8 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where environment variables substituted inside `.env` files were not included in
+  task hashes. ([#2818](https://github.com/moonrepo/moon/issues/2818))
 - Fixed an issue where environment variables in file group glob patterns were not expanded during
   task expansion. ([#2818](https://github.com/moonrepo/moon/issues/2818))
 - Fixed an issue where environment variable substitution treated empty variables as unset for

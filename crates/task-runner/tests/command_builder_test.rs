@@ -1622,5 +1622,28 @@ mod command_builder {
                 "4.5.6"
             );
         }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn reuses_preloaded_env_files_without_rereading() {
+            let container = TaskRunnerContainer::new("builder", "base").await;
+            let mut preloaded = moon_env_var::DotEnvVars::default();
+            preloaded.insert("PRELOADED_VAR".into(), Some("reused".into()));
+
+            let mut builder = moon_task_runner::command_builder::CommandBuilder::new(
+                &container.app_context,
+                &container.project,
+                &container.task,
+            );
+            builder.set_env_bag(&container.env_bag);
+            builder.set_env_files(&preloaded);
+
+            let node = container.create_action_node();
+            let command = builder
+                .build(&ActionContext::default(), &node, "hash")
+                .await
+                .unwrap();
+
+            assert_eq!(get_env(&command, "PRELOADED_VAR").unwrap(), "reused");
+        }
     }
 }

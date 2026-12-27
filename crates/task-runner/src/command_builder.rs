@@ -5,7 +5,7 @@ use moon_app_context::AppContext;
 use moon_common::path::{PathExt, WorkspaceRelativePathBuf};
 use moon_common::{Id, is_ci};
 use moon_config::{Input, TaskOptionAffectedFilesPattern};
-use moon_env_var::{DotEnv, GlobalEnvBag};
+use moon_env_var::{DotEnv, DotEnvVars, GlobalEnvBag};
 use moon_process::{Command, ShellType, StdinMode};
 use moon_process_augment::{AugmentedCommand, create_task_env};
 use moon_project::Project;
@@ -23,6 +23,7 @@ pub struct CommandBuilder<'task> {
     task: &'task Task,
     working_dir: &'task Path,
     env_bag: &'task GlobalEnvBag,
+    env_files: Option<&'task DotEnvVars>,
     dependencies_roots: FxHashMap<Id, WorkspaceRelativePathBuf>,
 
     // To be built
@@ -44,6 +45,7 @@ impl<'task> CommandBuilder<'task> {
             task,
             working_dir,
             env_bag: GlobalEnvBag::instance(),
+            env_files: None,
             dependencies_roots: FxHashMap::default(),
             command: AugmentedCommand::create(app, GlobalEnvBag::instance(), "noop"),
         }
@@ -51,6 +53,10 @@ impl<'task> CommandBuilder<'task> {
 
     pub fn set_env_bag(&mut self, bag: &'task GlobalEnvBag) {
         self.env_bag = bag;
+    }
+
+    pub fn set_env_files(&mut self, env_files: &'task DotEnvVars) {
+        self.env_files = Some(env_files);
     }
 
     /// Set the dependencies root of each of the project's toolchains (from the
@@ -210,8 +216,10 @@ impl<'task> CommandBuilder<'task> {
             ("PWD".into(), make_path(self.working_dir)),
         ]);
 
-        // Load variables from .env files
-        if let Some(env_files) = &self.task.options.env_files {
+        // Load variables from .env files (reusing parsed vars from TaskHasher when available)
+        let dot_env = if let Some(preloaded) = self.env_files {
+            Some(preloaded.clone())
+        } else if let Some(env_files) = &self.task.options.env_files {
             let env_paths = env_files
                 .iter()
                 .filter_map(|input| match input {
@@ -229,7 +237,7 @@ impl<'task> CommandBuilder<'task> {
                 "Loading environment variables from .env files",
             );
 
-            let mut dot_env = FxHashMap::default();
+            let mut dot_env = DotEnvVars::default();
             let ci = is_ci();
 
             for env_path in env_paths {
@@ -279,6 +287,12 @@ impl<'task> CommandBuilder<'task> {
                 }
             }
 
+            Some(dot_env)
+        } else {
+            None
+        };
+
+        if let Some(dot_env) = dot_env {
             for (key, value) in dot_env {
                 // When a task sets an env var to `null`, it only opts out of
                 // inheriting the value from the system/shell -- the variable

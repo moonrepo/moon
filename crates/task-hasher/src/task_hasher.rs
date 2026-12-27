@@ -5,7 +5,7 @@ use moon_app_context::AppContext;
 use moon_common::path::{PathExt, WorkspaceRelativePath, WorkspaceRelativePathBuf};
 use moon_common::{color, is_ci};
 use moon_config::{HasherConfig, HasherWalkStrategy, Input};
-use moon_env_var::{DotEnv, GlobalEnvBag};
+use moon_env_var::{DotEnv, DotEnvVars, GlobalEnvBag};
 use moon_hash::ContentHash;
 use moon_project::Project;
 use moon_task::{Target, Task};
@@ -30,6 +30,7 @@ pub struct TaskHasher<'task> {
     pub hasher_config: &'task HasherConfig,
 
     fingerprint: TaskFingerprint<'task>,
+    pub env_files: Option<DotEnvVars>,
 }
 
 impl<'task> TaskHasher<'task> {
@@ -45,6 +46,7 @@ impl<'task> TaskHasher<'task> {
             task,
             hasher_config,
             fingerprint: TaskFingerprint::new(project, task),
+            env_files: None,
         }
     }
 
@@ -122,6 +124,7 @@ impl<'task> TaskHasher<'task> {
 
         let bag = GlobalEnvBag::instance();
         let ci = is_ci();
+        let mut dot_env = DotEnvVars::default();
         let mut external_vars = FxHashSet::default();
 
         for input in env_files {
@@ -145,11 +148,24 @@ impl<'task> TaskHasher<'task> {
                 continue;
             }
 
-            let (_, vars) = DotEnv::default()
+            let (vars_map, vars) = DotEnv::default()
                 .with_global_vars(bag)
+                .with_local_vars(&dot_env)
+                .with_local_vars(&self.task.env)
                 .load_file_with_external_vars(&env_path)?;
 
+            dot_env.extend(vars_map);
             external_vars.extend(vars);
+        }
+
+        // Reuse the parsed env file entries in CommandBuilder unless the file
+        // referenced dynamic moon/PWD vars that are only populated there.
+        let uses_moon_env = external_vars
+            .iter()
+            .any(|var| var == "PWD" || var.starts_with("MOON_"));
+
+        if !uses_moon_env {
+            self.env_files = Some(dot_env);
         }
 
         for var in external_vars {

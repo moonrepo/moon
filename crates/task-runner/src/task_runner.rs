@@ -432,7 +432,7 @@ impl<'task> TaskRunner<'task> {
         let mut operation = Operation::hash_generation();
 
         // Hash common fields
-        hash_common_task_contents(
+        self.state.env_files = hash_common_task_contents(
             self.app_context,
             context,
             self.project,
@@ -587,6 +587,9 @@ impl<'task> TaskRunner<'task> {
         // Build the command from the current task
         let mut builder = CommandBuilder::new(self.app_context, self.project, self.task);
         builder.set_dependencies_roots(self.layout_graph.dependencies_roots(&self.project.id));
+        if let Some(env_files) = &self.state.env_files {
+            builder.set_env_files(env_files);
+        }
 
         let command = builder
             .build(

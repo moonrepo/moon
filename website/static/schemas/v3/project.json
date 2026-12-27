@@ -1777,6 +1777,22 @@
           "additionalProperties": false
         },
         {
+          "description": "A file system lock that only allows 1 concurrent holder, across all moon processes running in the repository, including its other worktrees.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "title": "name",
+              "description": "Unique name of the lock.",
+              "type": "string"
+            },
+            "type": {
+              "title": "type",
+              "const": "global-file"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
           "description": "An in-memory mutex lock that only allows 1 concurrent holder, within the current moon process.",
           "type": "object",
           "properties": {

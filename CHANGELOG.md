@@ -517,6 +517,8 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where environment variable substitution treated empty variables as unset for
+  `${VAR-default}` and `${VAR+alt}` expressions. ([#2818](https://github.com/moonrepo/moon/issues/2818))
 - Fixed an issue where a `.env` file saved with a UTF-8 byte order mark would fail to parse on its
   first line.
 - Fixed an issue where toolchain globals directories came before tool executables in a task's

@@ -83,6 +83,11 @@ pub struct ExecArgs {
     )]
     pub query: Option<String>,
 
+    // Select all tasks when neither the command line nor the execution plan
+    // define targets, instead of prompting for them (like `moon ci`)
+    #[arg(skip)]
+    pub all_tasks: bool,
+
     // Skip persistent tasks when the targets were not explicitly requested,
     // and were determined by the command instead (like `moon ci` and `moon check`)
     #[arg(skip)]
@@ -90,7 +95,7 @@ pub struct ExecArgs {
 }
 
 #[instrument(skip(session))]
-pub async fn exec(session: MoonSession, args: ExecArgs) -> SessionResult {
+pub async fn exec(session: MoonSession, mut args: ExecArgs) -> SessionResult {
     let mut plan = ExecutionPlan::default();
 
     // Load the execution plan if provided
@@ -115,6 +120,22 @@ pub async fn exec(session: MoonSession, args: ExecArgs) -> SessionResult {
                 "Targets were passed on the command line, but the provided execution plan already defines a list of targets!"
             );
         }
+    }
+
+    if plan.targets.is_empty() && args.all_tasks {
+        let workspace_graph = session.get_workspace_graph().await?;
+
+        plan.targets = TargetsBlock::Included(
+            workspace_graph
+                .get_tasks_unexpanded()?
+                .into_iter()
+                .map(|task| TargetLocator::Qualified(task.target.clone()))
+                .collect(),
+        );
+
+        // Persistent tasks never complete, so only run them when another
+        // task depends on them, as none of these have been requested
+        args.skip_persistent = true;
     }
 
     // Otherwise prompt for a list of targets
@@ -161,6 +182,9 @@ pub struct ExecWorkflow {
     /// Whether we should run affected logic or not
     affected: bool,
 
+    /// Whether another job has a target that will run
+    assigned_elsewhere: bool,
+
     /// Whether we should apply `runInCI` checks
     ci_check: bool,
 
@@ -191,6 +215,7 @@ impl ExecWorkflow {
                     None => true, // No arg value
                 })
                 || plan.affected.is_some(),
+            assigned_elsewhere: false,
             summary: args
                 .summary
                 .clone()
@@ -233,6 +258,24 @@ impl ExecWorkflow {
 
         // Step 2
         let (action_context, action_graph) = self.build_action_graph(changed_files).await?;
+
+        if self.targets.is_empty() && self.assigned_elsewhere {
+            let message = "No tasks to run in this job, as other jobs run all of them.";
+
+            if self.console.out.is_quiet() {
+                debug!("{message}");
+            } else {
+                self.console.render_err(element! {
+                    Container {
+                        Notice(variant: Variant::Info) {
+                            StyledText(content: message)
+                        }
+                    }
+                })?;
+            }
+
+            return Ok(None);
+        }
 
         if self.targets.is_empty() {
             if self.affected && self.console.out.is_quiet() {
@@ -508,6 +551,7 @@ impl ExecWorkflow {
             interactive: self.args.interactive,
             job,
             job_total,
+            job_weights: self.plan.pipeline.job_weights.clone(),
             // Forcing runs tasks even when not affected, but still
             // tracks affected files for the `affectedFiles` option.
             skip_affected: !self.affected || self.args.force,
@@ -572,6 +616,7 @@ impl ExecWorkflow {
         }
 
         self.targets.extend(partition.targets);
+        self.assigned_elsewhere = partition.assigned_elsewhere;
 
         self.ci_skipped_targets = report.take_ci_skipped_targets().into_iter().collect();
         self.ci_skipped_targets

@@ -82,6 +82,76 @@ mod cache_engine {
         bag.remove("MOON_CACHE");
     }
 
+    mod locks {
+        use super::*;
+
+        fn create_engine_in(sandbox: &Sandbox, repository: &str) -> CacheEngine {
+            let mut context = CacheContext::new(sandbox.path());
+            context.cache_global_dir = sandbox.path().join("home");
+            context.repository_root = sandbox.path().join(repository);
+
+            CacheEngine::new(context).unwrap()
+        }
+
+        #[test]
+        fn global_lock_path_is_in_the_global_cache_dir() {
+            let sandbox = create_empty_sandbox();
+            let engine = create_engine_in(&sandbox, "one");
+            let path = engine.get_global_lock_path("task-a:b").unwrap();
+
+            assert_eq!(
+                engine.get_lock_path("task-a:b"),
+                sandbox.path().join(".moon/cache/locks/task-a-b.lock")
+            );
+            assert_eq!(path.file_name().unwrap(), "task-a-b.lock");
+            assert_eq!(
+                path.parent().unwrap().parent().unwrap(),
+                sandbox.path().join("home/locks")
+            );
+        }
+
+        #[test]
+        fn global_lock_path_is_keyed_by_the_repository_root() {
+            let sandbox = create_empty_sandbox();
+            sandbox.create_file("one/file", "");
+            sandbox.create_file("two/file", "");
+
+            let one = create_engine_in(&sandbox, "one")
+                .get_global_lock_path("a")
+                .unwrap();
+            let two = create_engine_in(&sandbox, "two")
+                .get_global_lock_path("a")
+                .unwrap();
+
+            assert_ne!(one, two);
+            assert_eq!(
+                one,
+                create_engine_in(&sandbox, "one")
+                    .get_global_lock_path("a")
+                    .unwrap()
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn global_lock_path_is_the_same_through_a_symlink() {
+            let sandbox = create_empty_sandbox();
+            sandbox.create_file("real/file", "");
+
+            std::os::unix::fs::symlink(sandbox.path().join("real"), sandbox.path().join("link"))
+                .unwrap();
+
+            assert_eq!(
+                create_engine_in(&sandbox, "real")
+                    .get_global_lock_path("a")
+                    .unwrap(),
+                create_engine_in(&sandbox, "link")
+                    .get_global_lock_path("a")
+                    .unwrap()
+            );
+        }
+    }
+
     mod hash_files {
         use super::*;
 

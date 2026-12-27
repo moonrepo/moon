@@ -77,38 +77,34 @@ tasks:
         type: 'file'
         name: 'file'
 
-  repository1:
-    command: 'node ./lock.mjs repository.log'
+  global1:
+    command: 'node ./lock.mjs global.log'
     options:
       cache: false
       lock:
-        type: 'file'
-        name: 'repository'
-        scope: 'repository'
+        type: 'global-file'
+        name: 'global'
 
-  repository2:
-    command: 'node ./lock.mjs repository.log'
+  global2:
+    command: 'node ./lock.mjs global.log'
     options:
       cache: false
       lock:
-        type: 'file'
-        name: 'repository'
-        scope: 'repository'
+        type: 'global-file'
+        name: 'global'
 
-  repositoryHold:
-    command: 'node ./lock.mjs repository.log release'
+  globalHold:
+    command: 'node ./lock.mjs global.log release'
     options:
       cache: false
       lock:
-        type: 'file'
-        name: 'repository'
-        scope: 'repository'
+        type: 'global-file'
+        name: 'global'
 
-  repositoryFail:
+  globalFail:
     command: 'node ./missing.mjs'
     options:
       cache: false
       lock:
-        type: 'file'
-        name: 'repository'
-        scope: 'repository'
+        type: 'global-file'
+        name: 'global'

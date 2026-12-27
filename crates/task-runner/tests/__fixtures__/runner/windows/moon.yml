@@ -108,13 +108,12 @@ tasks:
         type: file
         name: lock
 
-  with-lock-file-repository:
+  with-lock-global-file:
     extends: success
     options:
       lock:
-        type: file
+        type: global-file
         name: lock
-        scope: repository
 
   with-lock-mutex:
     extends: success

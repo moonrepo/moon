@@ -167,10 +167,7 @@ typealias TaskOptionEnvFile = Boolean | String | Listing<String>
 typealias TaskOptionEnvOverride = Boolean | Listing<String>
 
 /// The type of locking mechanism for task synchronization.
-typealias TaskOptionLock = TaskOptionLockFile | TaskOptionLockMutex | TaskOptionLockSemaphore
-
-/// The scope in which a file lock is shared between moon processes.
-typealias TaskOptionLockScope = *"workspace" | "repository"
+typealias TaskOptionLock = TaskOptionLockFile | TaskOptionLockGlobalFile | TaskOptionLockMutex | TaskOptionLockSemaphore
 
 /// How a failure of the task affects the action pipeline.
 typealias TaskOptionOnFailure = "allow" | "expect"
@@ -196,16 +193,22 @@ typealias TaskUnixShell = *"bash" | "elvish" | "fish" | "ion" | "murex" | "nu" |
 typealias TaskWindowsShell = "bash" | "elvish" | "fish" | "murex" | "nu" | *"pwsh" | "powershell" | "xonsh"
 
 /// A file system lock that only allows 1 concurrent holder,
-/// across all moon processes running in the workspace,
-/// or in the repository (based on its scope).
+/// across all moon processes running in the workspace.
 class TaskOptionLockFile {
   /// Unique name of the lock.
   name: String
 
-  /// The scope in which the lock is shared. Defaults to `workspace`.
-  scope: TaskOptionLockScope
-
   type: "file"
+}
+
+/// A file system lock that only allows 1 concurrent holder,
+/// across all moon processes running in the repository,
+/// including its other worktrees.
+class TaskOptionLockGlobalFile {
+  /// Unique name of the lock.
+  name: String
+
+  type: "global-file"
 }
 
 /// An in-memory mutex lock that only allows 1 concurrent holder,

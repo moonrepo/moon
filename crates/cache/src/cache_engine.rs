@@ -221,13 +221,13 @@ impl CacheEngine {
         Ok(guard)
     }
 
-    /// Like [`CacheEngine::create_lock_async`], but the lock is shared by all
-    /// worktrees of the repository, instead of only being held in this workspace.
-    pub async fn create_shared_lock_async<T: AsRef<str>>(
+    /// Like [`CacheEngine::create_lock_async`], but the lock is held across all
+    /// worktrees of the repository, instead of only in this workspace.
+    pub async fn create_global_lock_async<T: AsRef<str>>(
         &self,
         name: T,
     ) -> miette::Result<FileLock> {
-        let mut guard = FileLock::new_async(self.get_shared_lock_path(name.as_ref())).await?;
+        let mut guard = FileLock::new_async(self.get_global_lock_path(name.as_ref())?).await?;
         guard.remove_on_unlock();
 
         Ok(guard)
@@ -237,24 +237,21 @@ impl CacheEngine {
         self.cache_dir.join("locks").join(encode_lock_name(name))
     }
 
-    pub fn get_shared_lock_path(&self, name: &str) -> PathBuf {
-        self.context.locks_shared_dir.join(encode_lock_name(name))
-    }
-
-    /// Return the directory for locks that are shared by all worktrees of a
-    /// repository. It lives in the moon home directory, keyed by the repository
-    /// root, so that unrelated repositories don't share locks.
-    pub fn get_locks_shared_dir(
-        home_cache_dir: &Path,
-        repository_root: &Path,
-    ) -> miette::Result<PathBuf> {
+    /// Return the path to a lock in the global cache directory. It's keyed by
+    /// the repository root, so that unrelated repositories don't share locks.
+    pub fn get_global_lock_path(&self, name: &str) -> miette::Result<PathBuf> {
         // Worktrees may resolve the root through a different link than the
         // base checkout, so compare the real path
-        let root = std::fs::canonicalize(repository_root)
-            .unwrap_or_else(|_| repository_root.to_path_buf());
+        let root = &self.context.repository_root;
+        let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
         let hash = ContentHash::hash_bytes(root.to_string_lossy().as_bytes())?;
 
-        Ok(home_cache_dir.join("locks").join(&hash[0..16]))
+        Ok(self
+            .context
+            .cache_global_dir
+            .join("locks")
+            .join(&hash[0..16])
+            .join(encode_lock_name(name)))
     }
 
     pub async fn hash_files(

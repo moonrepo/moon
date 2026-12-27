@@ -5,7 +5,7 @@ use moon_action_context::*;
 use moon_cache::{CacheMode, TaskManifest, TaskManifestFile, TaskManifestSymlink};
 use moon_config::{
     TaskCheck, TaskCheckConditionConfig, TaskCheckFingerprint, TaskCheckFingerprintConfig,
-    TaskCheckRequirementConfig, TaskOptionLock, TaskOptionLockScope,
+    TaskCheckRequirementConfig, TaskOptionLock,
 };
 use moon_env_var::GlobalEnvBag;
 use moon_hash::{ContentHash, ContentHasher, Digest};
@@ -2134,13 +2134,6 @@ mod task_runner {
         mod lock {
             use super::*;
 
-            fn file(scope: TaskOptionLockScope) -> TaskOptionLock {
-                TaskOptionLock::File {
-                    name: "lock".into(),
-                    scope,
-                }
-            }
-
             fn semaphore(permits: u8) -> TaskOptionLock {
                 TaskOptionLock::Semaphore {
                     name: "lock".into(),
@@ -2151,10 +2144,17 @@ mod task_runner {
             #[tokio::test(flavor = "multi_thread")]
             async fn creates_operation_for_lock_acquire() {
                 for (task_id, config) in [
-                    ("with-lock-file", file(TaskOptionLockScope::Workspace)),
                     (
-                        "with-lock-file-repository",
-                        file(TaskOptionLockScope::Repository),
+                        "with-lock-file",
+                        TaskOptionLock::File {
+                            name: "lock".into(),
+                        },
+                    ),
+                    (
+                        "with-lock-global-file",
+                        TaskOptionLock::GlobalFile {
+                            name: "lock".into(),
+                        },
                     ),
                     (
                         "with-lock-mutex",
@@ -2216,9 +2216,9 @@ mod task_runner {
             }
 
             #[tokio::test(flavor = "multi_thread")]
-            async fn removes_the_repository_file_once_released() {
+            async fn removes_the_global_file_once_released() {
                 let container =
-                    TaskRunnerContainer::new_os("runner", "with-lock-file-repository").await;
+                    TaskRunnerContainer::new_os("runner", "with-lock-global-file").await;
                 container.sandbox.enable_git();
 
                 let mut runner = container.create_runner();
@@ -2230,7 +2230,7 @@ mod task_runner {
                 runner.execute(&context, &node).await.unwrap();
 
                 let cache_engine = &container.app_context.cache_engine;
-                let path = cache_engine.get_shared_lock_path("task-lock");
+                let path = cache_engine.get_global_lock_path("task-lock").unwrap();
 
                 assert_ne!(path, cache_engine.get_lock_path("task-lock"));
                 assert!(path.parent().unwrap().exists());
@@ -2270,7 +2270,7 @@ mod task_runner {
                 );
             }
 
-            // Locks are unique per type, name, permits, and scope, so a lock that's
+            // Locks are unique per type, name, and permits, so a lock that's
             // fully held doesn't block a task whose lock differs in any of them
             async fn runs_while_another_lock_is_held(task_id: &str, other: TaskOptionLock) {
                 let container = TaskRunnerContainer::new_os("runner", task_id).await;
@@ -2344,10 +2344,12 @@ mod task_runner {
             }
 
             #[tokio::test(flavor = "multi_thread")]
-            async fn doesnt_share_with_another_scope() {
+            async fn doesnt_share_a_file_with_a_global_file() {
                 runs_while_another_lock_is_held(
                     "with-lock-file",
-                    file(TaskOptionLockScope::Repository),
+                    TaskOptionLock::GlobalFile {
+                        name: "lock".into(),
+                    },
                 )
                 .await;
             }

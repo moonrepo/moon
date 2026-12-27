@@ -1873,7 +1873,7 @@ options:
 
         mod lock {
             use super::*;
-            use moon_config::{TaskOptionLock, TaskOptionLockScope};
+            use moon_config::TaskOptionLock;
 
             #[test]
             #[should_panic(expected = "unknown field `mutex`")]
@@ -1890,44 +1890,20 @@ options:
 
                 assert_eq!(
                     config.options.lock,
-                    Some(TaskOptionLock::File {
-                        name: "db".into(),
-                        scope: TaskOptionLockScope::Workspace
-                    })
+                    Some(TaskOptionLock::File { name: "db".into() })
                 );
             }
 
             #[test]
-            fn supports_file_scope() {
+            fn supports_global_file() {
                 let config = test_parse_config(
-                    "options:\n  lock:\n    type: file\n    name: db\n    scope: repository",
+                    "options:\n  lock:\n    type: global-file\n    name: db",
                     load_config_from_code,
                 );
 
                 assert_eq!(
                     config.options.lock,
-                    Some(TaskOptionLock::File {
-                        name: "db".into(),
-                        scope: TaskOptionLockScope::Repository
-                    })
-                );
-            }
-
-            #[test]
-            #[should_panic(expected = "unknown variant `machine`")]
-            fn errors_on_unknown_scope() {
-                test_parse_config(
-                    "options:\n  lock:\n    type: file\n    name: db\n    scope: machine",
-                    load_config_from_code,
-                );
-            }
-
-            #[test]
-            #[should_panic(expected = "unknown field `scope`")]
-            fn errors_on_scope_for_mutex() {
-                test_parse_config(
-                    "options:\n  lock:\n    type: mutex\n    name: db\n    scope: repository",
-                    load_config_from_code,
+                    Some(TaskOptionLock::GlobalFile { name: "db".into() })
                 );
             }
 
@@ -2035,12 +2011,10 @@ options:
             #[test]
             fn returns_name_and_type() {
                 for (lock, kind) in [
+                    (TaskOptionLock::File { name: "a".into() }, "file"),
                     (
-                        TaskOptionLock::File {
-                            name: "a".into(),
-                            scope: TaskOptionLockScope::Workspace,
-                        },
-                        "file",
+                        TaskOptionLock::GlobalFile { name: "a".into() },
+                        "global-file",
                     ),
                     (TaskOptionLock::Mutex { name: "a".into() }, "mutex"),
                     (

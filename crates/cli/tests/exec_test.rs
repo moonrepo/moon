@@ -878,11 +878,11 @@ tasks:
                     sandbox.path().join("wt")
                 }
 
-                // Runs `repositoryHold` until `release_holder` is called
+                // Runs `globalHold` until `release_holder` is called
                 fn spawn_holder(sandbox: &MoonSandbox) -> (Child, PathBuf) {
-                    let holder = spawn_task(sandbox, sandbox.path(), "repositoryHold");
+                    let holder = spawn_task(sandbox, sandbox.path(), "globalHold");
 
-                    wait_for_output(&sandbox.path().join("lock/repository.log"), "start");
+                    wait_for_output(&sandbox.path().join("lock/global.log"), "start");
 
                     holder
                 }
@@ -905,12 +905,12 @@ tasks:
                 }
 
                 #[test]
-                fn runs_tasks_with_a_repository_file_lock_one_at_a_time() {
+                fn runs_tasks_with_a_global_file_lock_one_at_a_time() {
                     let sandbox = create_cases_sandbox();
                     let worktree = create_worktree(&sandbox);
 
                     let holder = spawn_holder(&sandbox);
-                    let waiter = spawn_task(&sandbox, &worktree, "repository1");
+                    let waiter = spawn_task(&sandbox, &worktree, "global1");
 
                     // Long enough for its task to start, if it didn't wait
                     wait_for_output(&waiter.1, "Waiting to acquire task lock");
@@ -925,7 +925,7 @@ tasks:
                     release_holder(&sandbox);
                     wait_for_tasks(vec![holder, waiter]);
 
-                    assert_eq!(get_max_concurrency(&sandbox, "repository"), 1);
+                    assert_eq!(get_max_concurrency(&sandbox, "global"), 1);
                 }
 
                 #[test]
@@ -945,11 +945,11 @@ tasks:
                 }
 
                 #[test]
-                fn releases_a_repository_file_lock_when_the_task_fails() {
+                fn releases_a_global_file_lock_when_the_task_fails() {
                     let sandbox = create_cases_sandbox();
                     let worktree = create_worktree(&sandbox);
 
-                    let (mut failed, _) = spawn_task(&sandbox, sandbox.path(), "repositoryFail");
+                    let (mut failed, _) = spawn_task(&sandbox, sandbox.path(), "globalFail");
 
                     assert!(!failed.wait().unwrap().success());
 
@@ -966,14 +966,14 @@ tasks:
                         !fs::read_dir_all(&locks_dir)
                             .unwrap()
                             .iter()
-                            .any(|entry| entry.file_name() == "task-repository.lock")
+                            .any(|entry| entry.file_name() == "task-global.lock")
                     );
 
-                    wait_for_tasks(vec![spawn_task(&sandbox, &worktree, "repository1")]);
+                    wait_for_tasks(vec![spawn_task(&sandbox, &worktree, "global1")]);
                 }
 
                 #[test]
-                fn releases_a_repository_file_lock_when_the_process_is_killed() {
+                fn releases_a_global_file_lock_when_the_process_is_killed() {
                     let sandbox = create_cases_sandbox();
                     let worktree = create_worktree(&sandbox);
 
@@ -982,7 +982,7 @@ tasks:
                     holder.kill().unwrap();
                     holder.wait().unwrap();
 
-                    wait_for_tasks(vec![spawn_task(&sandbox, &worktree, "repository1")]);
+                    wait_for_tasks(vec![spawn_task(&sandbox, &worktree, "global1")]);
 
                     // Its task outlives the process, so stop it
                     release_holder(&sandbox);

@@ -373,13 +373,14 @@ impl WorkspaceMocker {
     pub fn mock_cache_engine(&self) -> CacheEngine {
         let context = CacheContext {
             cache_dir: self.config_dir.join("cache"),
+            // Within the sandbox, instead of the moon home directory
+            cache_global_dir: self.config_dir.join("cache/global"),
             cache_shared_dir: None,
             cache_config: Arc::new(self.workspace_config.cache.clone()),
             config_dir: self.config_dir.clone(),
-            // Within the sandbox, instead of the moon home directory
-            locks_shared_dir: self.config_dir.join("cache/locks/shared"),
             remote_config: Arc::new(self.workspace_config.remote.clone()),
             remote_debug: false,
+            repository_root: self.workspace_root.clone(),
             workspace_root: self.workspace_root.clone(),
         };
 

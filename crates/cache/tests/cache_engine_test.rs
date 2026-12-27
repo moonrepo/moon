@@ -85,60 +85,69 @@ mod cache_engine {
     mod locks {
         use super::*;
 
-        #[test]
-        fn shared_lock_path_is_not_in_the_workspace_locks() {
-            let sandbox = create_empty_sandbox();
+        fn create_engine_in(sandbox: &Sandbox, repository: &str) -> CacheEngine {
             let mut context = CacheContext::new(sandbox.path());
-            context.locks_shared_dir = sandbox.path().join("home/locks/repo");
+            context.cache_global_dir = sandbox.path().join("home");
+            context.repository_root = sandbox.path().join(repository);
 
-            let engine = CacheEngine::new(context).unwrap();
+            CacheEngine::new(context).unwrap()
+        }
+
+        #[test]
+        fn global_lock_path_is_in_the_global_cache_dir() {
+            let sandbox = create_empty_sandbox();
+            let engine = create_engine_in(&sandbox, "one");
+            let path = engine.get_global_lock_path("task-a:b").unwrap();
 
             assert_eq!(
                 engine.get_lock_path("task-a:b"),
                 sandbox.path().join(".moon/cache/locks/task-a-b.lock")
             );
+            assert_eq!(path.file_name().unwrap(), "task-a-b.lock");
             assert_eq!(
-                engine.get_shared_lock_path("task-a:b"),
-                sandbox.path().join("home/locks/repo/task-a-b.lock")
+                path.parent().unwrap().parent().unwrap(),
+                sandbox.path().join("home/locks")
             );
         }
 
         #[test]
-        fn shared_dir_is_keyed_by_the_repository_root() {
+        fn global_lock_path_is_keyed_by_the_repository_root() {
             let sandbox = create_empty_sandbox();
             sandbox.create_file("one/file", "");
             sandbox.create_file("two/file", "");
 
-            let home = sandbox.path().join("home");
-            let one =
-                CacheEngine::get_locks_shared_dir(&home, &sandbox.path().join("one")).unwrap();
-            let two =
-                CacheEngine::get_locks_shared_dir(&home, &sandbox.path().join("two")).unwrap();
+            let one = create_engine_in(&sandbox, "one")
+                .get_global_lock_path("a")
+                .unwrap();
+            let two = create_engine_in(&sandbox, "two")
+                .get_global_lock_path("a")
+                .unwrap();
 
-            assert_eq!(one.parent().unwrap(), home.join("locks"));
-            assert_eq!(two.parent().unwrap(), home.join("locks"));
             assert_ne!(one, two);
             assert_eq!(
                 one,
-                CacheEngine::get_locks_shared_dir(&home, &sandbox.path().join("one")).unwrap()
+                create_engine_in(&sandbox, "one")
+                    .get_global_lock_path("a")
+                    .unwrap()
             );
         }
 
         #[cfg(unix)]
         #[test]
-        fn shared_dir_is_the_same_through_a_symlink() {
+        fn global_lock_path_is_the_same_through_a_symlink() {
             let sandbox = create_empty_sandbox();
             sandbox.create_file("real/file", "");
 
-            let home = sandbox.path().join("home");
-            let real = sandbox.path().join("real");
-            let link = sandbox.path().join("link");
-
-            std::os::unix::fs::symlink(&real, &link).unwrap();
+            std::os::unix::fs::symlink(sandbox.path().join("real"), sandbox.path().join("link"))
+                .unwrap();
 
             assert_eq!(
-                CacheEngine::get_locks_shared_dir(&home, &real).unwrap(),
-                CacheEngine::get_locks_shared_dir(&home, &link).unwrap()
+                create_engine_in(&sandbox, "real")
+                    .get_global_lock_path("a")
+                    .unwrap(),
+                create_engine_in(&sandbox, "link")
+                    .get_global_lock_path("a")
+                    .unwrap()
             );
         }
     }

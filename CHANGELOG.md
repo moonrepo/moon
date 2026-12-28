@@ -82,6 +82,11 @@
     still setup their environment in it (`SetupEnvironment`), like when installing is enabled.
   - HCL configuration files now fail to parse when a string contains a `\b`, `\f`, or `\/` escape,
     as they aren't valid HCL escape sequences.
+  - A task with only environment variable `inputs`, like `inputs: ['$STAGE']`, now keeps the default
+    `**/*` input, instead of no longer hashing any file. A `**/*` input next to environment
+    variables is also treated as the default, so changes to `moon.*` don't invalidate the hash. For
+    a task to depend on environment variables without the default `**/*` input, reference them
+    through a file group with the `@envs` token instead. ([#2894](https://github.com/moonrepo/moon/issues/2894))
 - **Execution plans**
   - Replaced the `affected.includeRelations` field with `affected.depth`, the `graph.downstream`
     field with `graph.dependents`, and the `graph.upstream` field with the new

@@ -230,9 +230,15 @@ impl<'task> TaskHasher<'task> {
         sources_globset: &GlobSet,
         workspace_relative_path: &WorkspaceRelativePath,
     ) -> bool {
+        let is_file_input = self
+            .task
+            .input_files
+            .get(workspace_relative_path)
+            .is_some_and(|params| !params.affected_only);
+
         // Don't invalidate existing hashes when moon.* changes
         // as we already hash the contents of each task!
-        if self.task.state.default_inputs {
+        if self.task.state.default_inputs && !is_file_input {
             for ext in &self.app_context.config_exts {
                 if workspace_relative_path.ends_with(format!("moon.{ext}")) {
                     return false;
@@ -252,11 +258,7 @@ impl<'task> TaskHasher<'task> {
         }
 
         // Filter inputs second
-        self.task
-            .input_files
-            .get(workspace_relative_path)
-            .is_some_and(|params| !params.affected_only)
-            || sources_globset.matches(workspace_relative_path.as_str())
+        is_file_input || sources_globset.matches(workspace_relative_path.as_str())
     }
 
     async fn process_inputs(

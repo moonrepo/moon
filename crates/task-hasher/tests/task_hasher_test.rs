@@ -534,6 +534,37 @@ mod task_hasher {
         }
 
         #[tokio::test(flavor = "multi_thread")]
+        async fn includes_explicit_moon_config_with_default_inputs() {
+            let sandbox = create_sandbox("projects");
+            sandbox.create_file(
+                ".moon/tasks/implicit.yml",
+                "implicitInputs: ['/external/moon.yml']\n",
+            );
+            sandbox.create_file(
+                "lib/moon.yml",
+                "tasks:\n  check:\n    command: noop\n    inputs: ['$STAGE']\n",
+            );
+            sandbox.enable_git();
+
+            let (wg, app) = mock_workspace(sandbox.path()).await;
+            let (vcs_config, glob_config) = create_hasher_configs();
+            let project = wg.get_project("lib").unwrap();
+            let task = wg.get_task_from_project("lib", "check").unwrap();
+
+            assert!(task.state.default_inputs);
+
+            for (label, config) in [("vcs", vcs_config), ("glob", glob_config)] {
+                let result = generate_hash(&project, &task, &wg, &app, &config).await;
+
+                assert_eq!(
+                    get_input_files(result.inputs),
+                    ["external/moon.yml", "lib/index.ts"],
+                    "{label} strategy"
+                );
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
         #[should_panic(expected = "task_hasher::missing_input_file")]
         async fn errors_if_optional_false_and_file_missing() {
             let sandbox = create_sandbox("inputs");

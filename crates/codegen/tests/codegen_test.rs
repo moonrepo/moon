@@ -197,7 +197,7 @@ mod codegen {
             let env = Arc::new(MoonEnvironment::new_testing(sandbox.path()));
             let config = CodegenConfig {
                 templates: vec![TemplateLocator::Npm {
-                    package: "@titon/cli".into(),
+                    package: "@moonrepo/cli".into(),
                     version: Version::new(1, 0, 0),
                 }],
             };
@@ -209,7 +209,7 @@ mod codegen {
             assert!(
                 env.templates_dir
                     .join("npm")
-                    .join("titon_cli")
+                    .join("moonrepo_cli")
                     .join("1.0.0")
                     .exists()
             );

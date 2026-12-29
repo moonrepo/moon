@@ -82,6 +82,14 @@
     still setup their environment in it (`SetupEnvironment`), like when installing is enabled.
   - HCL configuration files now fail to parse when a string contains a `\b`, `\f`, or `\/` escape,
     as they aren't valid HCL escape sequences.
+  - A task with only environment variable `inputs`, like `inputs: ['$STAGE']`, now keeps the default
+    `**/*` input, instead of no longer hashing any file, excluding root-level tasks in a monorepo. A
+    `**/*` input next to environment variables is also treated as the default, so changes to any
+    `moon.*` file within the project, nested ones included, don't invalidate the hash, unless the
+    file is also an explicit input. The default is added before implicit inputs, so an `@in` index
+    that references an implicit input shifts by one. For a task to depend on environment variables
+    without the default `**/*` input, reference them through a file group with the `@envs` token
+    instead. ([#2894](https://github.com/moonrepo/moon/issues/2894))
 - **Execution plans**
   - Replaced the `affected.includeRelations` field with `affected.depth`, the `graph.downstream`
     field with `graph.dependents`, and the `graph.upstream` field with the new
@@ -530,6 +538,8 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where a `moon.*` file wasn't hashed for a task with the default `**/*` input, when
+  the file is also an explicit input, like through `implicitInputs`, or is outside of the project.
 - Fixed an issue where environment variables in file group glob patterns were not expanded during
   task expansion. ([#2818](https://github.com/moonrepo/moon/issues/2818))
 - Fixed an issue where environment variable substitution treated empty variables as unset for

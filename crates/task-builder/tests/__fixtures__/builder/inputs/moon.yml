@@ -9,6 +9,48 @@ tasks:
     inputs:
       - 'local/*'
 
+  # Env vars
+  env-inputs:
+    command: 'env-inputs'
+    inputs:
+      - '$FOO'
+      - '$BAR_*'
+  env-default-inputs:
+    command: 'env-default-inputs'
+    inputs:
+      - '$FOO'
+      - '**/*'
+  env-with-inputs:
+    command: 'env-with-inputs'
+    inputs:
+      - '$FOO'
+      - 'local/*'
+  env-group-inputs:
+    command: 'env-group-inputs'
+    inputs:
+      - '@envs(vars)'
+  env-append:
+    extends: 'with-inputs'
+    inputs:
+      - '$FOO'
+  env-replace:
+    extends: 'with-inputs'
+    inputs:
+      - '$FOO'
+    options:
+      mergeInputs: replace
+  env-preserve:
+    extends: 'env-inputs'
+    inputs:
+      - 'local/*'
+    options:
+      mergeInputs: preserve
+  env-replace-empty:
+    extends: 'env-inputs'
+    inputs: []
+    options:
+      mergeInputs: replace
+
   # Extend globals
   global-build:
     inputs:

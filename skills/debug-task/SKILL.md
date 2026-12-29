@@ -20,7 +20,7 @@ metadata:
   moon-version-min: '3.0.0'
   moon-version-tested: '3.0.0'
   category: 'debugging'
-  ecosystem: 'moonrepo'
+  ecosystem: 'titon,moonrepo'
 ---
 
 # moon task debugger

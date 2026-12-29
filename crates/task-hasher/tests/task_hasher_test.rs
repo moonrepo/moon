@@ -90,7 +90,7 @@ mod task_hasher {
         );
     }
 
-    // https://github.com/moonrepo/moon/issues/2781
+    // https://github.com/titon/moon/issues/2781
     #[tokio::test(flavor = "multi_thread")]
     async fn matches_ignore_patterns_against_workspace_relative_paths() {
         let sandbox = create_sandbox("ignore-patterns");
@@ -682,7 +682,7 @@ mod task_hasher {
             }
         }
 
-        // https://github.com/moonrepo/moon/issues/2517
+        // https://github.com/titon/moon/issues/2517
         mod vcs_ignored {
             use super::*;
 
@@ -941,7 +941,7 @@ mod task_hasher {
         // boundary. The VCS walk strategy used to filter the dependency's input
         // glob out via a raw string `starts_with`, silently dropping all of its
         // files from the hash. Both walk strategies must include them.
-        // See moonrepo/moon#2554.
+        // See titon/moon#2554.
         #[tokio::test(flavor = "multi_thread")]
         async fn can_include_dependency_with_prefixed_source_via_scope() {
             let sandbox = create_sandbox("projects");
@@ -996,7 +996,7 @@ mod task_hasher {
             assert_eq!(get_input_files(result.inputs), expected);
         }
 
-        // https://github.com/moonrepo/moon/issues/2818 (rqk8s7)
+        // https://github.com/titon/moon/issues/2818 (rqk8s7)
         #[tokio::test(flavor = "multi_thread")]
         async fn includes_globs_in_a_project_with_glob_chars_in_its_source() {
             let sandbox = create_sandbox("projects");
@@ -1292,7 +1292,7 @@ mod task_hasher {
             hasher.serialize().unwrap().to_owned()
         }
 
-        // https://github.com/moonrepo/moon/issues/2818 (hjbima)
+        // https://github.com/titon/moon/issues/2818 (hjbima)
         #[tokio::test(flavor = "multi_thread")]
         async fn unset_and_empty_hash_differently() {
             let unset = serialize_input_env("MOON_HASHER_INPUT_ENV_A", None).await;
@@ -1308,7 +1308,7 @@ mod task_hasher {
         // Values may be secrets, and the fingerprint is persisted to
         // the local cache and uploaded to remote caches, so only a
         // hash of the value is stored.
-        // https://github.com/moonrepo/moon/issues/2876
+        // https://github.com/titon/moon/issues/2876
         #[tokio::test(flavor = "multi_thread")]
         async fn set_values_serialize_as_hashes() {
             let serialized = serialize_input_env("MOON_HASHER_INPUT_ENV_B", Some("value")).await;

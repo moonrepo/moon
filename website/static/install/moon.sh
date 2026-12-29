@@ -20,9 +20,9 @@ version="${1:-latest}"
 # If >= v2, use the cargo-dist installer instead!
 if [[ $version != 0.* && $version != 1.* ]]; then
 	if [[ "$version" == "latest" ]]; then
-		script_url="https://github.com/moonrepo/moon/releases/latest/download/moon_cli-installer.sh"
+		script_url="https://github.com/titon/moon/releases/latest/download/moon_cli-installer.sh"
 	else
-		script_url="https://github.com/moonrepo/moon/releases/download/v${version}/moon_cli-installer.sh"
+		script_url="https://github.com/titon/moon/releases/download/v${version}/moon_cli-installer.sh"
 	fi
 
 	curl --proto '=https' --tlsv1.2 -LsSf "$script_url" | sh
@@ -63,9 +63,9 @@ else
 fi
 
 if [[ "$version" == "latest" ]]; then
-	download_url="https://github.com/moonrepo/moon/releases/latest/download/${target}"
+	download_url="https://github.com/titon/moon/releases/latest/download/${target}"
 else
-	download_url="https://github.com/moonrepo/moon/releases/download/v${version}/${target}"
+	download_url="https://github.com/titon/moon/releases/download/v${version}/${target}"
 fi
 
 if [[ -n "$MOON_HOME" ]]; then

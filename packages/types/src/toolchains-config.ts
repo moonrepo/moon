@@ -9,13 +9,13 @@ export interface MoonConfig {
 	/**
 	 * A secure URL for downloading the moon binary itself.
 	 *
-	 * @default 'https://github.com/moonrepo/moon/releases/latest/download/{file}'
+	 * @default 'https://github.com/titon/moon/releases/latest/download/{file}'
 	 */
 	downloadUrl?: string;
 	/**
 	 * A secure URL to lookup the latest available version.
 	 *
-	 * @default 'https://launch.moonrepo.app/moon/check_version'
+	 * @default 'https://registry.titon.dev/moon/check_version'
 	 */
 	manifestUrl?: string;
 }
@@ -103,13 +103,13 @@ export interface PartialMoonConfig {
 	/**
 	 * A secure URL for downloading the moon binary itself.
 	 *
-	 * @default 'https://github.com/moonrepo/moon/releases/latest/download/{file}'
+	 * @default 'https://github.com/titon/moon/releases/latest/download/{file}'
 	 */
 	downloadUrl?: string | null;
 	/**
 	 * A secure URL to lookup the latest available version.
 	 *
-	 * @default 'https://launch.moonrepo.app/moon/check_version'
+	 * @default 'https://registry.titon.dev/moon/check_version'
 	 */
 	manifestUrl?: string | null;
 }

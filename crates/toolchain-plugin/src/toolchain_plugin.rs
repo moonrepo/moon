@@ -410,7 +410,9 @@ impl ToolchainPlugin {
             && let Some((_, locations)) = self.cache_locations(version).await?
         {
             // Some tools (like backends) have no primary executable
-            if let Some(dir) = locations.exe_file.as_deref().and_then(Path::parent) {
+            if locations.use_exe_file_dir
+                && let Some(dir) = locations.exe_file.as_deref().and_then(Path::parent)
+            {
                 paths.exes.insert(dir.to_path_buf());
             }
 

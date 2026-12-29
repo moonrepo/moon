@@ -281,9 +281,9 @@
       its ancestor directories, instead of every project scanning every changed file.
     - Changed files that are matched by content (the `content` input setting) are now read once,
       instead of once for every task that matches against them.
-    - Changed files are now only matched against each distinct set of globs once, and the matches are
-      shared between all tasks with the same globs. Previously, every task compiled its own glob set,
-      which was the single largest cost of tracking. The compiled sets are not kept in memory.
+    - Changed files are now only matched against each distinct set of globs once, and the matches
+      are shared between all tasks with the same globs. Previously, every task compiled its own glob
+      set, which was the single largest cost of tracking. The compiled sets are not kept in memory.
 - **Cache**
   - The `cache.unstable_sharedWorktreeCache` setting no longer requires the `casOutputsCache`
     experiment, as task outputs are now always stored in the local content-addressable store.
@@ -533,7 +533,8 @@
 - Fixed an issue where environment variables in file group glob patterns were not expanded during
   task expansion. ([#2818](https://github.com/moonrepo/moon/issues/2818))
 - Fixed an issue where environment variable substitution treated empty variables as unset for
-  `${VAR-default}` and `${VAR+alt}` expressions. ([#2818](https://github.com/moonrepo/moon/issues/2818))
+  `${VAR-default}` and `${VAR+alt}` expressions.
+  ([#2818](https://github.com/moonrepo/moon/issues/2818))
 - Fixed an issue where a `.env` file saved with a UTF-8 byte order mark would fail to parse on its
   first line.
 - Fixed an issue where toolchain globals directories came before tool executables in a task's
@@ -1305,7 +1306,7 @@
 
 #### ⚙️ Internal
 
-- Updated proto to [v0.65.0](https://github.com/moonrepo/proto/releases/tag/v0.65.0).
+- Updated proto to [v0.65.3](https://github.com/moonrepo/proto/releases/tag/v0.65.0).
 - Updated Rust to v1.100.0.
 - Updated `starbase_process` to v0.4, which reworks how running processes are tracked, and shut down
   when moon receives a signal.

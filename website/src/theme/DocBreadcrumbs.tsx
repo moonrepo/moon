@@ -124,7 +124,8 @@ export default function DocBreadcrumbs() {
 				<Admonition type="info">
 					<p>
 						moonrepo has renamed to Titon. View the new website at{' '}
-						<a href="https://titon.dev/blog/titon">titon.dev</a>!
+						<a href="https://titon.dev/blog/titon">titon.dev</a>! This website will no longer be
+						updated.
 					</p>
 				</Admonition>
 			</div>

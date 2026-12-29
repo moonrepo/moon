@@ -154,7 +154,7 @@ mod exec {
             assert.success().stdout(predicate::str::contains("hello"));
         }
 
-        // https://github.com/moonrepo/moon/issues/2791
+        // https://github.com/titon/moon/issues/2791
         #[test]
         fn runs_in_a_repository_without_commits() {
             let sandbox = moon_test_utils::create_empty_moon_sandbox();
@@ -323,7 +323,7 @@ tasks:
             assert.failure().code(1);
         }
 
-        // https://github.com/moonrepo/moon/issues/2728
+        // https://github.com/titon/moon/issues/2728
         mod allowed_exit_codes {
             use super::*;
 
@@ -1769,7 +1769,7 @@ tasks:
 
             // Only runs that pass are archived, so hydrating never replays a
             // failure, even when the last run of the task failed
-            // https://github.com/moonrepo/moon/issues/2818 (dbr6wr)
+            // https://github.com/titon/moon/issues/2818 (dbr6wr)
             #[test]
             fn doesnt_archive_a_failed_run_that_allows_failure() {
                 let sandbox = create_cases_sandbox();
@@ -1871,7 +1871,7 @@ tasks:
 
             // A failed run is never archived, so it must not prevent hydrating
             // the archive of a previous run that passed with the same hash
-            // https://github.com/moonrepo/moon/issues/2818 (dbr6wr)
+            // https://github.com/titon/moon/issues/2818 (dbr6wr)
             #[test]
             fn hydrates_a_passing_run_after_a_failed_run() {
                 let sandbox = create_cases_sandbox();
@@ -2101,7 +2101,7 @@ tasks:
             assert_eq!(hash_vcs, hash_glob);
         }
 
-        // https://github.com/moonrepo/moon/issues/2818 (hjbima)
+        // https://github.com/titon/moon/issues/2818 (hjbima)
         #[test]
         fn hashes_an_unset_env_input_differently_than_an_empty_one() {
             let sandbox = create_cases_sandbox();
@@ -2167,7 +2167,7 @@ tasks:
         }
     }
 
-    // https://github.com/moonrepo/moon/issues/2818 (rqk8s7)
+    // https://github.com/titon/moon/issues/2818 (rqk8s7)
     mod glob_chars_in_project_paths {
         use super::*;
         use moon_config::PartialWorkspaceProjects;
@@ -2417,7 +2417,7 @@ tasks:
             assert!(predicate::str::contains("Tasks: 1 completed").eval(&output));
         }
 
-        // https://github.com/moonrepo/moon/issues/2672
+        // https://github.com/titon/moon/issues/2672
         // Forcing bypasses the affected *selection* filter, but affected files
         // must still be passed to the `affectedFiles` option.
         #[test]
@@ -2909,7 +2909,7 @@ tasks:
         }
 
         // A limit that no timer can hold must be refused, not silently ignored
-        // https://github.com/moonrepo/moon/issues/2818 (zqwwd3)
+        // https://github.com/titon/moon/issues/2818 (zqwwd3)
         #[test]
         fn errors_for_a_timeout_greater_than_1_week() {
             let sandbox = create_cases_sandbox();
@@ -3008,7 +3008,7 @@ tasks:
             assert_ne!(as_dep, with_deps);
         }
 
-        // https://github.com/moonrepo/moon/issues/2723
+        // https://github.com/titon/moon/issues/2723
         #[cfg(unix)]
         #[test]
         fn keeps_outputs_cache_strategy_hash_stable_after_cas_hydration() {
@@ -3351,7 +3351,7 @@ tasks:
             assert.success();
         }
 
-        // https://github.com/moonrepo/moon/issues/2685
+        // https://github.com/titon/moon/issues/2685
         #[test]
         fn no_dependencies_keeps_order_between_selected_tasks() {
             let sandbox = create_chain_sandbox();

@@ -96,7 +96,7 @@ export class Workspace {
 	}
 
 	findRoot(openUri: vscode.Uri) {
-		if (openUri.fsPath === 'titon.moon-console.moon') {
+		if (openUri.fsPath === 'moonrepo.moon-console.moon') {
 			return;
 		}
 

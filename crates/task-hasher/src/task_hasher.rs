@@ -228,14 +228,12 @@ impl<'task> TaskHasher<'task> {
         Ok(inputs)
     }
 
-    // Globs besides the default that can match within the project,
-    // so that the moon.* files they match are still hashed
+    // Globs besides the default, so that the moon.* files they match are still hashed
     fn create_explicit_globset(&self) -> miette::Result<Option<GlobSet<'_>>> {
         if !self.task.state.default_inputs {
             return Ok(None);
         }
 
-        let workspace_root = &self.app_context.workspace_root;
         let default_glob = expand_to_workspace_relative_glob(
             RelativeFrom::Project(self.project.source.as_str()),
             "**/*",
@@ -249,12 +247,6 @@ impl<'task> TaskHasher<'task> {
                 !params.affected_only
                     && **glob != default_glob.path
                     && !glob.as_str().starts_with('!')
-                    && partition_patterns(workspace_root, [*glob])
-                        .into_keys()
-                        .any(|dir| {
-                            dir.starts_with(&self.project.root)
-                                || self.project.root.starts_with(&dir)
-                        })
             })
             .map(|(glob, params)| params.get_glob(glob).as_str())
             .collect::<Vec<_>>();

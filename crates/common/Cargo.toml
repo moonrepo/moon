@@ -5,7 +5,6 @@ edition = "2024"
 license = "MIT"
 description = "Common utilities."
 homepage = "https://titon.dev/moon"
-repository = "https://github.com/moonrepo/moon"
 publish = true
 
 [dependencies]

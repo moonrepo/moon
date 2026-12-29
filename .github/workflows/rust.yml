@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: moonrepo/setup-rust@v1
+      - uses: titon/setup-rust@v1
         with:
           bins: just
           cache: false
@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: moonrepo/setup-rust@v1
+      - uses: titon/setup-rust@v1
         with:
           bins: just
           cache: false
@@ -86,7 +86,7 @@ jobs:
       - uses: arduino/setup-protoc@v3
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: moonrepo/setup-rust@v1
+      - uses: titon/setup-rust@v1
         with:
           bins: just
           cache: false
@@ -125,26 +125,26 @@ jobs:
       # limit on Windows when sccache runs rustc (Cargo itself falls back to an argfile)
       RUSTC_WRAPPER: ${{ vars.ENABLE_SCCACHE == 'true' && !contains(matrix.os, 'windows') && 'sccache' || '' }}
       # Temporary until we upgrade starbase
-      GIT_AUTHOR_NAME: 'Sandbox'
-      GIT_AUTHOR_EMAIL: 'fakeemail@somedomain.dev'
-      GIT_COMMITTER_NAME: 'Sandbox'
-      GIT_COMMITTER_EMAIL: 'fakeemail@somedomain.dev'
+      GIT_AUTHOR_NAME: "Sandbox"
+      GIT_AUTHOR_EMAIL: "fakeemail@somedomain.dev"
+      GIT_COMMITTER_NAME: "Sandbox"
+      GIT_COMMITTER_EMAIL: "fakeemail@somedomain.dev"
     steps:
       - uses: actions/checkout@v7
       - uses: arduino/setup-protoc@v3
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: moonrepo/setup-rust@v1
+      - uses: titon/setup-rust@v1
         with:
           bins: just, cargo-nextest, cargo-llvm-cov
           cache: false
           components: llvm-tools-preview
           targets: wasm32-wasip1
-      - uses: moonrepo/setup-toolchain@v0
+      - uses: titon/setup-toolchain@v0
         with:
           auto-install: true
           cache: true
-          proto-version: '0.65.0' # Keep in sync
+          proto-version: "0.65.0" # Keep in sync
         env:
           PROTO_LOG: trace
       - uses: mozilla-actions/sccache-action@v0.0.11

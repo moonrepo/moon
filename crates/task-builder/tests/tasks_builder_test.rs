@@ -1438,7 +1438,7 @@ tasks:
         }
     }
 
-    // https://github.com/moonrepo/moon/issues/2818 (zqwwd3)
+    // https://github.com/titon/moon/issues/2818 (zqwwd3)
     mod timeout {
         use super::*;
 

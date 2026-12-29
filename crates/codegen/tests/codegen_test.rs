@@ -125,7 +125,7 @@ mod codegen {
             let env = Arc::new(MoonEnvironment::new_testing(sandbox.path()));
             let config = CodegenConfig {
                 templates: vec![TemplateLocator::Git {
-                    remote_url: "github.com/moonrepo/moon-configs.git".into(),
+                    remote_url: "github.com/titon/moon-configs.git".into(),
                     revision: "master".into(),
                 }],
             };
@@ -138,7 +138,7 @@ mod codegen {
                 env.templates_dir
                     .join("git")
                     .join("github.com")
-                    .join("moonrepo")
+                    .join("titon")
                     .join("moon-configs.git")
                     .exists()
             );
@@ -150,8 +150,7 @@ mod codegen {
             let env = Arc::new(MoonEnvironment::new_testing(sandbox.path()));
             let config = CodegenConfig {
                 templates: vec![TemplateLocator::Archive {
-                    url: "https://github.com/moonrepo/git-test/archive/refs/tags/test-tag.zip"
-                        .into(),
+                    url: "https://github.com/titon/git-test/archive/refs/tags/test-tag.zip".into(),
                 }],
             };
 
@@ -174,7 +173,7 @@ mod codegen {
             let env = Arc::new(MoonEnvironment::new_testing(sandbox.path()));
             let config = CodegenConfig {
                 templates: vec![TemplateLocator::Archive {
-                    url: "https://github.com/moonrepo/git-test/archive/refs/tags/test-tag.tar.gz"
+                    url: "https://github.com/titon/git-test/archive/refs/tags/test-tag.tar.gz"
                         .into(),
                 }],
             };
@@ -198,7 +197,7 @@ mod codegen {
             let env = Arc::new(MoonEnvironment::new_testing(sandbox.path()));
             let config = CodegenConfig {
                 templates: vec![TemplateLocator::Npm {
-                    package: "@moonrepo/cli".into(),
+                    package: "@titon/cli".into(),
                     version: Version::new(1, 0, 0),
                 }],
             };
@@ -210,7 +209,7 @@ mod codegen {
             assert!(
                 env.templates_dir
                     .join("npm")
-                    .join("moonrepo_cli")
+                    .join("titon_cli")
                     .join("1.0.0")
                     .exists()
             );

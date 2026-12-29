@@ -86,7 +86,7 @@ mod task_expander {
         );
     }
 
-    // https://github.com/moonrepo/moon/issues/2818 (rqk8s7)
+    // https://github.com/titon/moon/issues/2818 (rqk8s7)
     #[test]
     fn escapes_project_source_in_globs() {
         let sandbox = create_empty_sandbox();
@@ -1472,7 +1472,7 @@ mod task_expander {
             );
         }
 
-        // https://github.com/moonrepo/moon/issues/2818 (rqk8s7)
+        // https://github.com/titon/moon/issues/2818 (rqk8s7)
         #[test]
         fn keeps_escaped_dep_glob_outputs() {
             let sandbox = create_empty_sandbox();

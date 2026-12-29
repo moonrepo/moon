@@ -265,7 +265,7 @@ mod env_substitutor {
     }
 
     // `$_` is set by Bash to the program it runs
-    // https://github.com/moonrepo/moon/issues/2818 (f4a2p6)
+    // https://github.com/titon/moon/issues/2818 (f4a2p6)
     #[test]
     fn requires_a_letter_or_number_in_names() {
         let global = GlobalEnvBag::default();
@@ -293,7 +293,7 @@ mod env_substitutor {
 mod env_scanner {
     use super::*;
 
-    // https://github.com/moonrepo/moon/issues/2818 (f4a2p6)
+    // https://github.com/titon/moon/issues/2818 (f4a2p6)
     #[test]
     fn requires_a_letter_or_number_in_names() {
         let mut scanner = EnvScanner::default();

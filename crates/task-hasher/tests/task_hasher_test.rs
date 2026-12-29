@@ -538,8 +538,9 @@ mod task_hasher {
             let sandbox = create_sandbox("projects");
             sandbox.create_file(
                 ".moon/tasks/implicit.yml",
-                "implicitInputs: ['/lib/moon.yml', '/lib-extra/*.yml']\n",
+                "implicitInputs: ['/lib/moon.yml', '/lib-extra/*.yml', 'fixtures/**/*.yml']\n",
             );
+            sandbox.create_file("lib/fixtures/moon.yml", "");
             sandbox.create_file(
                 "lib/moon.yml",
                 "tasks:\n  check:\n    command: noop\n    inputs: ['$STAGE']\n",
@@ -558,7 +559,12 @@ mod task_hasher {
 
                 assert_eq!(
                     get_input_files(result.inputs),
-                    ["lib/index.ts", "lib/moon.yml", "lib-extra/moon.yml"],
+                    [
+                        "lib/fixtures/moon.yml",
+                        "lib/index.ts",
+                        "lib/moon.yml",
+                        "lib-extra/moon.yml"
+                    ],
                     "{label} strategy"
                 );
             }

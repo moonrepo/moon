@@ -3,7 +3,10 @@ use crate::task_hasher_error::TaskHasherError;
 use miette::IntoDiagnostic;
 use moon_app_context::AppContext;
 use moon_common::color;
-use moon_common::path::{PathExt, WorkspaceRelativePath, WorkspaceRelativePathBuf};
+use moon_common::path::{
+    PathExt, RelativeFrom, WorkspaceRelativePath, WorkspaceRelativePathBuf,
+    expand_to_workspace_relative_glob,
+};
 use moon_config::{HasherConfig, HasherWalkStrategy};
 use moon_env_var::GlobalEnvBag;
 use moon_hash::ContentHash;
@@ -225,9 +228,48 @@ impl<'task> TaskHasher<'task> {
         Ok(inputs)
     }
 
+    // Globs besides the default that can match within the project,
+    // so that the moon.* files they match are still hashed
+    fn create_explicit_globset(&self) -> miette::Result<Option<GlobSet<'_>>> {
+        if !self.task.state.default_inputs {
+            return Ok(None);
+        }
+
+        let workspace_root = &self.app_context.workspace_root;
+        let default_glob = expand_to_workspace_relative_glob(
+            RelativeFrom::Project(self.project.source.as_str()),
+            "**/*",
+        );
+
+        let globs = self
+            .task
+            .input_globs
+            .iter()
+            .filter(|(glob, params)| {
+                !params.affected_only
+                    && **glob != default_glob.path
+                    && !glob.as_str().starts_with('!')
+                    && partition_patterns(workspace_root, [*glob])
+                        .into_keys()
+                        .any(|dir| {
+                            dir.starts_with(&self.project.root)
+                                || self.project.root.starts_with(&dir)
+                        })
+            })
+            .map(|(glob, params)| params.get_glob(glob).as_str())
+            .collect::<Vec<_>>();
+
+        if globs.is_empty() {
+            return Ok(None);
+        }
+
+        Ok(Some(GlobSet::new(globs)?))
+    }
+
     fn is_valid_input_source(
         &self,
         sources_globset: &GlobSet,
+        explicit_globset: Option<&GlobSet>,
         workspace_relative_path: &WorkspaceRelativePath,
     ) -> bool {
         let is_file_input = self
@@ -244,7 +286,10 @@ impl<'task> TaskHasher<'task> {
                 || workspace_relative_path.starts_with(&self.project.source))
         {
             for ext in &self.app_context.config_exts {
-                if workspace_relative_path.ends_with(format!("moon.{ext}")) {
+                if workspace_relative_path.ends_with(format!("moon.{ext}"))
+                    && !explicit_globset
+                        .is_some_and(|globset| globset.matches(workspace_relative_path.as_str()))
+                {
                     return false;
                 }
             }
@@ -274,6 +319,7 @@ impl<'task> TaskHasher<'task> {
         let ignore = GlobSet::new_cached(&self.hasher_config.ignore_patterns)?;
         let ignore_missing = GlobSet::new_cached(&self.hasher_config.ignore_missing_patterns)?;
         let globset = self.task.create_globset_without_affected_only()?;
+        let explicit_globset = self.create_explicit_globset()?;
 
         // Inputs that are only used to determine affected status still filter,
         // so that a task with only those doesn't hash every changed file
@@ -284,7 +330,8 @@ impl<'task> TaskHasher<'task> {
         let files = paths
             .into_iter()
             .filter(|path| {
-                (!has_filters || self.is_valid_input_source(&globset, path))
+                (!has_filters
+                    || self.is_valid_input_source(&globset, explicit_globset.as_ref(), path))
                     && (explicit.contains_key(path) || !ignore.is_included(path.as_str()))
             })
             .collect::<Vec<_>>();

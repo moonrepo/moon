@@ -535,6 +535,8 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where a `moon.*` file wasn't hashed for a task with the default `**/*` input, when
+  the file is also an explicit input, like through `implicitInputs`, or is outside of the project.
 - Fixed an issue where environment variables in file group glob patterns were not expanded during
   task expansion. ([#2818](https://github.com/moonrepo/moon/issues/2818))
 - Fixed an issue where environment variable substitution treated empty variables as unset for

@@ -8,3 +8,7 @@ tasks:
     command: 'with-inputs'
     inputs:
       - 'local/*'
+  env-inputs:
+    command: 'env-inputs'
+    inputs:
+      - '$FOO'

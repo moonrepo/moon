@@ -12,7 +12,7 @@ fn create_git_test_sandbox(bare: bool) -> Sandbox {
     sandbox.run_git(|cmd| {
         cmd.args([
             "clone",
-            "https://github.com/moonrepo/git-test.git",
+            "https://github.com/titon/git-test.git",
             ".",
             "--recurse-submodules",
         ]);
@@ -245,7 +245,7 @@ mod git {
             );
             assert_eq!(
                 git.get_repository_slug().await.unwrap().as_str(),
-                "moonrepo/git-test"
+                "titon/git-test"
             );
             assert_eq!(git.get_repository_root().unwrap(), sandbox.path());
             assert_eq!(git.get_working_root().unwrap(), sandbox.path());
@@ -491,7 +491,7 @@ mod git {
             );
             assert_eq!(
                 git.get_repository_slug().await.unwrap().as_str(),
-                "moonrepo/git-test"
+                "titon/git-test"
             );
             assert_eq!(
                 git.get_repository_root().unwrap(),
@@ -590,7 +590,7 @@ mod git {
             sandbox.run_git(|cmd| {
                 cmd.args([
                     "clone",
-                    "https://github.com/moonrepo/git-test.git",
+                    "https://github.com/titon/git-test.git",
                     ".",
                     // No recurse submodules
                 ]);
@@ -691,7 +691,7 @@ mod git {
         }
     }
 
-    // https://github.com/moonrepo/moon/issues/2791
+    // https://github.com/titon/moon/issues/2791
     mod refs_and_remotes {
         use super::*;
 
@@ -782,17 +782,12 @@ mod git {
 
             run_git(
                 &sandbox,
-                &[
-                    "remote",
-                    "add",
-                    "origin",
-                    "git@github.com:moonrepo/moon.git",
-                ],
+                &["remote", "add", "origin", "git@github.com:titon/moon.git"],
             );
 
             assert_eq!(
                 load().get_repository_slug().await.unwrap(),
-                "moonrepo/moon".to_owned()
+                "titon/moon".to_owned()
             );
 
             // Not a slug, so the URL is used as-is

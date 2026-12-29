@@ -18,7 +18,7 @@ export default function Hero() {
 	const [version, setVersion] = useState('?.?.?');
 
 	useEffect(() => {
-		void fetch('https://raw.githubusercontent.com/moonrepo/proto/master/version')
+		void fetch('https://raw.githubusercontent.com/titon/proto/master/version')
 			.then((res) => res.text())
 			.then((text) => setVersion(text.trim()))
 			.catch(console.error);

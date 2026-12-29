@@ -86,7 +86,7 @@ mod augmented_command {
 
         // Setting up a toolchain is what puts its executables on disk, so a
         // toolchain that was merely declared in the workspace cannot be located.
-        // https://github.com/moonrepo/moon/issues/2691
+        // https://github.com/titon/moon/issues/2691
         #[tokio::test(flavor = "multi_thread")]
         async fn doesnt_locate_toolchains_that_have_not_been_setup() {
             let (_sandbox, mocker) = create_workspace();
@@ -205,7 +205,7 @@ mod augmented_command {
         }
     }
 
-    // https://github.com/moonrepo/moon/issues/2568
+    // https://github.com/titon/moon/issues/2568
     mod activate_environment {
         use super::*;
 
@@ -402,7 +402,7 @@ mod augmented_command {
         use super::*;
         use std::env;
 
-        // https://github.com/moonrepo/moon/issues/2818 (rqk8s7)
+        // https://github.com/titon/moon/issues/2818 (rqk8s7)
         #[tokio::test(flavor = "multi_thread")]
         async fn skips_paths_that_cant_be_joined_into_path() {
             let (sandbox, mocker) = create_workspace();
@@ -436,7 +436,7 @@ mod augmented_command {
 
         // A dependency's `bash` or `sh` bin in `node_modules/.bin`, which is added
         // to `PATH` by the JavaScript toolchain, must not replace the shell of the task.
-        // https://github.com/moonrepo/moon/issues/2818 (uqu850)
+        // https://github.com/titon/moon/issues/2818 (uqu850)
         async fn assert_isnt_replaced_by_a_shell_in_added_paths(shell: ShellType) {
             use std::os::unix::fs::PermissionsExt;
 

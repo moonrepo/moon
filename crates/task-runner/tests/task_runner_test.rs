@@ -1457,7 +1457,7 @@ mod task_runner {
 
         // Failed runs are never archived, so a failure of the previous run must
         // not prevent hydrating an archive of a run that passed
-        // https://github.com/moonrepo/moon/issues/2818 (dbr6wr)
+        // https://github.com/titon/moon/issues/2818 (dbr6wr)
         mod previous_run_failed {
             use super::*;
 

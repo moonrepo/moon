@@ -1,6 +1,6 @@
 {
   "name": "@titontech/moon-macos-arm64",
-  "version": "3.0.0-alpha.3",
+  "version": "3.0.0-alpha.4",
   "description": "macOS ARM64 (Silicon) binary for moon.",
   "keywords": [
     "moon",
@@ -19,7 +19,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/moonrepo/moon.git",
+    "url": "git+https://github.com/titon/moon.git",
     "directory": "packages/moon-macos-arm64"
   },
   "publishConfig": {

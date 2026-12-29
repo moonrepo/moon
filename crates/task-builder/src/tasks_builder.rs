@@ -440,7 +440,7 @@ impl<'proj> TasksBuilder<'proj> {
                 {
                     configured_inputs = 0;
                 } else {
-                    configured_inputs += inputs.len();
+                    configured_inputs += inputs.iter().filter(|input| !is_env_input(input)).count();
                 }
 
                 task.inputs = merge(
@@ -496,10 +496,13 @@ impl<'proj> TasksBuilder<'proj> {
             }
         }
 
+        // Environment variables are not a file source, so they do not replace the default inputs
+        let has_env_inputs_only = !task.inputs.is_empty() && task.inputs.iter().all(is_env_input);
+
         // Inputs are tricky, as they come from many sources. We need to ensure that user configured
         // inputs are handled explicitly, while globally inherited sources are handled implicitly.
-        if configured_inputs == 0 {
-            if has_configured_inputs {
+        if configured_inputs == 0 || has_env_inputs_only {
+            if has_configured_inputs && !has_env_inputs_only {
                 trace!(
                     task_target = target.as_str(),
                     "Task has explicitly disabled inputs",
@@ -512,7 +515,8 @@ impl<'proj> TasksBuilder<'proj> {
                     "Task is a root-level project in a monorepo, defaulting to no inputs",
                 );
 
-                state.empty_inputs = true;
+                // Environment variables would no longer affect the task
+                state.empty_inputs = !has_env_inputs_only;
             } else {
                 trace!(
                     task_target = target.as_str(),
@@ -526,8 +530,9 @@ impl<'proj> TasksBuilder<'proj> {
         } else if configured_inputs == 1
             && task
                 .inputs
-                .first()
-                .is_some_and(|first| first.as_str() == "**/*")
+                .iter()
+                .find(|input| !is_env_input(input))
+                .is_some_and(|input| input.as_str() == "**/*")
         {
             state.default_inputs = true;
         }
@@ -1260,6 +1265,10 @@ impl<'proj> TasksBuilder<'proj> {
 
         next_deps
     }
+}
+
+fn is_env_input(input: &Input) -> bool {
+    matches!(input, Input::EnvVar(_) | Input::EnvVarGlob(_))
 }
 
 fn default_unix_shell() -> TaskUnixShell {

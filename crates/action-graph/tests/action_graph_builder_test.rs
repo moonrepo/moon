@@ -2213,7 +2213,7 @@ mod action_graph_builder {
                 assert!(run_only_downstream_target(Depth::NONE).await.is_empty());
             }
 
-            // moonrepo/moon#2686: The affected depth only decides which of the
+            // titon/moon#2686: The affected depth only decides which of the
             // selected tasks are affected, and never adds tasks, so a task that is
             // affected through its dependency on the selected task isn't ran
             async fn run_publish(dependents: Depth) -> (ActionContext, Vec<String>) {
@@ -2992,7 +2992,7 @@ mod action_graph_builder {
                 }
             }
 
-            // moonrepo/moon#2685: `moon ci :deploy --no-dependencies`, where `c` depends
+            // titon/moon#2685: `moon ci :deploy --no-dependencies`, where `c` depends
             // on `b`, which depends on `a`, and only `b` has changed
             #[tokio::test(flavor = "multi_thread")]
             async fn links_affected_dependencies_when_skipping_dependencies() {

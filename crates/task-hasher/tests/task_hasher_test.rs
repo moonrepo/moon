@@ -90,7 +90,7 @@ mod task_hasher {
         );
     }
 
-    // https://github.com/moonrepo/moon/issues/2781
+    // https://github.com/titon/moon/issues/2781
     #[tokio::test(flavor = "multi_thread")]
     async fn matches_ignore_patterns_against_workspace_relative_paths() {
         let sandbox = create_sandbox("ignore-patterns");
@@ -508,6 +508,69 @@ mod task_hasher {
         }
 
         #[tokio::test(flavor = "multi_thread")]
+        async fn includes_default_inputs_with_env_var_inputs() {
+            let sandbox = create_sandbox("projects");
+            sandbox.create_file(
+                "lib/moon.yml",
+                "tasks:\n  check:\n    command: noop\n    inputs: ['$STAGE']\n",
+            );
+            sandbox.enable_git();
+
+            let (wg, app) = mock_workspace(sandbox.path()).await;
+            let (vcs_config, glob_config) = create_hasher_configs();
+            let project = wg.get_project("lib").unwrap();
+            let task = wg.get_task_from_project("lib", "check").unwrap();
+
+            // Without `moon.yml`, like a task without inputs
+            for (label, config) in [("vcs", vcs_config), ("glob", glob_config)] {
+                let result = generate_hash(&project, &task, &wg, &app, &config).await;
+
+                assert_eq!(
+                    get_input_files(result.inputs),
+                    ["lib/index.ts"],
+                    "{label} strategy"
+                );
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn includes_explicit_moon_config_with_default_inputs() {
+            let sandbox = create_sandbox("projects");
+            sandbox.create_file(
+                ".moon/tasks/implicit.yml",
+                "implicitInputs: ['/lib/moon.yml', '/lib-extra/*.yml', 'fixtures/**/*.yml']\n",
+            );
+            sandbox.create_file("lib/fixtures/moon.yml", "");
+            sandbox.create_file(
+                "lib/moon.yml",
+                "tasks:\n  check:\n    command: noop\n    inputs: ['$STAGE']\n",
+            );
+            sandbox.enable_git();
+
+            let (wg, app) = mock_workspace(sandbox.path()).await;
+            let (vcs_config, glob_config) = create_hasher_configs();
+            let project = wg.get_project("lib").unwrap();
+            let task = wg.get_task_from_project("lib", "check").unwrap();
+
+            assert!(task.state.default_inputs);
+
+            for (label, config) in [("vcs", vcs_config), ("glob", glob_config)] {
+                let result = generate_hash(&project, &task, &wg, &app, &config).await;
+
+                assert_eq!(
+                    get_input_files(result.inputs),
+                    [
+                        "lib/fixtures/moon.yml",
+                        "lib/index.ts",
+                        "lib/moon.yml",
+                        "lib-extra/moon.yml"
+                    ],
+                    "{label} strategy"
+                );
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
         #[should_panic(expected = "task_hasher::missing_input_file")]
         async fn errors_if_optional_false_and_file_missing() {
             let sandbox = create_sandbox("inputs");
@@ -682,7 +745,7 @@ mod task_hasher {
             }
         }
 
-        // https://github.com/moonrepo/moon/issues/2517
+        // https://github.com/titon/moon/issues/2517
         mod vcs_ignored {
             use super::*;
 
@@ -941,7 +1004,7 @@ mod task_hasher {
         // boundary. The VCS walk strategy used to filter the dependency's input
         // glob out via a raw string `starts_with`, silently dropping all of its
         // files from the hash. Both walk strategies must include them.
-        // See moonrepo/moon#2554.
+        // See titon/moon#2554.
         #[tokio::test(flavor = "multi_thread")]
         async fn can_include_dependency_with_prefixed_source_via_scope() {
             let sandbox = create_sandbox("projects");
@@ -996,7 +1059,7 @@ mod task_hasher {
             assert_eq!(get_input_files(result.inputs), expected);
         }
 
-        // https://github.com/moonrepo/moon/issues/2818 (rqk8s7)
+        // https://github.com/titon/moon/issues/2818 (rqk8s7)
         #[tokio::test(flavor = "multi_thread")]
         async fn includes_globs_in_a_project_with_glob_chars_in_its_source() {
             let sandbox = create_sandbox("projects");
@@ -1292,7 +1355,7 @@ mod task_hasher {
             hasher.serialize().unwrap().to_owned()
         }
 
-        // https://github.com/moonrepo/moon/issues/2818 (hjbima)
+        // https://github.com/titon/moon/issues/2818 (hjbima)
         #[tokio::test(flavor = "multi_thread")]
         async fn unset_and_empty_hash_differently() {
             let unset = serialize_input_env("MOON_HASHER_INPUT_ENV_A", None).await;
@@ -1308,7 +1371,7 @@ mod task_hasher {
         // Values may be secrets, and the fingerprint is persisted to
         // the local cache and uploaded to remote caches, so only a
         // hash of the value is stored.
-        // https://github.com/moonrepo/moon/issues/2876
+        // https://github.com/titon/moon/issues/2876
         #[tokio::test(flavor = "multi_thread")]
         async fn set_values_serialize_as_hashes() {
             let serialized = serialize_input_env("MOON_HASHER_INPUT_ENV_B", Some("value")).await;

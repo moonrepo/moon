@@ -538,7 +538,7 @@ mod task_hasher {
             let sandbox = create_sandbox("projects");
             sandbox.create_file(
                 ".moon/tasks/implicit.yml",
-                "implicitInputs: ['/external/moon.yml']\n",
+                "implicitInputs: ['/external/moon.yml', '/lib-extra/*.yml']\n",
             );
             sandbox.create_file(
                 "lib/moon.yml",
@@ -558,7 +558,7 @@ mod task_hasher {
 
                 assert_eq!(
                     get_input_files(result.inputs),
-                    ["external/moon.yml", "lib/index.ts"],
+                    ["external/moon.yml", "lib/index.ts", "lib-extra/moon.yml"],
                     "{label} strategy"
                 );
             }

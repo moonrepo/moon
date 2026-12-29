@@ -1902,7 +1902,7 @@ tasks:
             assert!(task.state.default_inputs);
             assert!(!task.state.empty_inputs);
 
-            // Explicit default, in any order
+            // Explicit default after an env var
             let task = tasks.get("env-default-inputs").unwrap();
 
             assert_eq!(
@@ -2005,7 +2005,6 @@ tasks:
             assert!(!task.state.default_inputs);
             assert!(!task.state.empty_inputs);
 
-            // Explicitly disabled
             let task = tasks.get("env-replace-empty").unwrap();
 
             assert_eq!(

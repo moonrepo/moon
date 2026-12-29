@@ -238,7 +238,11 @@ impl<'task> TaskHasher<'task> {
 
         // Don't invalidate existing hashes when moon.* changes
         // as we already hash the contents of each task!
-        if self.task.state.default_inputs && !is_file_input {
+        if self.task.state.default_inputs
+            && !is_file_input
+            && (self.task.state.root_level
+                || workspace_relative_path.starts_with(&self.project.source))
+        {
             for ext in &self.app_context.config_exts {
                 if workspace_relative_path.ends_with(format!("moon.{ext}")) {
                     return false;

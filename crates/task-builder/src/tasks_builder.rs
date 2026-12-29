@@ -496,11 +496,11 @@ impl<'proj> TasksBuilder<'proj> {
             }
         }
 
-        // Inputs are tricky, as they come from many sources. We need to ensure that user configured
-        // inputs are handled explicitly, while globally inherited sources are handled implicitly.
-        // Environment variables are not a file source, so they do not replace the default inputs.
+        // Environment variables are not a file source, so they do not replace the default inputs
         let has_env_inputs_only = !task.inputs.is_empty() && task.inputs.iter().all(is_env_input);
 
+        // Inputs are tricky, as they come from many sources. We need to ensure that user configured
+        // inputs are handled explicitly, while globally inherited sources are handled implicitly.
         if configured_inputs == 0 || has_env_inputs_only {
             if has_configured_inputs && !has_env_inputs_only {
                 trace!(

@@ -416,7 +416,7 @@ mod token_expander {
                 expander
                     .replace_variable(&task, Cow::Borrowed("$vcsRepository"))
                     .unwrap(),
-                "moonrepo/moon"
+                "titon/moon"
             );
             assert_eq!(
                 expander
@@ -772,7 +772,7 @@ mod token_expander {
         }
 
         // The project's path is escaped in globs, but not in arguments
-        // https://github.com/moonrepo/moon/issues/2818 (rqk8s7)
+        // https://github.com/titon/moon/issues/2818 (rqk8s7)
         #[test]
         fn doesnt_escape_project_source_in_paths() {
             let sandbox = create_empty_sandbox();
@@ -1624,7 +1624,7 @@ mod token_expander {
             );
         }
 
-        // https://github.com/moonrepo/moon/issues/2818
+        // https://github.com/titon/moon/issues/2818
         #[test]
         fn expands_env_var_globs_in_file_group_envs_and_group_funcs() {
             let sandbox = create_sandbox("file-group");
@@ -2074,7 +2074,7 @@ mod token_expander {
             );
         }
 
-        // https://github.com/moonrepo/moon/issues/2818 (f4a2p6)
+        // https://github.com/titon/moon/issues/2818 (f4a2p6)
         #[test]
         fn doesnt_convert_env_variables_of_only_underscores() {
             let sandbox = create_sandbox("file-group");

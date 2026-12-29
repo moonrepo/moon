@@ -97,7 +97,7 @@ mod action_pipeline {
         // dependents as soon as their dependencies have *completed*, so the
         // abort must be raised before the failed job is marked as completed,
         // otherwise the dependent slips through and runs against a broken
-        // environment (https://github.com/moonrepo/moon/issues/2653)
+        // environment (https://github.com/titon/moon/issues/2653)
         #[tokio::test(flavor = "multi_thread")]
         async fn doesnt_run_dependents_when_dependency_aborts() {
             let sandbox = create_sandbox("pipeline");

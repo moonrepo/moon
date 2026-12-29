@@ -5,7 +5,7 @@ edition = "2024"
 license = "MIT"
 description = "A project in moon."
 homepage = "https://titon.dev/moon"
-repository = "https://github.com/moonrepo/moon"
+repository = "https://github.com/titon/moon"
 publish = true
 
 [dependencies]

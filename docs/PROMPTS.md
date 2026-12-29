@@ -48,7 +48,7 @@ Make the following changes:
 - Add a new blog post to `website/blog` highlighting the new features, improvements, and any important changes in this version. The blog post should be engaging and informative, and should not reference bug fixes unless they are critical.
 - Update the documentation at `website/docs/proto` to reflect the changes in the new release. Include version labels for anything new.
 
-The proto repository can be found at `../proto` (`git@github.com:moonrepo/proto.git`). Compare the `develop-X.X` branch with the `master` branch to identify the differences and provide a clear overview of what users can expect from this release. If that branch no longer exists, compare against these commits: `<base hash>` and `<branch hash>`.
+The proto repository can be found at `../proto` (`git@github.com:titon/proto.git`). Compare the `develop-X.X` branch with the `master` branch to identify the differences and provide a clear overview of what users can expect from this release. If that branch no longer exists, compare against these commits: `<base hash>` and `<branch hash>`.
 
 Make sure to keep the tone engaging and informative, and consider other blog posts for its casual writing style.
 ```

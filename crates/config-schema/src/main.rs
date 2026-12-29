@@ -10,8 +10,8 @@ use std::process::Command;
 
 fn find_website_root(cwd: &Path) -> (PathBuf, bool) {
     for lookup in [
-        "../moonrepo/website/web",
         "../titon/website/web",
+        "../moonrepo/website/web",
         "../website/web",
     ] {
         let dir = cwd.join(lookup);

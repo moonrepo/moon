@@ -36,7 +36,7 @@ mod input_shape {
             );
         }
 
-        // https://github.com/moonrepo/moon/issues/2818 (f4a2p6)
+        // https://github.com/titon/moon/issues/2818 (f4a2p6)
         #[test]
         fn env_vars_require_a_letter_or_number() {
             assert_eq!(Input::parse("$_FOO").unwrap(), Input::EnvVar("_FOO".into()));

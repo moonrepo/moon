@@ -66,7 +66,7 @@ impl TaskLookup for MapTaskLookup {
 pub fn create_context(workspace_root: &Path) -> GraphExpanderContext {
     GraphExpanderContext {
         vcs_branch: Arc::new(String::from("master")),
-        vcs_repository: Arc::new(String::from("moonrepo/moon")),
+        vcs_repository: Arc::new(String::from("titon/moon")),
         vcs_revision: Arc::new(String::from("abcd1234")),
         working_dir: workspace_root.to_path_buf(),
         workspace_root: workspace_root.to_path_buf(),

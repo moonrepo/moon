@@ -65,7 +65,7 @@ pub fn find_debug_locator_with_fallback(name: &str, version: &str) -> PluginLoca
         env::var("MOON_BUILTIN_REGISTRY_NAMESPACE")
             .ok()
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "moonrepo".to_string())
+            .unwrap_or_else(|| "titon".to_string())
     });
 
     let use_urls = *URL_CACHE.get_or_init(|| bool_var("MOON_PLUGINS_USE_URL_DIST"));
@@ -74,7 +74,7 @@ pub fn find_debug_locator_with_fallback(name: &str, version: &str) -> PluginLoca
         if use_urls {
             PluginLocator::Url(Box::new(UrlLocator {
                 url: format!(
-                    "https://github.com/moonrepo/plugins/releases/download/{name}-v{version}/{name}.wasm"
+                    "https://github.com/titon/plugins/releases/download/{name}-v{version}/{name}.wasm"
                 ),
             }))
         } else {

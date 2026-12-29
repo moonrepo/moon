@@ -2,11 +2,86 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
     <id>https://moonrepo.dev/blog</id>
     <title>moonrepo Blog</title>
-    <updated>2026-12-21T00:00:00.000Z</updated>
+    <updated>2026-12-28T00:00:00.000Z</updated>
     <generator>https://github.com/jpmonette/feed</generator>
     <link rel="alternate" href="https://moonrepo.dev/blog"/>
     <subtitle>moonrepo Blog</subtitle>
     <icon>https://moonrepo.dev/img/favicon.svg</icon>
+    <entry>
+        <title type="html"><![CDATA[moonrepo GitHub organization has been renamed to titon (in progress)]]></title>
+        <id>https://moonrepo.dev/blog/titon-github-rename</id>
+        <link href="https://moonrepo.dev/blog/titon-github-rename"/>
+        <updated>2026-12-28T00:00:00.000Z</updated>
+        <summary type="html"><![CDATA[As part of our move from moonrepo to Titon, our GitHub organization is now]]></summary>
+        <content type="html"><![CDATA[<p>As part of <a class="" href="https://moonrepo.dev/blog/titon">our move from moonrepo to Titon</a>, our GitHub organization is now
+<a href="https://github.com/titon" target="_blank" rel="noopener noreferrer" class="">titon</a>. Repository links and Git remotes that use the old name
+redirect to the new one, but downloads of our built-in plugins don't, and that has broken Moon and
+Proto for some of you.</p>
+<p>If you're here because of a "Not authorized" error, skip ahead to <a href="https://moonrepo.dev/blog/titon-github-rename#how-do-i-fix-it" class="">how to fix it</a>.
+The rest of this post covers what has been renamed so far, and what you should update.</p>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="completed">Completed<a href="https://moonrepo.dev/blog/titon-github-rename#completed" class="hash-link" aria-label="Direct link to Completed" title="Direct link to Completed" translate="no">​</a></h2>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="renamed-organization-and-repositories">Renamed organization and repositories<a href="https://moonrepo.dev/blog/titon-github-rename#renamed-organization-and-repositories" class="hash-link" aria-label="Direct link to Renamed organization and repositories" title="Direct link to Renamed organization and repositories" translate="no">​</a></h3>
+<p>The <code>moonrepo</code> organization is now <a href="https://github.com/titon" target="_blank" rel="noopener noreferrer" class=""><code>titon</code></a>, and all of our repositories
+moved with it. For example, <code>moonrepo/moon</code> is now <a href="https://github.com/titon/moon" target="_blank" rel="noopener noreferrer" class=""><code>titon/moon</code></a>, and
+<code>moonrepo/proto</code> is now <a href="https://github.com/titon/proto" target="_blank" rel="noopener noreferrer" class=""><code>titon/proto</code></a>.</p>
+<p>GitHub redirects the old repository URLs, so existing links, release downloads, and Git remotes keep
+working. We still suggest updating them when you can. If you have a clone of one of our repositories,
+point it to the new URL:</p>
+<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ </span><span class="token function" style="color:#ff94ff;font-weight:bold">git</span><span class="token plain"> remote set-url origin https://github.com/titon/moon.git</span><br></div></code></pre></div></div>
+<p>If you're working from a fork, <code>origin</code> is most likely your own repository, so update the remote that
+points to ours instead (typically <code>upstream</code>).</p>
+<p>Don't rely on redirects for GitHub Actions, though. Workflows with the old names were still running
+when we wrote this, but GitHub
+<a href="https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository" target="_blank" rel="noopener noreferrer" class="">doesn't support redirects</a>
+for actions in a renamed repository, so switch to the <a href="https://moonrepo.dev/blog/titon-github-rename#renamed-actions" class="">new names</a> below.</p>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="renamed-actions">Renamed actions<a href="https://moonrepo.dev/blog/titon-github-rename#renamed-actions" class="hash-link" aria-label="Direct link to Renamed actions" title="Direct link to Renamed actions" translate="no">​</a></h3>
+<p>The following actions have been renamed:</p>
+<ul>
+<li class=""><code>moonrepo/setup-rust</code> -&gt; <code>titon/setup-rust</code></li>
+<li class=""><code>moonrepo/setup-toolchain</code> -&gt; <code>titon/setup-toolchain</code></li>
+<li class=""><code>moonrepo/build-wasm-plugin</code> -&gt; <code>titon/build-wasm-plugin</code></li>
+<li class=""><code>moonrepo/run-report-action</code> -&gt; <code>titon/moon-run-report</code> (new name and requires <code>@v2</code>)</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_tleR" id="in-progress">In progress<a href="https://moonrepo.dev/blog/titon-github-rename#in-progress" class="hash-link" aria-label="Direct link to In progress" title="Direct link to In progress" translate="no">​</a></h2>
+<h3 class="anchor anchorTargetStickyNavbar_tleR" id="built-in-moonrepo-plugins-fail-to-download-after-our-rename">Built-in <code>moonrepo</code> plugins fail to download after our rename<a href="https://moonrepo.dev/blog/titon-github-rename#built-in-moonrepo-plugins-fail-to-download-after-our-rename" class="hash-link" aria-label="Direct link to built-in-moonrepo-plugins-fail-to-download-after-our-rename" title="Direct link to built-in-moonrepo-plugins-fail-to-download-after-our-rename" translate="no">​</a></h3>
+<p>GitHub redirects
+renamed repositories, but not container images (we didn't realize this till after the rename), and that's how Moon and Proto download their
+built-in plugins. As a result, anything that requests a plugin from <code>ghcr.io/moonrepo</code> now fails:</p>
+<div class="language-text codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-text codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">Failed to load plugin from ghcr.io/moonrepo/node_toolchain:1.0.5 registry.</span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">Not authorized</span><br></div></code></pre></div></div>
+<p>We're sorry about this. We said the rename needed nothing from you, and we got that wrong.</p>
+<h4 class="anchor anchorTargetStickyNavbar_tleR" id="am-i-affected">Am I affected?<a href="https://moonrepo.dev/blog/titon-github-rename#am-i-affected" class="hash-link" aria-label="Direct link to Am I affected?" title="Direct link to Am I affected?" translate="no">​</a></h4>
+<table><thead><tr><th>Tool</th><th>Affected versions</th></tr></thead><tbody><tr><td>Moon</td><td>2.3.1 and later</td></tr><tr><td>Proto</td><td>0.57.0 - 0.65.2</td></tr></tbody></table>
+<p>CI and new machines are hit first, as they start with an empty plugin cache. A machine that has
+already downloaded its plugins may keep working until that cache expires or is cleaned.</p>
+<h4 class="anchor anchorTargetStickyNavbar_tleR" id="how-do-i-fix-it">How do I fix it?<a href="https://moonrepo.dev/blog/titon-github-rename#how-do-i-fix-it" class="hash-link" aria-label="Direct link to How do I fix it?" title="Direct link to How do I fix it?" translate="no">​</a></h4>
+<p><strong>Using Proto?</strong> Upgrade to v0.65.3. The upgrade itself needs a plugin, so set this variable when
+running it:</p>
+<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ </span><span class="token assign-left variable" style="color:#fef9c3">PROTO_PLUGINS_USE_URL_DIST</span><span class="token operator" style="color:#b7a9f9">=</span><span class="token plain">true proto upgrade</span><br></div></code></pre></div></div>
+<p><strong>Using Moon or can't upgrade Proto?</strong> Set these environment variables, in CI and locally:</p>
+<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token assign-left variable" style="color:#fef9c3">MOON_PLUGINS_USE_URL_DIST</span><span class="token operator" style="color:#b7a9f9">=</span><span class="token plain">true</span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token assign-left variable" style="color:#fef9c3">PROTO_PLUGINS_USE_URL_DIST</span><span class="token operator" style="color:#b7a9f9">=</span><span class="token plain">true</span><br></div></code></pre></div></div>
+<p>This downloads the same plugin versions from GitHub releases instead. It works in Moon v2.3.1+ and
+Proto v0.57.2+. If you're on Proto v0.57.0 or v0.57.1, reinstall with the latest version.</p>
+<p><strong>Want to keep using ghcr.io?</strong> On Moon v2.5.6+ and Proto v0.58.2+, point to the new organization:</p>
+<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token assign-left variable" style="color:#fef9c3">MOON_BUILTIN_REGISTRY_NAMESPACE</span><span class="token operator" style="color:#b7a9f9">=</span><span class="token plain">titon</span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token assign-left variable" style="color:#fef9c3">PROTO_BUILTIN_REGISTRY_NAMESPACE</span><span class="token operator" style="color:#b7a9f9">=</span><span class="token plain">titon</span><br></div></code></pre></div></div>
+<p><strong>Referencing our images directly?</strong> Replace <code>ghcr.io/moonrepo</code> with <code>ghcr.io/titon</code> in your
+configuration. The image names and versions are the same.</p>
+<h4 class="anchor anchorTargetStickyNavbar_tleR" id="why-not-restore-the-old-images">Why not restore the old images?<a href="https://moonrepo.dev/blog/titon-github-rename#why-not-restore-the-old-images" class="hash-link" aria-label="Direct link to Why not restore the old images?" title="Direct link to Why not restore the old images?" translate="no">​</a></h4>
+<p>We tried. When an organization is renamed, GitHub
+<a href="https://docs.github.com/en/organizations/managing-organization-settings/renaming-an-organization" target="_blank" rel="noopener noreferrer" class="">permanently retires</a>
+the old name of any public image with more than 5,000 downloads, so that nobody else can claim it.
+That applies to 36 of our 42 plugins, and to us as well: publishing them again is rejected.</p>
+<p>We're asking GitHub to restore or redirect the old names, but can't promise that they will.</p>
+<h4 class="anchor anchorTargetStickyNavbar_tleR" id="whats-next">What's next?<a href="https://moonrepo.dev/blog/titon-github-rename#whats-next" class="hash-link" aria-label="Direct link to What's next?" title="Direct link to What's next?" translate="no">​</a></h4>
+<p>A Moon release that uses the new location by default is on the way. Once you've upgraded, you can
+remove these variables.</p>]]></content>
+        <author>
+            <name>Miles Johnson</name>
+            <uri>https://github.com/milesj</uri>
+        </author>
+        <category label="titon" term="titon"/>
+        <category label="rename" term="rename"/>
+        <category label="github" term="github"/>
+    </entry>
     <entry>
         <title type="html"><![CDATA[moonrepo is now Titon - titon.dev]]></title>
         <id>https://moonrepo.dev/blog/titon</id>
@@ -3095,65 +3170,6 @@ Because this is incomplete, Python is currently not supported in the v2 alpha.</
             <uri>https://github.com/milesj</uri>
         </author>
         <category label="beta" term="beta"/>
-        <category label="major" term="major"/>
-        <category label="release" term="release"/>
-        <category label="v2" term="v2"/>
-    </entry>
-    <entry>
-        <title type="html"><![CDATA[Alpha release of moon v2 now available!]]></title>
-        <id>https://moonrepo.dev/blog/moon-v2-alpha</id>
-        <link href="https://moonrepo.dev/blog/moon-v2-alpha"/>
-        <updated>2026-01-01T00:00:00.000Z</updated>
-        <summary type="html"><![CDATA[After months of hard work, we are excited to announce the alpha release of moon v2! This major]]></summary>
-        <content type="html"><![CDATA[<p>After months of hard work, we are excited to announce the alpha release of moon v2! This major
-release brings a host of new features, improvements, and breaking changes that we believe will
-greatly enhance your experience with moon.</p>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="how-to-use">How to use<a href="https://moonrepo.dev/blog/moon-v2-alpha#how-to-use" class="hash-link" aria-label="Direct link to How to use" title="Direct link to How to use" translate="no">​</a></h2>
-<p>You can install the alpha with proto (&gt;= 0.54.1), or download it directly from the
-<a href="https://github.com/moonrepo/moon/releases/tag/v2.0.0-alpha.2" target="_blank" rel="noopener noreferrer" class="">GitHub release page</a>.</p>
-<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token plain">$ proto </span><span class="token function" style="color:#ff94ff;font-weight:bold">install</span><span class="token plain"> moon </span><span class="token number" style="color:#94dded">2.0</span><span class="token plain">.0-alpha.3</span><br></div></code></pre></div></div>
-<p>Alternatively, you can try using the new experimental shell install scripts. Be warned that these
-haven't been tested thoroughly yet!</p>
-<div class="language-shell codeBlockContainer_mQmQ theme-code-block" style="--prism-background-color:#00080f;--prism-color:#e5e9f1"><div class="codeBlockContent_t_Hd"><pre tabindex="0" class="prism-code language-shell codeBlock_RMoD thin-scrollbar" style="background-color:#00080f;color:#e5e9f1"><code class="codeBlockLines_AclH"><div class="token-line" style="color:#e5e9f1"><span class="token comment" style="color:#97a1af;font-style:italic"># Unix</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token function" style="color:#ff94ff;font-weight:bold">curl</span><span class="token plain"> </span><span class="token parameter variable" style="color:#fef9c3">--proto</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">'=https'</span><span class="token plain"> </span><span class="token parameter variable" style="color:#fef9c3">--tlsv1.2</span><span class="token plain"> </span><span class="token parameter variable" style="color:#fef9c3">-LsSf</span><span class="token plain"> https://github.com/moonrepo/moon/releases/download/v2.0.0-alpha.2/moon_cli-installer.sh </span><span class="token operator" style="color:#b7a9f9">|</span><span class="token plain"> </span><span class="token function" style="color:#ff94ff;font-weight:bold">sh</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain"></span><span class="token comment" style="color:#97a1af;font-style:italic"># Windows</span><span class="token plain"></span><br></div><div class="token-line" style="color:#e5e9f1"><span class="token plain">powershell </span><span class="token parameter variable" style="color:#fef9c3">-ExecutionPolicy</span><span class="token plain"> Bypass </span><span class="token parameter variable" style="color:#fef9c3">-c</span><span class="token plain"> </span><span class="token string" style="color:#c9e166">"irm https://github.com/moonrepo/moon/releases/download/v2.0.0-alpha.2/moon_cli-installer.ps1 | iex"</span><br></div></code></pre></div></div>
-<blockquote>
-<p>The existing shell install script and npm packages have not been updated for v2 yet.</p>
-</blockquote>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="breaking-changes">Breaking changes<a href="https://moonrepo.dev/blog/moon-v2-alpha#breaking-changes" class="hash-link" aria-label="Direct link to Breaking changes" title="Direct link to Breaking changes" translate="no">​</a></h2>
-<p>Since this is our first major release after v1, there are quite a few breaking changes, far too many
-to list here! Please refer to the <a class="" href="https://moonrepo.dev/docs/migrate/2.0">official migration guide</a> for a comprehensive
-list of breaking changes and how to address them.</p>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="new-features">New features<a href="https://moonrepo.dev/blog/moon-v2-alpha#new-features" class="hash-link" aria-label="Direct link to New features" title="Direct link to New features" translate="no">​</a></h2>
-<p>This wouldn't be a major release without some exciting new features! Here are some of the
-highlights:</p>
-<ul>
-<li class="">New and improved CLI commands</li>
-<li class="">New configuration formats</li>
-<li class="">Toolchain and extension WASM plugins</li>
-<li class="">Default projects</li>
-<li class="">Config based task inheritance</li>
-<li class="">Reworked env var handling</li>
-<li class="">And much more!</li>
-</ul>
-<p>For a in-depth look at all the new features and improvements, check out the
-<a class="" href="https://moonrepo.dev/blog/moon-v2.0">official v2 blog post</a>, which has not been published yet (still a work in
-progress).</p>
-<h2 class="anchor anchorTargetStickyNavbar_tleR" id="work-in-a-progress">Work in a progress<a href="https://moonrepo.dev/blog/moon-v2-alpha#work-in-a-progress" class="hash-link" aria-label="Direct link to Work in a progress" title="Direct link to Work in a progress" translate="no">​</a></h2>
-<p>Before we stabilize v2, there are still some features and improvements we want to make. Here are
-some of the things we are currently working on:</p>
-<ul>
-<li class="">Rewriting the <a href="https://github.com/moonrepo/plugins/pull/101" target="_blank" rel="noopener noreferrer" class="">Python toolchain</a> as a WASM plugin.
-Because this is incomplete, Python is currently not supported in the v2 alpha.</li>
-<li class="">Updating the <code>@moonrepo/cli</code> npm package with the new distribution format. Because of this, the
-npm package is not yet published.</li>
-<li class="">Removing the auto-escaping/quoting from task arguments. This is a source of much confusion, and is
-only exacerbated by the differences between shells.</li>
-<li class="">Auditing open issues and PRs to see what else needs to be done before the stable release.</li>
-</ul>]]></content>
-        <author>
-            <name>Miles Johnson</name>
-            <uri>https://github.com/milesj</uri>
-        </author>
-        <category label="alpha" term="alpha"/>
         <category label="major" term="major"/>
         <category label="release" term="release"/>
         <category label="v2" term="v2"/>

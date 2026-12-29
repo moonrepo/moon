@@ -44087,7 +44087,7 @@ moon is still moon, proto is still proto, and there's nothing you need to do tod
 
   <iframe
     className="rounded-lg"
-    style={{ width: 600, height: 337}}
+    style={{ width: 600, height: 337 }}
     src="https://www.youtube-nocookie.com/embed/SWWunZ7AnA4"
     title="moonrepo is now Titon!"
     loading="lazy"
@@ -44197,6 +44197,119 @@ Have a look around [titon.dev](https://titon.dev)! If something is missing, conf
 us know on [Discord](https://discord.gg/qCh9MEynv2), or
 [open an issue](https://github.com/moonrepo/website/issues). And if you've been with us since the
 moonrepo days, thank you. We're excited to keep building with you as Titon!
+
+---
+
+## moonrepo GitHub organization has been renamed to titon (in progress)
+
+As part of [our move from moonrepo to Titon](/blog/titon), our GitHub organization is now
+[titon](https://github.com/titon). Repository links and Git remotes that use the old name
+redirect to the new one, but downloads of our built-in plugins don't, and that has broken Moon and
+Proto for some of you.
+
+If you're here because of a "Not authorized" error, skip ahead to [how to fix it](#how-do-i-fix-it).
+The rest of this post covers what has been renamed so far, and what you should update.
+
+## Completed
+
+### Renamed organization and repositories
+
+The `moonrepo` organization is now [`titon`](https://github.com/titon), and all of our repositories
+moved with it. For example, `moonrepo/moon` is now [`titon/moon`](https://github.com/titon/moon), and
+`moonrepo/proto` is now [`titon/proto`](https://github.com/titon/proto).
+
+GitHub redirects the old repository URLs, so existing links, release downloads, and Git remotes keep
+working. We still suggest updating them when you can. If you have a clone of one of our repositories,
+point it to the new URL:
+
+```shell
+$ git remote set-url origin https://github.com/titon/moon.git
+```
+
+If you're working from a fork, `origin` is most likely your own repository, so update the remote that
+points to ours instead (typically `upstream`).
+
+Don't rely on redirects for GitHub Actions, though. Workflows with the old names were still running
+when we wrote this, but GitHub
+[doesn't support redirects](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)
+for actions in a renamed repository, so switch to the [new names](#renamed-actions) below.
+
+### Renamed actions
+
+The following actions have been renamed:
+
+- `moonrepo/setup-rust` -> `titon/setup-rust`
+- `moonrepo/setup-toolchain` -> `titon/setup-toolchain`
+- `moonrepo/build-wasm-plugin` -> `titon/build-wasm-plugin`
+- `moonrepo/run-report-action` -> `titon/moon-run-report` (new name and requires `@v2`)
+
+## In progress
+
+### Built-in `moonrepo` plugins fail to download after our rename
+
+GitHub redirects
+renamed repositories, but not container images (we didn't realize this till after the rename), and that's how Moon and Proto download their
+built-in plugins. As a result, anything that requests a plugin from `ghcr.io/moonrepo` now fails:
+
+```
+Failed to load plugin from ghcr.io/moonrepo/node_toolchain:1.0.5 registry.
+Not authorized
+```
+
+We're sorry about this. We said the rename needed nothing from you, and we got that wrong.
+
+#### Am I affected?
+
+| Tool  | Affected versions |
+| ----- | ----------------- |
+| Moon  | 2.3.1 and later   |
+| Proto | 0.57.0 - 0.65.2   |
+
+CI and new machines are hit first, as they start with an empty plugin cache. A machine that has
+already downloaded its plugins may keep working until that cache expires or is cleaned.
+
+#### How do I fix it?
+
+**Using Proto?** Upgrade to v0.65.3. The upgrade itself needs a plugin, so set this variable when
+running it:
+
+```shell
+$ PROTO_PLUGINS_USE_URL_DIST=true proto upgrade
+```
+
+**Using Moon or can't upgrade Proto?** Set these environment variables, in CI and locally:
+
+```shell
+MOON_PLUGINS_USE_URL_DIST=true
+PROTO_PLUGINS_USE_URL_DIST=true
+```
+
+This downloads the same plugin versions from GitHub releases instead. It works in Moon v2.3.1+ and
+Proto v0.57.2+. If you're on Proto v0.57.0 or v0.57.1, reinstall with the latest version.
+
+**Want to keep using ghcr.io?** On Moon v2.5.6+ and Proto v0.58.2+, point to the new organization:
+
+```shell
+MOON_BUILTIN_REGISTRY_NAMESPACE=titon
+PROTO_BUILTIN_REGISTRY_NAMESPACE=titon
+```
+
+**Referencing our images directly?** Replace `ghcr.io/moonrepo` with `ghcr.io/titon` in your
+configuration. The image names and versions are the same.
+
+#### Why not restore the old images?
+
+We tried. When an organization is renamed, GitHub
+[permanently retires](https://docs.github.com/en/organizations/managing-organization-settings/renaming-an-organization)
+the old name of any public image with more than 5,000 downloads, so that nobody else can claim it.
+That applies to 36 of our 42 plugins, and to us as well: publishing them again is rejected.
+
+We're asking GitHub to restore or redirect the old names, but can't promise that they will.
+
+#### What's next?
+
+A Moon release that uses the new location by default is on the way. Once you've upgraded, you can
+remove these variables.
 
 ---
 

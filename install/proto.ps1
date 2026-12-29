@@ -24,9 +24,9 @@ ForEach ($Arg in $Args){
 }
 
 $DownloadUrl = if ($Version -eq "latest") {
-  "https://github.com/moonrepo/proto/releases/latest/download/${Target}.zip"
+  "https://github.com/titon/proto/releases/latest/download/${Target}.zip"
 } else {
-  "https://github.com/moonrepo/proto/releases/download/v${Version}/${Target}.zip"
+  "https://github.com/titon/proto/releases/download/v${Version}/${Target}.zip"
 }
 
 $HomeDir = if ($env:PROTO_HOME) {
@@ -56,9 +56,9 @@ $GitHubToken = if ($env:PROTO_GITHUB_TOKEN) { $env:PROTO_GITHUB_TOKEN } else { $
 # download the asset through the API to avoid unauthenticated rate limits.
 if ($GitHubToken) {
   $ReleaseUrl = if ($Version -eq "latest") {
-    "https://api.github.com/repos/moonrepo/proto/releases/latest"
+    "https://api.github.com/repos/titon/proto/releases/latest"
   } else {
-    "https://api.github.com/repos/moonrepo/proto/releases/tags/v${Version}"
+    "https://api.github.com/repos/titon/proto/releases/tags/v${Version}"
   }
 
   try {

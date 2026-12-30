@@ -24,6 +24,14 @@ lto = true
 opt-level = "z"
 panic = "abort"
 strip = "debuginfo"
+trim-paths = "object"
+
+[profile.fast-release]
+inherits = "release"
+opt-level = 2
+codegen-units = 256
+lto = false
+incremental = true
 
 [profile.dist]
 inherits = "release"

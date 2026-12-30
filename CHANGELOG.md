@@ -540,6 +540,8 @@
 
 - Fixed an issue where environment variables substituted inside `.env` files were not included in
   task hashes. ([#2818](https://github.com/moonrepo/moon/issues/2818))
+- Fixed an issue where timed-out task requirement and fingerprint checks succeeded instead of
+  failing. ([#2818](https://github.com/moonrepo/moon/issues/2818))
 - Fixed an issue where environment variables in `envFile` paths were substituted before joining the
   project source path. ([#2818](https://github.com/moonrepo/moon/issues/2818))
 - Fixed an issue where a `moon.*` file wasn't hashed for a task with the default `**/*` input, when

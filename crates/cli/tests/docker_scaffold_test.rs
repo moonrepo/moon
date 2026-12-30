@@ -146,7 +146,7 @@ mod docker_scaffold {
         }
 
         #[test]
-        fn applies_exclusions_from_the_project_root() {
+        fn applies_exclusions_to_nested_globs() {
             let sandbox = create_moon_sandbox("docker");
 
             sandbox.create_file("scaffold/sub/keep.txt", "");
@@ -157,7 +157,7 @@ mod docker_scaffold {
                 r#"
 docker:
   scaffold:
-    sourcesPhaseGlobs: ['sub/**/*', '.git/**/*', '!/sub/skip.txt']
+    sourcesPhaseGlobs: ['sub/**/*', '.git/**/*', '!**/sub/skip.txt']
 "#,
             );
 

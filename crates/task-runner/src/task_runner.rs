@@ -495,51 +495,63 @@ impl<'task> TaskRunner<'task> {
                 return Err(error);
             }
 
+            let timed_out = check_result.attempt.status == ActionStatus::TimedOut;
+
             self.operations.push(check_result.attempt);
 
-            if let Some(output) = check_result.output {
-                // If the check failed, we should fail with a descriptive error
-                if !output.success() {
-                    return Err(TaskRunnerError::FingerprintCheckFailed {
+            let Some(output) = check_result.output else {
+                if timed_out {
+                    return Err(TaskRunnerError::FingerprintCheckTimedOut {
                         target: self.task.target.clone(),
                         script: check_result.check.get_script().into(),
-                        error: Box::new(output.to_error("<fingerprint>", true)),
                     }
                     .into());
                 }
 
-                // Otherwise extract and filter the output
-                let mut info = output.to_info();
+                continue;
+            };
 
-                if let TaskCheck::Fingerprint(check) = &check_result.check {
-                    match check.hash {
-                        TaskCheckFingerprint::Enabled(state) => {
-                            // Don't hash anything if disabled!
-                            if !state {
-                                continue;
-                            }
-                        }
-                        TaskCheckFingerprint::ExitCode => {
-                            info.stderr = None;
-                            info.stdout = None;
-                        }
-                        TaskCheckFingerprint::Stderr => {
-                            info.exit_code = None;
-                            info.stdout = None;
-                        }
-                        TaskCheckFingerprint::Stdout => {
-                            info.exit_code = None;
-                            info.stderr = None;
-                        }
-                    };
-                } else {
-                    unreachable!();
+            // If the check failed, we should fail with a descriptive error
+            if !output.success() {
+                return Err(TaskRunnerError::FingerprintCheckFailed {
+                    target: self.task.target.clone(),
+                    script: check_result.check.get_script().into(),
+                    error: Box::new(output.to_error("<fingerprint>", true)),
                 }
-
-                fingerprint
-                    .checks
-                    .insert(check_result.check.get_script().into(), info);
+                .into());
             }
+
+            // Otherwise extract and filter the output
+            let mut info = output.to_info();
+
+            if let TaskCheck::Fingerprint(check) = &check_result.check {
+                match check.hash {
+                    TaskCheckFingerprint::Enabled(state) => {
+                        // Don't hash anything if disabled!
+                        if !state {
+                            continue;
+                        }
+                    }
+                    TaskCheckFingerprint::ExitCode => {
+                        info.stderr = None;
+                        info.stdout = None;
+                    }
+                    TaskCheckFingerprint::Stderr => {
+                        info.exit_code = None;
+                        info.stdout = None;
+                    }
+                    TaskCheckFingerprint::Stdout => {
+                        info.exit_code = None;
+                        info.stderr = None;
+                    }
+                };
+            } else {
+                unreachable!();
+            }
+
+            fingerprint
+                .checks
+                .insert(check_result.check.get_script().into(), info);
         }
 
         if !fingerprint.checks.is_empty() {
@@ -712,6 +724,8 @@ impl<'task> TaskRunner<'task> {
                 return Err(error);
             }
 
+            let timed_out = check_result.attempt.status == ActionStatus::TimedOut;
+
             self.operations.push(check_result.attempt);
 
             match check_result.check {
@@ -753,15 +767,23 @@ impl<'task> TaskRunner<'task> {
                         "Checking requirement"
                     );
 
-                    if let Some(output) = check_result.output
-                        && !output.success()
-                    {
-                        return Err(TaskRunnerError::RequirementCheckFailed {
-                            target: self.task.target.clone(),
-                            script: requirement.script,
-                            error: Box::new(output.to_error("<requirement>", true)),
+                    match check_result.output {
+                        Some(output) if !output.success() => {
+                            return Err(TaskRunnerError::RequirementCheckFailed {
+                                target: self.task.target.clone(),
+                                script: requirement.script,
+                                error: Box::new(output.to_error("<requirement>", true)),
+                            }
+                            .into());
                         }
-                        .into());
+                        None if timed_out => {
+                            return Err(TaskRunnerError::RequirementCheckTimedOut {
+                                target: self.task.target.clone(),
+                                script: requirement.script,
+                            }
+                            .into());
+                        }
+                        _ => {}
                     }
                 }
                 TaskCheck::Fingerprint(_) => {

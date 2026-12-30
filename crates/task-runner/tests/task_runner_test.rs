@@ -339,6 +339,109 @@ mod task_runner {
                 );
             }
 
+            // https://github.com/moonrepo/moon/issues/2818
+            #[tokio::test(flavor = "multi_thread")]
+            async fn errors_on_timed_out_requirement() {
+                let container = TaskRunnerContainer::new_os("runner", "success").await;
+                container.sandbox.enable_git();
+                let mut task = container.task.as_ref().to_owned();
+                task.options.timeout = Some(1);
+                task.checks
+                    .push(TaskCheck::Requirement(TaskCheckRequirementConfig {
+                        script: if cfg!(windows) {
+                            "Start-Sleep -Seconds 5"
+                        } else {
+                            "sleep 5"
+                        }
+                        .into(),
+                    }));
+                let task = std::sync::Arc::new(task);
+                let mut runner = TaskRunner::new(
+                    &container.app_context,
+                    &container.layout_graph,
+                    &container.project,
+                    &task,
+                    None,
+                )
+                .unwrap();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                let result = runner.run(&context, &node).await.unwrap();
+
+                assert!(
+                    result
+                        .operations
+                        .iter()
+                        .any(|op| op.status == ActionStatus::TimedOut),
+                    "expected TimedOut operation, got: {:?}",
+                    result.operations
+                );
+                assert!(
+                    result.error.is_some(),
+                    "expected requirement timeout error, got Ok"
+                );
+                let err = result.error.unwrap().to_string();
+                assert!(
+                    err.contains("requirement check") && err.contains("timed out"),
+                    "expected requirement timeout error, got: {err}"
+                );
+            }
+
+            // https://github.com/moonrepo/moon/issues/2818
+            #[tokio::test(flavor = "multi_thread")]
+            async fn errors_on_timed_out_fingerprint() {
+                let container = TaskRunnerContainer::new_os("runner", "success").await;
+                container.sandbox.enable_git();
+                let mut task = container.task.as_ref().to_owned();
+                task.options.timeout = Some(1);
+                task.checks
+                    .push(TaskCheck::Fingerprint(TaskCheckFingerprintConfig {
+                        script: if cfg!(windows) {
+                            "Start-Sleep -Seconds 5"
+                        } else {
+                            "sleep 5"
+                        }
+                        .into(),
+                        hash: TaskCheckFingerprint::default(),
+                    }));
+                let task = std::sync::Arc::new(task);
+                let mut runner = TaskRunner::new(
+                    &container.app_context,
+                    &container.layout_graph,
+                    &container.project,
+                    &task,
+                    None,
+                )
+                .unwrap();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                let result = runner.run(&context, &node).await.unwrap();
+
+                assert!(
+                    result
+                        .operations
+                        .iter()
+                        .any(|op| op.status == ActionStatus::TimedOut),
+                    "expected TimedOut operation, got: {:?}",
+                    result.operations
+                );
+                assert!(
+                    result.hash.is_none(),
+                    "expected no hash on timed-out fingerprint check"
+                );
+                assert!(
+                    result.error.is_some(),
+                    "expected fingerprint timeout error, got Ok"
+                );
+                let err = result.error.unwrap().to_string();
+                assert!(
+                    err.contains("fingerprint check") && err.contains("timed out"),
+                    "expected fingerprint timeout error, got: {err}"
+                );
+            }
+
             #[tokio::test(flavor = "multi_thread")]
             async fn dep_with_conditional_skip_allows_downstream() {
                 let container = TaskRunnerContainer::new("runner", "has-deps").await;

@@ -5,7 +5,7 @@ edition = "2024"
 license = "MIT"
 description = "Utilities for testing moon WASM plugins."
 homepage = "https://titon.dev/moon"
-repository = "https://github.com/moonrepo/moon"
+repository = "https://github.com/titon/moon"
 publish = true
 
 [package.metadata.docs.rs]

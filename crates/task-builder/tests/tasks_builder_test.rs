@@ -1438,7 +1438,7 @@ tasks:
         }
     }
 
-    // https://github.com/moonrepo/moon/issues/2818 (zqwwd3)
+    // https://github.com/titon/moon/issues/2818 (zqwwd3)
     mod timeout {
         use super::*;
 
@@ -1798,6 +1798,22 @@ tasks:
             );
             assert!(!task.state.empty_inputs);
             assert!(task.state.root_level);
+
+            // Still affected by the env var
+            let task = tasks.get("env-inputs").unwrap();
+
+            assert_eq!(
+                task.inputs,
+                vec![
+                    Input::EnvVar("FOO".into()),
+                    Input::Glob(stub_glob_input(
+                        "/.moon/{extensions,toolchains}.{yml,yaml,jsonc,json,pkl,hcl,toml}"
+                    )),
+                ]
+            );
+            assert!(!task.state.default_inputs);
+            assert!(!task.state.empty_inputs);
+            assert!(task.state.root_level);
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -1845,6 +1861,160 @@ tasks:
             );
             assert!(!task.state.empty_inputs);
             assert!(task.state.root_level);
+
+            let task = tasks.get("env-inputs").unwrap();
+
+            assert_eq!(
+                task.inputs,
+                vec![
+                    Input::EnvVar("FOO".into()),
+                    Input::Glob(stub_glob_input("**/*")),
+                    Input::Glob(stub_glob_input(
+                        "/.moon/{extensions,toolchains}.{yml,yaml,jsonc,json,pkl,hcl,toml}"
+                    )),
+                ]
+            );
+            assert!(task.state.default_inputs);
+            assert!(!task.state.empty_inputs);
+            assert!(task.state.root_level);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn keeps_default_inputs_with_env_var_inputs() {
+            let sandbox = create_sandbox("builder");
+            let container = TasksBuilderContainer::new(sandbox.path());
+
+            let tasks = container.build_tasks("inputs").await;
+
+            let task = tasks.get("env-inputs").unwrap();
+
+            assert_eq!(
+                task.inputs,
+                vec![
+                    Input::EnvVar("FOO".into()),
+                    Input::EnvVarGlob("BAR_*".into()),
+                    Input::Glob(stub_glob_input("**/*")),
+                    Input::Glob(stub_glob_input(
+                        "/.moon/{extensions,toolchains}.{yml,yaml,jsonc,json,pkl,hcl,toml}"
+                    )),
+                ]
+            );
+            assert!(task.state.default_inputs);
+            assert!(!task.state.empty_inputs);
+
+            // Explicit default after an env var
+            let task = tasks.get("env-default-inputs").unwrap();
+
+            assert_eq!(
+                task.inputs,
+                vec![
+                    Input::EnvVar("FOO".into()),
+                    Input::Glob(stub_glob_input("**/*")),
+                    Input::Glob(stub_glob_input(
+                        "/.moon/{extensions,toolchains}.{yml,yaml,jsonc,json,pkl,hcl,toml}"
+                    )),
+                ]
+            );
+            assert!(task.state.default_inputs);
+            assert!(!task.state.empty_inputs);
+
+            // Replaced files with an env var
+            let task = tasks.get("env-replace").unwrap();
+
+            assert_eq!(
+                task.inputs,
+                vec![
+                    Input::EnvVar("FOO".into()),
+                    Input::Glob(stub_glob_input("**/*")),
+                    Input::Glob(stub_glob_input(
+                        "/.moon/{extensions,toolchains}.{yml,yaml,jsonc,json,pkl,hcl,toml}"
+                    )),
+                ]
+            );
+            assert!(task.state.default_inputs);
+            assert!(!task.state.empty_inputs);
+
+            // Preserved env vars over files
+            let task = tasks.get("env-preserve").unwrap();
+
+            assert_eq!(
+                task.inputs,
+                vec![
+                    Input::EnvVar("FOO".into()),
+                    Input::EnvVarGlob("BAR_*".into()),
+                    Input::Glob(stub_glob_input("**/*")),
+                    Input::Glob(stub_glob_input(
+                        "/.moon/{extensions,toolchains}.{yml,yaml,jsonc,json,pkl,hcl,toml}"
+                    )),
+                ]
+            );
+            assert!(task.state.default_inputs);
+            assert!(!task.state.empty_inputs);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn doesnt_inject_default_inputs_with_env_var_and_other_inputs() {
+            let sandbox = create_sandbox("builder");
+            let container = TasksBuilderContainer::new(sandbox.path());
+
+            let tasks = container.build_tasks("inputs").await;
+
+            let task = tasks.get("env-with-inputs").unwrap();
+
+            assert_eq!(
+                task.inputs,
+                vec![
+                    Input::EnvVar("FOO".into()),
+                    Input::Glob(stub_glob_input("local/*")),
+                    Input::Glob(stub_glob_input(
+                        "/.moon/{extensions,toolchains}.{yml,yaml,jsonc,json,pkl,hcl,toml}"
+                    )),
+                ]
+            );
+            assert!(!task.state.default_inputs);
+            assert!(!task.state.empty_inputs);
+
+            // Appended to inherited files
+            let task = tasks.get("env-append").unwrap();
+
+            assert_eq!(
+                task.inputs,
+                vec![
+                    Input::Glob(stub_glob_input("local/*")),
+                    Input::EnvVar("FOO".into()),
+                    Input::Glob(stub_glob_input(
+                        "/.moon/{extensions,toolchains}.{yml,yaml,jsonc,json,pkl,hcl,toml}"
+                    )),
+                ]
+            );
+            assert!(!task.state.default_inputs);
+            assert!(!task.state.empty_inputs);
+
+            // Env vars from a file group are an explicit source
+            let task = tasks.get("env-group-inputs").unwrap();
+
+            assert_eq!(
+                task.inputs,
+                vec![
+                    Input::TokenFunc("@envs(vars)".into()),
+                    Input::Glob(stub_glob_input(
+                        "/.moon/{extensions,toolchains}.{yml,yaml,jsonc,json,pkl,hcl,toml}"
+                    )),
+                ]
+            );
+            assert!(!task.state.default_inputs);
+            assert!(!task.state.empty_inputs);
+
+            let task = tasks.get("env-replace-empty").unwrap();
+
+            assert_eq!(
+                task.inputs,
+                vec![Input::Glob(stub_glob_input(
+                    "/.moon/{extensions,toolchains}.{yml,yaml,jsonc,json,pkl,hcl,toml}"
+                )),]
+            );
+            assert!(!task.state.default_inputs);
+            assert!(task.state.empty_inputs);
         }
 
         #[tokio::test(flavor = "multi_thread")]

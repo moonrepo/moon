@@ -35,7 +35,7 @@ export default function FooterLayout({ links, copyright }: FooterLayoutProps) {
 					</Text>
 
 					<div className="flex space-x-2">
-						<Link href="https://github.com/moonrepo">
+						<Link href="https://github.com/titon">
 							<span className="sr-only">GitHub</span>
 							<Icon icon="carbon:logo-github" />
 						</Link>

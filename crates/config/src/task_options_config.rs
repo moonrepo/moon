@@ -144,6 +144,14 @@ config_enum!(
             #[setting(required, validate = validate::not_empty)]
             name: String,
         },
+        /// A file system lock that only allows 1 concurrent holder,
+        /// across all moon processes running in the repository,
+        /// including its other worktrees.
+        GlobalFile {
+            /// Unique name of the lock.
+            #[setting(required, validate = validate::not_empty)]
+            name: String,
+        },
         /// An in-memory mutex lock that only allows 1 concurrent holder,
         /// within the current moon process.
         Mutex {
@@ -169,6 +177,7 @@ impl TaskOptionLock {
     pub fn get_name(&self) -> &str {
         match self {
             Self::File { name } => name,
+            Self::GlobalFile { name } => name,
             Self::Mutex { name } => name,
             Self::Semaphore { name, .. } => name,
         }
@@ -177,6 +186,7 @@ impl TaskOptionLock {
     pub fn get_type(&self) -> &str {
         match self {
             Self::File { .. } => "file",
+            Self::GlobalFile { .. } => "global-file",
             Self::Mutex { .. } => "mutex",
             Self::Semaphore { .. } => "semaphore",
         }

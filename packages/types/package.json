@@ -1,6 +1,6 @@
 {
   "name": "@titontech/moon-types",
-  "version": "3.0.0-alpha.3",
+  "version": "3.0.0-alpha.4",
   "type": "commonjs",
   "description": "TypeScript types for moon and related packages.",
   "keywords": [
@@ -15,7 +15,7 @@
   "types": "./cjs/index.d.cts",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/moonrepo/moon.git",
+    "url": "git+https://github.com/titon/moon.git",
     "directory": "packages/types"
   },
   "files": [

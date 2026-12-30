@@ -1457,7 +1457,7 @@ mod task_runner {
 
         // Failed runs are never archived, so a failure of the previous run must
         // not prevent hydrating an archive of a run that passed
-        // https://github.com/moonrepo/moon/issues/2818 (dbr6wr)
+        // https://github.com/titon/moon/issues/2818 (dbr6wr)
         mod previous_run_failed {
             use super::*;
 
@@ -2151,6 +2151,12 @@ mod task_runner {
                         },
                     ),
                     (
+                        "with-lock-global-file",
+                        TaskOptionLock::GlobalFile {
+                            name: "lock".into(),
+                        },
+                    ),
+                    (
                         "with-lock-mutex",
                         TaskOptionLock::Mutex {
                             name: "lock".into(),
@@ -2210,6 +2216,28 @@ mod task_runner {
             }
 
             #[tokio::test(flavor = "multi_thread")]
+            async fn removes_the_global_file_once_released() {
+                let container =
+                    TaskRunnerContainer::new_os("runner", "with-lock-global-file").await;
+                container.sandbox.enable_git();
+
+                let mut runner = container.create_runner();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                setup_exec_state(&mut runner);
+
+                runner.execute(&context, &node).await.unwrap();
+
+                let cache_engine = &container.app_context.cache_engine;
+                let path = cache_engine.get_global_lock_path("task-lock").unwrap();
+
+                assert_ne!(path, cache_engine.get_lock_path("task-lock"));
+                assert!(path.parent().unwrap().exists());
+                assert!(!path.exists());
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
             async fn runs_while_a_semaphore_has_permits() {
                 let container = TaskRunnerContainer::new_os("runner", "with-lock-semaphore").await;
                 container.sandbox.enable_git();
@@ -2244,8 +2272,8 @@ mod task_runner {
 
             // Locks are unique per type, name, and permits, so a lock that's
             // fully held doesn't block a task whose lock differs in any of them
-            async fn runs_while_another_lock_is_held(other: TaskOptionLock) {
-                let container = TaskRunnerContainer::new_os("runner", "with-lock-semaphore").await;
+            async fn runs_while_another_lock_is_held(task_id: &str, other: TaskOptionLock) {
+                let container = TaskRunnerContainer::new_os("runner", task_id).await;
                 container.sandbox.enable_git();
 
                 let mut runner = container.create_runner();
@@ -2270,6 +2298,8 @@ mod task_runner {
                     };
                 }
 
+                assert!(!guards.is_empty());
+
                 tokio::time::timeout(
                     std::time::Duration::from_secs(60),
                     runner.execute(&context, &node),
@@ -2287,23 +2317,40 @@ mod task_runner {
 
             #[tokio::test(flavor = "multi_thread")]
             async fn doesnt_share_with_another_type() {
-                runs_while_another_lock_is_held(TaskOptionLock::Mutex {
-                    name: "lock".into(),
-                })
+                runs_while_another_lock_is_held(
+                    "with-lock-semaphore",
+                    TaskOptionLock::Mutex {
+                        name: "lock".into(),
+                    },
+                )
                 .await;
             }
 
             #[tokio::test(flavor = "multi_thread")]
             async fn doesnt_share_with_other_permits() {
-                runs_while_another_lock_is_held(semaphore(5)).await;
+                runs_while_another_lock_is_held("with-lock-semaphore", semaphore(5)).await;
             }
 
             #[tokio::test(flavor = "multi_thread")]
             async fn doesnt_share_with_another_name() {
-                runs_while_another_lock_is_held(TaskOptionLock::Semaphore {
-                    name: "other".into(),
-                    permits: 2,
-                })
+                runs_while_another_lock_is_held(
+                    "with-lock-semaphore",
+                    TaskOptionLock::Semaphore {
+                        name: "other".into(),
+                        permits: 2,
+                    },
+                )
+                .await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn doesnt_share_a_file_with_a_global_file() {
+                runs_while_another_lock_is_held(
+                    "with-lock-file",
+                    TaskOptionLock::GlobalFile {
+                        name: "lock".into(),
+                    },
+                )
                 .await;
             }
         }

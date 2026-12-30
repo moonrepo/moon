@@ -16,7 +16,7 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    proto.url = "github:moonrepo/proto/fe6534feddb1aec1695b4d6843dbdd0ae74a92b7";
+    proto.url = "github:titon/proto/fe6534feddb1aec1695b4d6843dbdd0ae74a92b7";
   };
 
   outputs =
@@ -142,8 +142,8 @@
               meta = with pkgs.lib; {
                 description = "A monorepo build system and task runner for the web ecosystem";
                 mainProgram = "moon";
-                homepage = "https://github.com/moonrepo/moon";
-                changelog = "https://github.com/moonrepo/moon/releases/tag/v${moonVersion}";
+                homepage = "https://github.com/titon/moon";
+                changelog = "https://github.com/titon/moon/releases/tag/v${moonVersion}";
                 license = licenses.mit;
                 maintainers = [ ];
                 platforms = platforms.linux ++ [ "aarch64-darwin" ];

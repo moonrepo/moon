@@ -253,7 +253,7 @@ const sidebars: SidebarsConfig = {
 		{
 			type: 'link',
 			label: 'Changelog',
-			href: 'https://github.com/moonrepo/moon/releases',
+			href: 'https://github.com/titon/moon/releases',
 		},
 	],
 
@@ -419,7 +419,7 @@ const sidebars: SidebarsConfig = {
 		{
 			type: 'link',
 			label: 'Changelog',
-			href: 'https://github.com/moonrepo/proto/releases',
+			href: 'https://github.com/titon/proto/releases',
 		},
 	],
 };

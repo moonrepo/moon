@@ -9,7 +9,7 @@
 // propagates as a fatal error, causing moon to exit 1 mid-task with
 // `Error: console::write_failed`.
 //
-// See: moonrepo/moon#2465 and the EAGAIN follow-up. starbase's console
+// See: titon/moon#2465 and the EAGAIN follow-up. starbase's console
 // writer was patched separately to retry on `WouldBlock`, but moon
 // prints from many writers (`println!`, panic hook, `tracing`,
 // `miette`, third-party crates) that we can't audit individually.

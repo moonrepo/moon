@@ -40,7 +40,7 @@ jobs:
       - uses: arduino/setup-protoc@v3
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: moonrepo/setup-rust@v1
+      - uses: titon/setup-rust@v1
         with:
           cache-base: '^(master|develop-)'
       - run: cargo run -- --color --log debug ci --base ${{ github.base_ref || 'master' }}
@@ -49,14 +49,14 @@ jobs:
           MOON_DEBUG_REMOTE: true
           MOON_DEBUG_PROCESS_ENV: true
           RUST_BACKTRACE: '1'
-      - uses: moonrepo/run-report-action@v1
+      - uses: titon/moon-run-report@v2
         if: success() || failure()
         with:
           access-token: ${{ secrets.GITHUB_TOKEN }}
           matrix: ${{ toJSON(matrix) }}
   docker:
     # Supports both names while the GitHub organization is being renamed
-    if: ${{ (github.repository == 'moonrepo/moon' || github.repository == 'titon/moon') &&
+    if: ${{ github.repository == 'titon/moon' &&
       (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork) }}
     name: Docker
     # Older required for Docker libc
@@ -70,7 +70,7 @@ jobs:
       - uses: arduino/setup-protoc@v3
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: moonrepo/setup-rust@v1
+      - uses: titon/setup-rust@v1
         with:
           cache: false
       - run: cargo build

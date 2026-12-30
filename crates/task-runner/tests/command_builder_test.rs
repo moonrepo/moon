@@ -1068,7 +1068,7 @@ mod command_builder {
             assert_eq!(get_args(&command), vec!["arg", "--opt", "./input.txt"]);
         }
 
-        // https://github.com/moonrepo/moon/issues/2517
+        // https://github.com/titon/moon/issues/2517
         mod vcs_ignored_inputs {
             use super::*;
 

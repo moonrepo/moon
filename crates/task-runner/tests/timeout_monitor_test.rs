@@ -3,7 +3,7 @@ use std::time::Duration;
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
-// https://github.com/moonrepo/moon/issues/2818 (zqwwd3)
+// https://github.com/titon/moon/issues/2818 (zqwwd3)
 mod monitor_timeout {
     use super::*;
 

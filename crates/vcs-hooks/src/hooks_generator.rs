@@ -304,7 +304,7 @@ impl<'app> HooksGenerator<'app> {
         for command in commands {
             contents.push(command);
 
-            // https://github.com/moonrepo/moon/issues/1761
+            // https://github.com/titon/moon/issues/1761
             if !self.is_bash_format() {
                 contents.extend([
                     "",

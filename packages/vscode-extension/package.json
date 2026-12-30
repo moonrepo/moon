@@ -18,7 +18,8 @@
     "system",
     "console",
     "projects",
-    "tasks"
+    "tasks",
+    "titon"
   ],
   "engines": {
     "vscode": "^1.140.0"
@@ -28,12 +29,12 @@
     "Other"
   ],
   "sponsor": {
-    "url": "https://github.com/moonrepo/moon"
+    "url": "https://github.com/titon/moon"
   },
-  "homepage": "git+https://github.com/moonrepo/moon.git/tree/master/packages/vscode-extension",
+  "homepage": "git+https://github.com/titon/moon.git/tree/master/packages/vscode-extension",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/moonrepo/moon.git",
+    "url": "git+https://github.com/titon/moon.git",
     "directory": "packages/vscode-extension"
   },
   "scripts": {

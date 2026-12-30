@@ -271,7 +271,7 @@ mod file_group {
         }
     }
 
-    // https://github.com/moonrepo/moon/issues/2818 (rqk8s7)
+    // https://github.com/titon/moon/issues/2818 (rqk8s7)
     mod escaped_globs {
         use super::*;
 

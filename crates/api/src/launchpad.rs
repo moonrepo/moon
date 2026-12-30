@@ -209,7 +209,7 @@ impl Launchpad {
         }
 
         let request = self
-            .create_request("https://launch.moonrepo.app/moon/toolchain_usage")?
+            .create_request("https://registry.titon.dev/moon/toolchain_usage")?
             .json(&ToolchainUsage { toolchains });
 
         let _response = request.send().await.into_diagnostic()?;

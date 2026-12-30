@@ -8,6 +8,7 @@ use moon_config::{
     DependencyScope, HasherOptimization, ProjectConfig, TaskDependencyCacheStrategy,
     UnresolvedVersionSpec, VersionSpec,
 };
+use moon_env_var::DotEnvVars;
 use moon_hash::{ContentHasher, fingerprint};
 use moon_layout_graph::LayoutGraph;
 use moon_pdk_api::{
@@ -31,7 +32,7 @@ pub async fn hash_common_task_contents(
     task: &Task,
     node: &ActionNode,
     hasher: &mut ContentHasher,
-) -> miette::Result<()> {
+) -> miette::Result<Option<DotEnvVars>> {
     let mut task_hasher = TaskHasher::new(
         app_context,
         project,
@@ -80,9 +81,11 @@ pub async fn hash_common_task_contents(
         task_hasher.hash_env(&inner.env);
     }
 
+    let env_files = task_hasher.env_files.take();
+
     hasher.hash_content(task_hasher.hash())?;
 
-    Ok(())
+    Ok(env_files)
 }
 
 /// Returns the value a dep contributes to the consumer task's hash, based on

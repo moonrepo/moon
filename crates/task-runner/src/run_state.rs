@@ -2,6 +2,7 @@ use moon_action::Operation;
 use moon_action_context::TargetState;
 use moon_app_context::AppContext;
 use moon_cache_item::cache_item;
+use moon_env_var::DotEnvVars;
 use moon_hash::Digest;
 use moon_task::Task;
 
@@ -20,6 +21,9 @@ pub struct TaskRunState {
     /// The digest of our internal fingerprint. This is separate from the action
     /// digest as this implementation is not Bazel compatible.
     pub digest: Digest,
+
+    /// Parsed `.env` file variables from hashing, reused by `CommandBuilder`.
+    pub env_files: Option<DotEnvVars>,
 
     /// The last operation that was executed.
     pub operation: Operation,

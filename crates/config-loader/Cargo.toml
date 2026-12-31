@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 moon_common = { path = "../common" }
 moon_config = { path = "../config" }
-hcl-rs = "0.20.2"
+hcl-rs = "0.21.0"
 miette = { workspace = true }
 proto_core = { workspace = true }
 rustc-hash = { workspace = true }

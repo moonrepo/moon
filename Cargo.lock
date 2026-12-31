@@ -3683,7 +3683,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "675bbb3c820f47a80c9daec05ba0c4ac8130270f2e49e07d5db42a6ffcc397fd"
 dependencies = [
  "fnv",
- "hcl-primitives 0.3.0",
+ "hcl-primitives",
  "pratt",
  "vecmap-rs",
  "winnow 1.0.5",
@@ -3691,9 +3691,9 @@ dependencies = [
 
 [[package]]
 name = "hcl-primitives"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37bbcd941c0f474bc54d3a4db7ebe06875caf985f69fc1a4f773685f36940d2f"
+checksum = "24432d85eb2e6c1b73ba1062ecbbc7e3d7d22b7e5dcd6c5e555e61f09eb12cd4"
 dependencies = [
  "compact_str 0.10.0",
  "itoa",
@@ -3703,25 +3703,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "hcl-primitives"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24432d85eb2e6c1b73ba1062ecbbc7e3d7d22b7e5dcd6c5e555e61f09eb12cd4"
-dependencies = [
- "itoa",
- "ryu",
- "serde",
- "unicode-ident",
-]
-
-[[package]]
 name = "hcl-rs"
-version = "0.20.4"
+version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "302a90b0bde3e1de26046ee6e3c0adf4447ebd88a1af608be02565ab0dd9b851"
+checksum = "7490b26aebd37d6c8d99594c801dfcbac4ed564de1a2ee5911e5cc2268729860"
 dependencies = [
  "hcl-edit",
- "hcl-primitives 0.2.1",
+ "hcl-primitives",
  "indexmap",
  "itoa",
  "serde",

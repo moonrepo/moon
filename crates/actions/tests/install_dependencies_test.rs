@@ -71,6 +71,27 @@ async fn run_toolchain_action(
     run_toolchain_action_with_layout(ws, toolchain_id, context, LayoutGraph::default()).await
 }
 
+async fn run_node_action(
+    ws: &WorkspaceMocker,
+    node: InstallDependenciesNode,
+    context: ActionContext,
+) -> (Action, ActionStatus) {
+    let mut action = Action::default();
+
+    let status = install_dependencies(
+        &mut action,
+        context.into(),
+        ws.mock_app_context().into(),
+        ws.mock_workspace_graph().await.into(),
+        Arc::new(LayoutGraph::default()),
+        &node,
+    )
+    .await
+    .unwrap();
+
+    (action, status)
+}
+
 async fn run_toolchain_action_with_layout(
     ws: &WorkspaceMocker,
     toolchain_id: &str,
@@ -685,5 +706,256 @@ mod install_dependencies {
             assert_eq!(status, ActionStatus::Skipped);
             assert_eq!(count_execs(&action), 0);
         }
+    }
+
+    // Committed manifest edits and shallow checkouts have an empty
+    // `changed_files` list, so manifests must still be hashed even when the
+    // root lockfile didn't change (e.g. pnpm `gitBranchLockfile: true`), and
+    // per-manifest dependencies must be distinguished across workspace members.
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn installs_when_manifest_changes_without_changed_files() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file("tc.lock", "v1");
+        sandbox.create_file("tc.cfg", "dep b ^1.0.0\n");
+        sandbox.create_file("packages/a/tc.cfg", "name a\n");
+        sandbox.create_file("packages/b/tc.cfg", "name b\n");
+
+        let ws = create_installed_workspace(&sandbox, "tc-tier2", vec![]);
+        let workspace_node = || InstallDependenciesNode {
+            members: Some(vec!["packages/*".into()]),
+            owner_project_id: None,
+            project_id: None,
+            root: WorkspaceRelativePathBuf::default(),
+            toolchain_id: Id::raw("tc-tier2"),
+        };
+
+        // Initial install with empty `changed_files`
+        let (_, status) = run_node_action(&ws, workspace_node(), ActionContext::default()).await;
+        assert_eq!(status, installed_status());
+
+        // Repeat with unchanged manifests and lockfile: skips
+        let (_, status) = run_node_action(&ws, workspace_node(), ActionContext::default()).await;
+        assert_eq!(status, ActionStatus::Skipped);
+
+        // Add `dep b ^1.0.0` to member `packages/a` (already present in root
+        // `tc.cfg`) without updating `tc.lock` or passing `changed_files`
+        sandbox.create_file("packages/a/tc.cfg", "name a\ndep b ^1.0.0\n");
+
+        let (_, status) = run_node_action(&ws, workspace_node(), ActionContext::default()).await;
+        assert_eq!(status, installed_status());
+
+        // Repeat after installing the edited member manifest: skips
+        let (_, status) = run_node_action(&ws, workspace_node(), ActionContext::default()).await;
+        assert_eq!(status, ActionStatus::Skipped);
+
+        // Edit root manifest dependency with empty `changed_files`: installs
+        sandbox.create_file("tc.cfg", "dep b ^2.0.0\n");
+
+        let (_, status) = run_node_action(&ws, workspace_node(), ActionContext::default()).await;
+        assert_eq!(status, installed_status());
+    }
+
+    // Unchanged manifests reuse their cached parsed dependencies without
+    // calling `parse_manifest` again, and non-dependency manifest edits do not
+    // trigger a redundant install.
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn skips_non_dependency_manifest_edits_and_caches_parsed_manifests() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file("tc.lock", "v1");
+        sandbox.create_file("tc.cfg", "name root\ndep a ^1.0.0\n");
+
+        let ws = create_installed_workspace(
+            &sandbox,
+            "tc-tier2",
+            vec![("tc-tier2.testRecordInputs", JsonValue::Bool(true))],
+        );
+        let parse_dir = sandbox
+            .path()
+            .join(".moon/cache/tcInputs/tc-tier2/parse_manifest");
+
+        // First run parses the manifest and installs
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, installed_status());
+
+        if is_ci() {
+            return;
+        }
+
+        assert!(parse_dir.exists());
+        fs::remove_dir_all(&parse_dir).unwrap();
+
+        // Second run with unchanged manifest skips without re-parsing
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, ActionStatus::Skipped);
+        assert!(!parse_dir.exists());
+
+        // Non-dependency manifest edit re-parses, sees identical dependencies,
+        // and still skips install
+        sandbox.create_file("tc.cfg", "name root-renamed\ndep a ^1.0.0\n");
+
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, ActionStatus::Skipped);
+        assert!(parse_dir.exists());
+    }
+
+    // Switching from branch A -> branch B -> branch A must install again when
+    // returning to A, even though A's fingerprint was previously stored.
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn installs_when_switching_back_to_previous_lockfile() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file("tc.lock", "branch-a");
+
+        let ws = create_installed_workspace(&sandbox, "tc-tier2", vec![]);
+
+        let mut statuses = vec![];
+
+        for lockfile in ["branch-a", "branch-a", "branch-b", "branch-a", "branch-a"] {
+            sandbox.create_file("tc.lock", lockfile);
+
+            let (_, status) = run_action(&ws).await;
+            statuses.push(status);
+        }
+
+        assert_eq!(
+            statuses,
+            [
+                installed_status(),
+                ActionStatus::Skipped,
+                installed_status(),
+                installed_status(),
+                ActionStatus::Skipped,
+            ]
+        );
+    }
+
+    // Pre-install and post-install fingerprints both match the latest install
+    // on the same branch, but switching to another branch and back invalidates
+    // both and installs again.
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn installs_when_switching_back_after_lockfile_rewrite() {
+        let (sandbox, ws) = create_workspace();
+        let ws = with_plugin_config(ws, "testInstallWritesLockfile", JsonValue::Bool(true));
+
+        // Branch A initial install (rewrites `tc.lock` -> post-install state)
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, ActionStatus::Passed);
+
+        sandbox.create_file("vendor/dep/manifest", "");
+
+        // Same branch post-install fingerprint skips
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, ActionStatus::Skipped);
+
+        // Same branch pre-install fingerprint also skips (for waiting processes)
+        sandbox.create_file("tc.lock", "v1");
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, ActionStatus::Skipped);
+
+        // Switch to branch B: installs and rewrites `tc.lock`
+        sandbox.create_file("tc.lock", "v2");
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, installed_status());
+
+        // Switch back to branch A (`v1`): must install again
+        sandbox.create_file("tc.lock", "v1");
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, installed_status());
+    }
+
+    // Independent roots track their last installed fingerprint separately:
+    // installing or switching in root B must not invalidate root A.
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn tracks_last_installed_fingerprint_independently_per_root() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file("packages/a/tc.lock", "a-v1");
+        sandbox.create_file("packages/a/vendor/dep/manifest", "");
+        sandbox.create_file("packages/b/tc.lock", "b-v1");
+        sandbox.create_file("packages/b/vendor/dep/manifest", "");
+
+        let ws = create_installed_workspace(&sandbox, "tc-tier2", vec![]);
+
+        let node_for = |root: &str| InstallDependenciesNode {
+            members: None,
+            owner_project_id: None,
+            project_id: None,
+            root: WorkspaceRelativePathBuf::from(root),
+            toolchain_id: Id::raw("tc-tier2"),
+        };
+
+        // Install both roots initially
+        let (_, status) =
+            run_node_action(&ws, node_for("packages/a"), ActionContext::default()).await;
+        assert_eq!(status, installed_status());
+
+        let (_, status) =
+            run_node_action(&ws, node_for("packages/b"), ActionContext::default()).await;
+        assert_eq!(status, installed_status());
+
+        // Root A skips
+        let (_, status) =
+            run_node_action(&ws, node_for("packages/a"), ActionContext::default()).await;
+        assert_eq!(status, ActionStatus::Skipped);
+
+        // Change root B and install
+        sandbox.create_file("packages/b/tc.lock", "b-v2");
+        let (_, status) =
+            run_node_action(&ws, node_for("packages/b"), ActionContext::default()).await;
+        assert_eq!(status, installed_status());
+
+        // Root A is still unaffected and skips
+        let (_, status) =
+            run_node_action(&ws, node_for("packages/a"), ActionContext::default()).await;
+        assert_eq!(status, ActionStatus::Skipped);
+
+        // Switch root B back to b-v1: root B installs, root A still skips
+        sandbox.create_file("packages/b/tc.lock", "b-v1");
+        let (_, status) =
+            run_node_action(&ws, node_for("packages/b"), ActionContext::default()).await;
+        assert_eq!(status, installed_status());
+
+        let (_, status) =
+            run_node_action(&ws, node_for("packages/a"), ActionContext::default()).await;
+        assert_eq!(status, ActionStatus::Skipped);
+    }
+
+    // Corrupted or incompatible state files in cache must degrade safely by
+    // running install once and rewriting clean state, never panicking.
+    #[serial_test::serial]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn recovers_from_corrupted_install_state() {
+        let sandbox = create_empty_sandbox();
+        sandbox.create_file("tc.lock", "v1");
+
+        let ws = create_installed_workspace(&sandbox, "tc-tier2", vec![]);
+
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, installed_status());
+
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, ActionStatus::Skipped);
+
+        // Write an incompatible state schema directly into objects storage
+        let app_context = ws.mock_app_context();
+        app_context
+            .cache_engine
+            .objects_storage
+            .save_state(
+                "InstallDependencies:tc-tier2",
+                &serde_json::json!({ "lastHashes": 123 }),
+            )
+            .await
+            .unwrap();
+
+        // Degrades safely by running install once, then skips again
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, installed_status());
+
+        let (_, status) = run_action(&ws).await;
+        assert_eq!(status, ActionStatus::Skipped);
     }
 }

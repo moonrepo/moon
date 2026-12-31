@@ -1,18 +1,20 @@
 use crate::plugins::*;
-use crate::utils::{create_hash_and_return_lock_if_changed, should_skip_action_matching};
+use crate::utils::{create_hasher, should_skip_action_matching};
 use futures::StreamExt;
 use futures::stream::FuturesOrdered;
 use miette::IntoDiagnostic;
 use moon_action::{Action, ActionStatus, InstallDependenciesNode, Operation};
 use moon_action_context::ActionContext;
 use moon_app_context::AppContext;
+use moon_cache::cache_item;
 use moon_common::path::PathExt;
 use moon_common::{Id, color, is_ci, path::WorkspaceRelativePathBuf};
 use moon_env_var::GlobalEnvBag;
-use moon_hash::fingerprint;
+use moon_hash::{ContentHash, ContentHasher, Digest, fingerprint};
 use moon_layout_graph::{LayoutGraph, RootFiles};
 use moon_pdk_api::{
     DefineRequirementsInput, InstallDependenciesInput, ManifestDependency, ParseManifestInput,
+    ParseManifestOutput,
 };
 use moon_project::{Project, ProjectFragment};
 use moon_toolchain_plugin::ToolchainPlugin;
@@ -26,13 +28,44 @@ use std::path::Path;
 use std::sync::Arc;
 use tracing::{debug, instrument, warn};
 
+type ManifestDependenciesMap = BTreeMap<String, BTreeSet<String>>;
+
+cache_item!(
+    struct CachedManifest {
+        hash: String,
+        dependencies: ManifestDependenciesMap,
+    }
+);
+
+cache_item!(
+    struct InstallDependenciesState {
+        /// Fingerprints from the most recent completed install for this root
+        /// (both pre-install and post-install when the install mutates files).
+        last_hashes: Vec<String>,
+
+        /// Parsed manifest dependencies keyed by workspace-relative path and
+        /// validated by file hash so unchanged manifests avoid re-parsing.
+        manifests: BTreeMap<WorkspaceRelativePathBuf, CachedManifest>,
+
+        /// Digest of plugin version and toolchain config used to parse `manifests`.
+        manifests_config_hash: String,
+    }
+);
+
+impl InstallDependenciesState {
+    fn matches(&self, hash: &str) -> bool {
+        self.last_hashes.iter().any(|last| last == hash)
+    }
+}
+
 fingerprint!(
     struct InstallDependenciesFingerprint<'action> {
         action_node: &'action InstallDependenciesNode,
         config_file_hashes: BTreeMap<WorkspaceRelativePathBuf, String>,
         lock_file_hashes: BTreeMap<WorkspaceRelativePathBuf, String>,
-        manifest_dependencies: BTreeMap<String, BTreeSet<String>>,
-        manifest_paths: BTreeSet<WorkspaceRelativePathBuf>,
+        manifest_dependencies: BTreeMap<WorkspaceRelativePathBuf, ManifestDependenciesMap>,
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        manifest_file_hashes: BTreeMap<WorkspaceRelativePathBuf, String>,
         project: Option<ProjectFragment>,
         required_toolchain_configs: BTreeMap<Id, JsonValue>,
         toolchain_config: JsonValue,
@@ -126,7 +159,7 @@ pub async fn install_dependencies(
         .map(|index| layout_graph.root(index).files.clone())
         .unwrap_or_else(|| RootFiles::probe(&toolchain, &deps_root, &node.root));
 
-    // Build the input and generate a fingerprint
+    // Build the input
     let mut input = InstallDependenciesInput {
         context: app_context.toolchain_registry.create_context(),
         project: None,
@@ -158,16 +191,8 @@ pub async fn install_dependencies(
             .create_merged_config(&toolchain.id, &config_project.config);
     }
 
-    let (mut fingerprint, config_file_globs) = create_hash_content(
-        &app_context,
-        &action_context,
-        &toolchain,
-        &root_files,
-        node,
-        &input,
-        config_project.as_deref(),
-    )
-    .await?;
+    let project_fragment = input.project.clone();
+    let toolchain_config = input.toolchain_config.clone();
 
     // Extract output so we can determine installed state
     let output = toolchain.install_dependencies(input).await?;
@@ -210,20 +235,49 @@ pub async fn install_dependencies(
         return Ok(ActionStatus::Skipped);
     }
 
-    // Create a lock if we haven't run before
-    let Some(mut lock) =
-        create_hash_and_return_lock_if_changed(action, &app_context, &fingerprint, || {
-            first_install
-        })
-        .await?
-    else {
+    // Lock per (toolchain, root) so concurrent processes targeting the same
+    // root wait for in-progress installs and observe the updated last-installed state
+    let state_key = get_state_key(node);
+    let _lock = app_context
+        .cache_engine
+        .create_lock_async(get_lock_name(action, &state_key)?)
+        .await?;
+
+    let mut state = load_install_state(&app_context, &state_key).await;
+
+    let (mut fingerprint, config_file_globs, manifests_changed) = create_hash_content(
+        &app_context,
+        &toolchain,
+        &root_files,
+        node,
+        project_fragment,
+        toolchain_config,
+        config_project.as_deref(),
+        &mut state,
+    )
+    .await?;
+
+    let mut pre_hasher = create_hasher(action, &app_context, &fingerprint)?;
+    let pre_digest = Digest::from_hasher(&mut pre_hasher)?;
+
+    // Skip only if this fingerprint matches the most recent completed install
+    // in this root (not merely any fingerprint stored in cache history)
+    if !first_install && state.matches(pre_digest.hash.as_str()) {
+        if manifests_changed {
+            app_context
+                .cache_engine
+                .objects_storage
+                .save_state(&state_key, &state)
+                .await?;
+        }
+
         debug!(
             toolchain_id = toolchain.id.as_str(),
             "No {} toolchain changes since last run, skipping install", toolchain.metadata.name
         );
 
         return Ok(ActionStatus::Skipped);
-    };
+    }
 
     // Extract from output
     let setup_op = Operation::setup_operation(action.get_prefix())?;
@@ -298,29 +352,53 @@ pub async fn install_dependencies(
     }
 
     // An install or dedupe may rewrite the lockfile, like `npm install` after a
-    // manifest edit, or create it, so the root's files are hashed again, and that
-    // fingerprint is stored too, otherwise the next run would install again. The
-    // lockfiles are located again, as the root's files are from before the run
+    // manifest edit, or create it, so the root's files are hashed again, and both
+    // the pre-install and post-install fingerprints count as the latest install
+    // for this root (so waiting processes and subsequent runs both skip cleanly).
+    let mut pending_hashers = vec![pre_hasher];
+    let mut last_hashes = vec![pre_digest.hash.to_string()];
+
     if !skipped {
         let lockfiles = RootFiles::probe(&toolchain, &deps_root, &node.root).lockfiles;
 
         hash_root_files(
             &app_context,
-            &action_context,
             &toolchain,
             node,
             &config_file_globs,
             &lockfiles,
             &mut fingerprint,
+            &mut state,
         )
         .await?;
 
-        lock.add_hash_fingerprint(&fingerprint)?;
+        let mut post_hasher = ContentHasher::new(action.get_prefix());
+        post_hasher.hash_content(&fingerprint)?;
+
+        let post_digest = Digest::from_hasher(&mut post_hasher)?;
+
+        if post_digest != pre_digest {
+            last_hashes.push(post_digest.hash.to_string());
+            pending_hashers.push(post_hasher);
+        }
     }
 
     finalize_action_operations(action, &toolchain, setup_op, output.operations, vec![])?;
 
-    lock.persist_hash_fingerprint(&app_context.cache_engine.objects_storage)
+    for hasher in pending_hashers {
+        app_context
+            .cache_engine
+            .objects_storage
+            .store_hash_fingerprint_with_hasher(hasher)
+            .await?;
+    }
+
+    state.last_hashes = last_hashes;
+
+    app_context
+        .cache_engine
+        .objects_storage
+        .save_state(&state_key, &state)
         .await?;
 
     Ok(if skipped {
@@ -330,26 +408,61 @@ pub async fn install_dependencies(
     })
 }
 
+fn get_state_key(node: &InstallDependenciesNode) -> String {
+    if node.root.as_str().is_empty() {
+        format!("InstallDependencies:{}", node.toolchain_id)
+    } else {
+        format!("InstallDependencies:{}:{}", node.toolchain_id, node.root)
+    }
+}
+
+fn get_lock_name(action: &Action, state_key: &str) -> miette::Result<String> {
+    let hash = ContentHash::hash_bytes(state_key.as_bytes())?;
+
+    Ok(format!("{}-{}", action.get_prefix(), &hash[0..16]))
+}
+
+async fn load_install_state(app_context: &AppContext, state_key: &str) -> InstallDependenciesState {
+    match app_context
+        .cache_engine
+        .objects_storage
+        .load_state::<InstallDependenciesState>(state_key)
+        .await
+    {
+        Ok(state) => state,
+        Err(error) => {
+            debug!(
+                key = state_key,
+                "Unable to read install dependencies state, treating as empty: {error}"
+            );
+
+            InstallDependenciesState::default()
+        }
+    }
+}
+
 /// Create the fingerprint, and return it with the config file globs, so that
 /// the root's files can be hashed again with [`hash_root_files`].
+#[allow(clippy::too_many_arguments)]
 async fn create_hash_content<'action>(
     app_context: &Arc<AppContext>,
-    action_context: &Arc<ActionContext>,
     toolchain: &Arc<ToolchainPlugin>,
     root_files: &RootFiles,
     node: &'action InstallDependenciesNode,
-    input: &InstallDependenciesInput,
+    project: Option<ProjectFragment>,
+    toolchain_config: JsonValue,
     config_project: Option<&Project>,
-) -> miette::Result<(InstallDependenciesFingerprint<'action>, Vec<String>)> {
+    state: &mut InstallDependenciesState,
+) -> miette::Result<(InstallDependenciesFingerprint<'action>, Vec<String>, bool)> {
     let mut fingerprint = InstallDependenciesFingerprint {
         action_node: node,
         config_file_hashes: BTreeMap::default(),
         lock_file_hashes: BTreeMap::default(),
         manifest_dependencies: BTreeMap::default(),
-        manifest_paths: BTreeSet::default(),
-        project: input.project.clone(),
+        manifest_file_hashes: BTreeMap::default(),
+        project,
         required_toolchain_configs: BTreeMap::default(),
-        toolchain_config: input.toolchain_config.clone(),
+        toolchain_config,
     };
 
     // The toolchains that this toolchain requires (and that those require) may
@@ -386,38 +499,38 @@ async fn create_hash_content<'action>(
     config_file_globs.sort();
     config_file_globs.dedup();
 
-    hash_root_files(
+    let manifests_changed = hash_root_files(
         app_context,
-        action_context,
         toolchain,
         node,
         &config_file_globs,
         &root_files.lockfiles,
         &mut fingerprint,
+        state,
     )
     .await?;
 
-    Ok((fingerprint, config_file_globs))
+    Ok((fingerprint, config_file_globs, manifests_changed))
 }
 
 /// Hash the files in the root that change how dependencies are installed,
 /// replacing any hashed before, as an install may change them too.
 async fn hash_root_files<'action>(
     app_context: &Arc<AppContext>,
-    action_context: &Arc<ActionContext>,
     toolchain: &Arc<ToolchainPlugin>,
     node: &'action InstallDependenciesNode,
     config_file_globs: &[String],
     lockfiles: &[WorkspaceRelativePathBuf],
     fingerprint: &mut InstallDependenciesFingerprint<'action>,
-) -> miette::Result<()> {
+    state: &mut InstallDependenciesState,
+) -> miette::Result<bool> {
     let deps_root = node.root.to_logical_path(&app_context.workspace_root);
     let toolchain_config = fingerprint.toolchain_config.clone();
 
     fingerprint.config_file_hashes.clear();
     fingerprint.lock_file_hashes.clear();
     fingerprint.manifest_dependencies.clear();
-    fingerprint.manifest_paths.clear();
+    fingerprint.manifest_file_hashes.clear();
 
     // Hash the config files in the root, like `.npmrc`, `bunfig.toml`, or
     // `.cargo/config.toml`, which may change how dependencies are installed.
@@ -447,30 +560,78 @@ async fn hash_root_files<'action>(
         fingerprint.lock_file_hashes = app_context.hash_files(lockfiles).await?;
     }
 
-    // Extract dependencies from all applicable manifests
-    for manifest_file_name in &toolchain.metadata.manifest_file_names {
-        let has_changed_manifests = action_context
-            .changed_files
-            .iter()
-            .any(|file| file.as_str().ends_with(manifest_file_name));
+    // Always include all manifests for this root (not gated on `changed_files`,
+    // which misses committed edits and is empty on shallow clones). Hash the
+    // manifest files first and only parse manifests whose contents changed.
+    hash_manifest_contents(
+        app_context,
+        toolchain,
+        &deps_root,
+        node,
+        &toolchain_config,
+        fingerprint,
+        state,
+    )
+    .await
+}
 
-        // If no manifests changed, then do nothing and avoid all
-        // this overhead! We can assume no dependencies have changed
-        if has_changed_manifests {
-            hash_manifest_contents(
-                app_context,
-                toolchain,
-                &deps_root,
-                node,
-                manifest_file_name,
-                &toolchain_config,
-                fingerprint,
-            )
-            .await?;
+fn collect_manifest_paths(
+    workspace_root: &Path,
+    deps_root: &Path,
+    toolchain: &ToolchainPlugin,
+    node: &InstallDependenciesNode,
+) -> miette::Result<Vec<WorkspaceRelativePathBuf>> {
+    let manifest_names = &toolchain.metadata.manifest_file_names;
+
+    if manifest_names.is_empty() {
+        return Ok(vec![]);
+    }
+
+    let mut manifest_paths = BTreeSet::new();
+
+    // Always include manifests in the root itself
+    for manifest_name in manifest_names {
+        let root_manifest = deps_root.join(manifest_name);
+
+        if root_manifest.is_file()
+            && let Ok(rel_path) = root_manifest.relative_to(workspace_root)
+        {
+            manifest_paths.insert(rel_path);
         }
     }
 
-    Ok(())
+    // Walk workspace members if configured
+    if let Some(members) = &node.members
+        && !members.is_empty()
+    {
+        let mut deps_members = members.clone();
+
+        // Avoid manifests in the vendor directory
+        if let Some(vendor_dir_name) = &toolchain.metadata.vendor_dir_name {
+            deps_members.push(format!("!**/{vendor_dir_name}/**"));
+        }
+
+        for path in
+            glob::walk_fast_with_options(deps_root, &deps_members, GlobWalkOptions::default())?
+        {
+            for manifest_name in manifest_names {
+                let candidate = if path.ends_with(manifest_name) && path.is_file() {
+                    Some(path.clone())
+                } else {
+                    let joined = path.join(manifest_name);
+                    joined.is_file().then_some(joined)
+                };
+
+                if let Some(manifest_path) = candidate
+                    && let Ok(rel_path) = manifest_path.relative_to(workspace_root)
+                {
+                    manifest_paths.insert(rel_path);
+                }
+            }
+        }
+    }
+
+    Ok(manifest_paths.into_iter().collect())
 }
 
 async fn hash_manifest_contents<'action>(
@@ -478,69 +639,105 @@ async fn hash_manifest_contents<'action>(
     toolchain: &Arc<ToolchainPlugin>,
     deps_root: &Path,
     node: &'action InstallDependenciesNode,
-    manifest_file_name: &str,
     toolchain_config: &JsonValue,
     fingerprint: &mut InstallDependenciesFingerprint<'action>,
-) -> miette::Result<()> {
-    // Find all manifests in the workspace
-    let mut deps_members = node.members.clone().unwrap_or_default();
-
-    // But avoid manifests in the vendor directory
-    if let Some(vendor_dir_name) = &toolchain.metadata.vendor_dir_name {
-        deps_members.push(format!("!**/{vendor_dir_name}/**"));
-    }
-
-    let mut manifest_paths =
-        glob::walk_fast_with_options(deps_root, &deps_members, GlobWalkOptions::default().cache())?
-            .into_iter()
-            .filter_map(|path| {
-                if path.ends_with(manifest_file_name) {
-                    Some(path)
-                } else if path.join(manifest_file_name).exists() {
-                    Some(path.join(manifest_file_name))
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>();
-
-    // Always include the root manifest
-    if deps_root.join(manifest_file_name).exists() {
-        manifest_paths.push(deps_root.join(manifest_file_name));
-    }
-
-    manifest_paths.sort();
+    state: &mut InstallDependenciesState,
+) -> miette::Result<bool> {
+    let manifest_paths =
+        collect_manifest_paths(&app_context.workspace_root, deps_root, toolchain, node)?;
 
     if manifest_paths.is_empty() {
-        return Ok(());
+        let changed = !state.manifests.is_empty();
+        state.manifests.clear();
+
+        return Ok(changed);
     }
 
-    // Parse each manifest concurrently
+    let manifest_file_hashes = app_context.hash_files(&manifest_paths).await?;
+
+    if !toolchain.has_func("parse_manifest").await {
+        fingerprint.manifest_file_hashes = manifest_file_hashes;
+        let changed = !state.manifests.is_empty();
+        state.manifests.clear();
+
+        return Ok(changed);
+    }
+
+    let config_hash = Digest::from_data((&toolchain.metadata.plugin_version, toolchain_config))?
+        .hash
+        .to_string();
+    let config_changed = state.manifests_config_hash != config_hash;
+    let mut manifests_changed =
+        config_changed || state.manifests.len() != manifest_file_hashes.len();
+
+    let mut next_manifests = BTreeMap::new();
     let mut futures = FuturesOrdered::new();
 
-    for manifest_path in manifest_paths {
+    for (rel_path, file_hash) in manifest_file_hashes {
+        if !config_changed
+            && let Some(cached) = state.manifests.get(&rel_path)
+            && cached.hash == file_hash
+        {
+            fingerprint
+                .manifest_dependencies
+                .insert(rel_path.clone(), cached.dependencies.clone());
+            next_manifests.insert(
+                rel_path,
+                CachedManifest {
+                    hash: cached.hash.clone(),
+                    dependencies: cached.dependencies.clone(),
+                },
+            );
+            continue;
+        }
+
+        manifests_changed = true;
+
+        let manifest_path = rel_path.to_logical_path(&app_context.workspace_root);
         let app_context = Arc::clone(app_context);
         let toolchain = Arc::clone(toolchain);
         let toolchain_config = toolchain_config.to_owned();
         let deps_root = deps_root.to_owned();
 
-        if let Ok(rel_path) = manifest_path.relative_to(&app_context.workspace_root) {
-            fingerprint.manifest_paths.insert(rel_path);
-        }
-
         futures.push_back(tokio::spawn(Box::pin(async move {
-            toolchain
+            let output = toolchain
                 .parse_manifest(ParseManifestInput {
                     context: app_context.toolchain_registry.create_context(),
                     path: toolchain.to_virtual_path(manifest_path),
                     root: toolchain.to_virtual_path(deps_root),
                     toolchain_config,
                 })
-                .await
+                .await?;
+
+            Ok::<_, miette::Report>((rel_path, file_hash, output))
         })));
     }
 
-    // Inject the manifest deps into the hash
+    while let Some(result) = futures.next().await {
+        let (rel_path, file_hash, output) = result.into_diagnostic()??;
+        let dependencies = extract_manifest_dependencies(output);
+
+        fingerprint
+            .manifest_dependencies
+            .insert(rel_path.clone(), dependencies.clone());
+        next_manifests.insert(
+            rel_path,
+            CachedManifest {
+                hash: file_hash,
+                dependencies,
+            },
+        );
+    }
+
+    state.manifests = next_manifests;
+    state.manifests_config_hash = config_hash;
+
+    Ok(manifests_changed)
+}
+
+fn extract_manifest_dependencies(output: ParseManifestOutput) -> ManifestDependenciesMap {
+    let mut manifest_deps: ManifestDependenciesMap = BTreeMap::new();
+
     let mut inject_deps = |deps: BTreeMap<String, ManifestDependency>| {
         if deps.is_empty() {
             return;
@@ -570,26 +767,41 @@ async fn hash_manifest_contents<'action>(
             }
 
             if !specifiers.is_empty() {
-                fingerprint
-                    .manifest_dependencies
-                    .entry(name)
-                    .or_default()
-                    .extend(specifiers);
+                manifest_deps.entry(name).or_default().extend(specifiers);
             }
         }
     };
 
-    while let Some(result) = futures.next().await {
-        let output = result.into_diagnostic()??;
+    inject_deps(output.dependencies);
+    inject_deps(output.dev_dependencies);
+    inject_deps(output.build_dependencies);
+    inject_deps(output.peer_dependencies);
 
-        inject_deps(output.dependencies);
-        inject_deps(output.dev_dependencies);
-        inject_deps(output.build_dependencies);
-        inject_deps(output.peer_dependencies);
+    // Changing an inherited version should also install again
+    inject_deps(output.inheritable_dependencies);
 
-        // Changing an inherited version should also install again
-        inject_deps(output.inheritable_dependencies);
+    manifest_deps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use starbase_utils::json::serde_json;
+
+    #[test]
+    fn state_deserializes_backward_compatibly() {
+        // Empty or legacy JSON without new fields defaults safely
+        let empty: InstallDependenciesState = serde_json::from_str("{}").unwrap();
+        assert!(empty.last_hashes.is_empty());
+        assert!(empty.manifests.is_empty());
+        assert!(empty.manifests_config_hash.is_empty());
+        assert!(!empty.matches("any"));
+
+        // Unknown legacy fields are ignored
+        let with_extra: InstallDependenciesState =
+            serde_json::from_str(r#"{"lastHashes":["abc"],"legacyField":true}"#).unwrap();
+        assert!(with_extra.matches("abc"));
+        assert!(!with_extra.matches("def"));
+        assert!(with_extra.manifests.is_empty());
     }
-
-    Ok(())
 }

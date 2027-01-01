@@ -46,8 +46,20 @@ impl ScaffoldWorkflow {
 
     fn copy_files(&self, globs: Vec<String>, src: &Path, dst: &Path) -> miette::Result<()> {
         if !globs.is_empty() {
-            for abs_file in glob::walk_files(src, &globs)? {
-                fs::copy_file(&abs_file, dst.join(abs_file.strip_prefix(src).unwrap()))?;
+            let globset = glob::GlobSet::new_cached(&globs)?;
+
+            for abs_file in
+                glob::walk_fast_with_options(src, &globs, glob::GlobWalkOptions::default().files())?
+            {
+                let rel_file = abs_file.strip_prefix(src).unwrap();
+
+                // The walk matches exclusions inside each glob's folder, so check them
+                // again on the full path. It also returns symlinks.
+                if abs_file.is_symlink() || globset.is_excluded(rel_file) {
+                    continue;
+                }
+
+                fs::copy_file(&abs_file, dst.join(rel_file))?;
             }
         }
 

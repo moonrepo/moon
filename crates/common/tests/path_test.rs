@@ -67,7 +67,7 @@ mod workspace_relative_glob {
     }
 }
 
-// https://github.com/moonrepo/moon/issues/2818 (rqk8s7)
+// https://github.com/titon/moon/issues/2818 (rqk8s7)
 mod expand_to_workspace_relative_glob {
     use super::*;
 

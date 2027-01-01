@@ -2,10 +2,13 @@ use crate::task_fingerprint::TaskFingerprint;
 use crate::task_hasher_error::TaskHasherError;
 use miette::IntoDiagnostic;
 use moon_app_context::AppContext;
-use moon_common::color;
-use moon_common::path::{PathExt, WorkspaceRelativePath, WorkspaceRelativePathBuf};
-use moon_config::{HasherConfig, HasherWalkStrategy};
-use moon_env_var::GlobalEnvBag;
+use moon_common::path::{
+    PathExt, RelativeFrom, WorkspaceRelativePath, WorkspaceRelativePathBuf,
+    expand_to_workspace_relative_glob,
+};
+use moon_common::{color, is_ci};
+use moon_config::{HasherConfig, HasherWalkStrategy, Input};
+use moon_env_var::{DotEnv, DotEnvVars, GlobalEnvBag};
 use moon_hash::ContentHash;
 use moon_project::Project;
 use moon_task::{Target, Task};
@@ -30,6 +33,7 @@ pub struct TaskHasher<'task> {
     pub hasher_config: &'task HasherConfig,
 
     fingerprint: TaskFingerprint<'task>,
+    pub env_files: Option<DotEnvVars>,
 }
 
 impl<'task> TaskHasher<'task> {
@@ -45,12 +49,13 @@ impl<'task> TaskHasher<'task> {
             task,
             hasher_config,
             fingerprint: TaskFingerprint::new(project, task),
+            env_files: None,
         }
     }
 
     pub fn hash(mut self) -> TaskFingerprint<'task> {
-        // Ensure hashing is deterministic
-        self.fingerprint.args.sort();
+        // Ensure hashing is deterministic, but don't sort args,
+        // as their order changes what the command does
         self.fingerprint.project_deps.sort();
 
         // The process receives these values instead of the system's,
@@ -108,6 +113,72 @@ impl<'task> TaskHasher<'task> {
 
                 self.fingerprint.input_env.insert(input, value);
             }
+        }
+
+        self.hash_env_file_vars()?;
+
+        Ok(())
+    }
+
+    fn hash_env_file_vars(&mut self) -> miette::Result<()> {
+        let Some(env_files) = &self.task.options.env_files else {
+            return Ok(());
+        };
+
+        let bag = GlobalEnvBag::instance();
+        let ci = is_ci();
+        let mut dot_env = DotEnvVars::default();
+        let mut external_vars = FxHashSet::default();
+
+        for input in env_files {
+            let Input::File(file) = input else {
+                continue;
+            };
+
+            let env_path = file
+                .to_workspace_relative(self.project.source.as_str())
+                .to_path(&self.app_context.workspace_root);
+
+            // Match CommandBuilder::inject_env: skip missing files and local-only
+            // files in CI.
+            if !env_path.exists()
+                || (ci
+                    && env_path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.ends_with(".local")))
+            {
+                continue;
+            }
+
+            let (vars_map, vars) = DotEnv::default()
+                .with_global_vars(bag)
+                .with_local_vars(&dot_env)
+                .with_local_vars(&self.task.env)
+                .load_file_with_external_vars(&env_path)?;
+
+            dot_env.extend(vars_map);
+            external_vars.extend(vars);
+        }
+
+        // Reuse the parsed env file entries in CommandBuilder unless the file
+        // referenced dynamic moon/PWD vars that are only populated there.
+        let uses_moon_env = external_vars
+            .iter()
+            .any(|var| var == "PWD" || var.starts_with("MOON_"));
+
+        if !uses_moon_env {
+            self.env_files = Some(dot_env);
+        }
+
+        for var in external_vars {
+            let value = bag
+                .get(&var)
+                .map(ContentHash::hash_bytes)
+                .transpose()?
+                .map(|hash| hash.as_str().to_owned());
+
+            self.fingerprint.env_file_vars.insert(var, value);
         }
 
         Ok(())
@@ -225,16 +296,60 @@ impl<'task> TaskHasher<'task> {
         Ok(inputs)
     }
 
+    // Globs besides the default, so that the moon.* files they match are still hashed
+    fn create_explicit_globset(&self) -> miette::Result<Option<GlobSet<'_>>> {
+        if !self.task.state.default_inputs {
+            return Ok(None);
+        }
+
+        let default_glob = expand_to_workspace_relative_glob(
+            RelativeFrom::Project(self.project.source.as_str()),
+            "**/*",
+        );
+
+        let globs = self
+            .task
+            .input_globs
+            .iter()
+            .filter(|(glob, params)| {
+                !params.affected_only
+                    && **glob != default_glob.path
+                    && !glob.as_str().starts_with('!')
+            })
+            .map(|(glob, params)| params.get_glob(glob).as_str())
+            .collect::<Vec<_>>();
+
+        if globs.is_empty() {
+            return Ok(None);
+        }
+
+        Ok(Some(GlobSet::new(globs)?))
+    }
+
     fn is_valid_input_source(
         &self,
         sources_globset: &GlobSet,
+        explicit_globset: Option<&GlobSet>,
         workspace_relative_path: &WorkspaceRelativePath,
     ) -> bool {
+        let is_file_input = self
+            .task
+            .input_files
+            .get(workspace_relative_path)
+            .is_some_and(|params| !params.affected_only);
+
         // Don't invalidate existing hashes when moon.* changes
         // as we already hash the contents of each task!
-        if self.task.state.default_inputs {
+        if self.task.state.default_inputs
+            && !is_file_input
+            && (self.task.state.root_level
+                || workspace_relative_path.starts_with(&self.project.source))
+        {
             for ext in &self.app_context.config_exts {
-                if workspace_relative_path.ends_with(format!("moon.{ext}")) {
+                if workspace_relative_path.ends_with(format!("moon.{ext}"))
+                    && !explicit_globset
+                        .is_some_and(|globset| globset.matches(workspace_relative_path.as_str()))
+                {
                     return false;
                 }
             }
@@ -252,11 +367,7 @@ impl<'task> TaskHasher<'task> {
         }
 
         // Filter inputs second
-        self.task
-            .input_files
-            .get(workspace_relative_path)
-            .is_some_and(|params| !params.affected_only)
-            || sources_globset.matches(workspace_relative_path.as_str())
+        is_file_input || sources_globset.matches(workspace_relative_path.as_str())
     }
 
     async fn process_inputs(
@@ -268,6 +379,7 @@ impl<'task> TaskHasher<'task> {
         let ignore = GlobSet::new_cached(&self.hasher_config.ignore_patterns)?;
         let ignore_missing = GlobSet::new_cached(&self.hasher_config.ignore_missing_patterns)?;
         let globset = self.task.create_globset_without_affected_only()?;
+        let explicit_globset = self.create_explicit_globset()?;
 
         // Inputs that are only used to determine affected status still filter,
         // so that a task with only those doesn't hash every changed file
@@ -278,7 +390,8 @@ impl<'task> TaskHasher<'task> {
         let files = paths
             .into_iter()
             .filter(|path| {
-                (!has_filters || self.is_valid_input_source(&globset, path))
+                (!has_filters
+                    || self.is_valid_input_source(&globset, explicit_globset.as_ref(), path))
                     && (explicit.contains_key(path) || !ignore.is_included(path.as_str()))
             })
             .collect::<Vec<_>>();

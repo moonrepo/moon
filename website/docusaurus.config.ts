@@ -9,7 +9,7 @@ import prismTheme from './prism.config';
 const social = [
 	{
 		label: 'GitHub',
-		to: 'https://github.com/moonrepo',
+		to: 'https://github.com/titon',
 	},
 	{
 		label: 'Discord',
@@ -29,7 +29,7 @@ const config: Config = {
 	onBrokenLinks: 'throw',
 	onBrokenMarkdownLinks: 'warn',
 	favicon: 'img/favicon.svg',
-	organizationName: 'moonrepo',
+	organizationName: 'titon',
 	projectName: 'moon',
 	deploymentBranch: 'gh-pages',
 	trailingSlash: false,
@@ -40,11 +40,11 @@ const config: Config = {
 			{
 				docs: {
 					sidebarPath: require.resolve('./sidebars.js'),
-					editUrl: 'https://github.com/moonrepo/moon/tree/master/website',
+					editUrl: 'https://github.com/titon/moon/tree/master/website',
 				},
 				blog: {
 					showReadingTime: true,
-					editUrl: 'https://github.com/moonrepo/moon/tree/master/website',
+					editUrl: 'https://github.com/titon/moon/tree/master/website',
 				},
 				theme: {
 					customCss: [
@@ -174,15 +174,15 @@ const config: Config = {
 					items: [
 						{
 							label: 'Releases',
-							to: 'https://github.com/moonrepo/moon/releases',
+							to: 'https://github.com/titon/moon/releases',
 						},
 						{
 							label: 'Plugins repository',
-							href: 'https://github.com/moonrepo/plugins',
+							href: 'https://github.com/titon/plugins',
 						},
 						{
 							label: 'Shared configs',
-							to: 'https://github.com/moonrepo/moon-configs',
+							to: 'https://github.com/titon/moon-configs',
 						},
 					],
 				},

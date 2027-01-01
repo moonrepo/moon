@@ -1,4 +1,4 @@
-// https://github.com/moonrepo/moon/issues/2027
+// https://github.com/titon/moon/issues/2027
 
 import { delay } from 'jsr:@std/async';
 

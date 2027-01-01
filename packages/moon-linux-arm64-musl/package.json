@@ -1,6 +1,6 @@
 {
   "name": "@titontech/moon-linux-arm64-musl",
-  "version": "3.0.0-alpha.3",
+  "version": "3.0.0-alpha.4",
   "description": "Linux arm64 musl binary for moon.",
   "keywords": [
     "moon",
@@ -22,7 +22,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/moonrepo/moon.git",
+    "url": "git+https://github.com/titon/moon.git",
     "directory": "packages/moon-linux-arm64-musl"
   },
   "publishConfig": {

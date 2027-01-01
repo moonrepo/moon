@@ -149,6 +149,24 @@ mod by_layer {
 
             enforce_layer_relationships(&a, &b, &DependencyScope::Production).unwrap();
         }
+
+        #[test]
+        fn same_stack_error_explains_different_stacks_skip_the_check() {
+            let mut a = create_project("foo", LayerType::Application);
+            a.config.stack = StackType::Frontend;
+
+            let mut b = create_project("bar", LayerType::Application);
+            b.config.stack = StackType::Frontend;
+
+            let error = enforce_layer_relationships(&a, &b, &DependencyScope::Production)
+                .unwrap_err()
+                .to_string();
+
+            assert!(
+                error.contains("only enforced within the same stack"),
+                "expected the error to explain that different stacks skip the check, got: {error}"
+            );
+        }
     }
 
     #[test]

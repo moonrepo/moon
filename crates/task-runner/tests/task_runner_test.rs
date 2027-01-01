@@ -1,6 +1,6 @@
 mod utils;
 
-use moon_action::{ActionNode, ActionStatus};
+use moon_action::{ActionNode, ActionStatus, RunTaskNode};
 use moon_action_context::*;
 use moon_cache::{CacheMode, TaskManifest, TaskManifestFile, TaskManifestSymlink};
 use moon_config::{
@@ -336,6 +336,109 @@ mod task_runner {
                 assert!(
                     err.contains("requirement check"),
                     "expected requirement error, got: {err}"
+                );
+            }
+
+            // https://github.com/moonrepo/moon/issues/2818
+            #[tokio::test(flavor = "multi_thread")]
+            async fn errors_on_timed_out_requirement() {
+                let container = TaskRunnerContainer::new_os("runner", "success").await;
+                container.sandbox.enable_git();
+                let mut task = container.task.as_ref().to_owned();
+                task.options.timeout = Some(1);
+                task.checks
+                    .push(TaskCheck::Requirement(TaskCheckRequirementConfig {
+                        script: if cfg!(windows) {
+                            "Start-Sleep -Seconds 5"
+                        } else {
+                            "sleep 5"
+                        }
+                        .into(),
+                    }));
+                let task = std::sync::Arc::new(task);
+                let mut runner = TaskRunner::new(
+                    &container.app_context,
+                    &container.layout_graph,
+                    &container.project,
+                    &task,
+                    None,
+                )
+                .unwrap();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                let result = runner.run(&context, &node).await.unwrap();
+
+                assert!(
+                    result
+                        .operations
+                        .iter()
+                        .any(|op| op.status == ActionStatus::TimedOut),
+                    "expected TimedOut operation, got: {:?}",
+                    result.operations
+                );
+                assert!(
+                    result.error.is_some(),
+                    "expected requirement timeout error, got Ok"
+                );
+                let err = result.error.unwrap().to_string();
+                assert!(
+                    err.contains("requirement check") && err.contains("timed out"),
+                    "expected requirement timeout error, got: {err}"
+                );
+            }
+
+            // https://github.com/moonrepo/moon/issues/2818
+            #[tokio::test(flavor = "multi_thread")]
+            async fn errors_on_timed_out_fingerprint() {
+                let container = TaskRunnerContainer::new_os("runner", "success").await;
+                container.sandbox.enable_git();
+                let mut task = container.task.as_ref().to_owned();
+                task.options.timeout = Some(1);
+                task.checks
+                    .push(TaskCheck::Fingerprint(TaskCheckFingerprintConfig {
+                        script: if cfg!(windows) {
+                            "Start-Sleep -Seconds 5"
+                        } else {
+                            "sleep 5"
+                        }
+                        .into(),
+                        hash: TaskCheckFingerprint::default(),
+                    }));
+                let task = std::sync::Arc::new(task);
+                let mut runner = TaskRunner::new(
+                    &container.app_context,
+                    &container.layout_graph,
+                    &container.project,
+                    &task,
+                    None,
+                )
+                .unwrap();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                let result = runner.run(&context, &node).await.unwrap();
+
+                assert!(
+                    result
+                        .operations
+                        .iter()
+                        .any(|op| op.status == ActionStatus::TimedOut),
+                    "expected TimedOut operation, got: {:?}",
+                    result.operations
+                );
+                assert!(
+                    result.hash.is_none(),
+                    "expected no hash on timed-out fingerprint check"
+                );
+                assert!(
+                    result.error.is_some(),
+                    "expected fingerprint timeout error, got Ok"
+                );
+                let err = result.error.unwrap().to_string();
+                assert!(
+                    err.contains("fingerprint check") && err.contains("timed out"),
+                    "expected fingerprint timeout error, got: {err}"
                 );
             }
 
@@ -1457,7 +1560,7 @@ mod task_runner {
 
         // Failed runs are never archived, so a failure of the previous run must
         // not prevent hydrating an archive of a run that passed
-        // https://github.com/moonrepo/moon/issues/2818 (dbr6wr)
+        // https://github.com/titon/moon/issues/2818 (dbr6wr)
         mod previous_run_failed {
             use super::*;
 
@@ -1906,6 +2009,66 @@ mod task_runner {
             assert_ne!(before_hash, after_hash);
         }
 
+        #[tokio::test(flavor = "multi_thread")]
+        async fn generates_a_different_hash_when_passthrough_args_are_reordered() {
+            let container = TaskRunnerContainer::new("runner", "base").await;
+            container.sandbox.enable_git();
+
+            let mut runner = container.create_runner();
+            let mut context = ActionContext::default();
+            let node = container.create_action_node();
+
+            context
+                .primary_targets
+                .insert(Target::new("project", "base").unwrap());
+            context.passthrough_args = vec!["a".into(), "b".into()];
+
+            let before_hash = runner.hash(&context, &node).await.unwrap();
+
+            context.passthrough_args.reverse();
+
+            let after_hash = runner.hash(&context, &node).await.unwrap();
+
+            assert_ne!(before_hash, after_hash);
+        }
+
+        // The command receives the args of a dependency config before the
+        // passthrough args, so `a` + `b` runs `a b`, while `b a` runs `b a`
+        #[tokio::test(flavor = "multi_thread")]
+        async fn hashes_dep_args_before_passthrough_args() {
+            let container = TaskRunnerContainer::new("runner", "base").await;
+            container.sandbox.enable_git();
+
+            let mut runner = container.create_runner();
+            let mut context = ActionContext::default();
+            let target = Target::new("project", "base").unwrap();
+
+            let create_node = |args: &[&str]| {
+                let mut node = RunTaskNode::new(target.clone());
+                node.args = args.iter().map(|arg| arg.to_string()).collect();
+                ActionNode::run_task(node)
+            };
+
+            context.primary_targets.insert(target.clone());
+            context.passthrough_args = vec!["b".into()];
+
+            let a_then_b = runner.hash(&context, &create_node(&["a"])).await.unwrap();
+
+            context.passthrough_args.clear();
+
+            let b_then_a = runner
+                .hash(&context, &create_node(&["b", "a"]))
+                .await
+                .unwrap();
+            let a_then_b_from_dep = runner
+                .hash(&context, &create_node(&["a", "b"]))
+                .await
+                .unwrap();
+
+            assert_ne!(a_then_b, b_then_a);
+            assert_eq!(a_then_b, a_then_b_from_dep);
+        }
+
         // Dependencies that don't complete before the task (cleanup and wait)
         // may or may not have a state when hashing, so they're not hashed,
         // otherwise the hash (and cache hits) would be nondeterministic
@@ -2151,6 +2314,12 @@ mod task_runner {
                         },
                     ),
                     (
+                        "with-lock-global-file",
+                        TaskOptionLock::GlobalFile {
+                            name: "lock".into(),
+                        },
+                    ),
+                    (
                         "with-lock-mutex",
                         TaskOptionLock::Mutex {
                             name: "lock".into(),
@@ -2210,6 +2379,28 @@ mod task_runner {
             }
 
             #[tokio::test(flavor = "multi_thread")]
+            async fn removes_the_global_file_once_released() {
+                let container =
+                    TaskRunnerContainer::new_os("runner", "with-lock-global-file").await;
+                container.sandbox.enable_git();
+
+                let mut runner = container.create_runner();
+                let node = container.create_action_node();
+                let context = ActionContext::default();
+
+                setup_exec_state(&mut runner);
+
+                runner.execute(&context, &node).await.unwrap();
+
+                let cache_engine = &container.app_context.cache_engine;
+                let path = cache_engine.get_global_lock_path("task-lock").unwrap();
+
+                assert_ne!(path, cache_engine.get_lock_path("task-lock"));
+                assert!(path.parent().unwrap().exists());
+                assert!(!path.exists());
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
             async fn runs_while_a_semaphore_has_permits() {
                 let container = TaskRunnerContainer::new_os("runner", "with-lock-semaphore").await;
                 container.sandbox.enable_git();
@@ -2244,8 +2435,8 @@ mod task_runner {
 
             // Locks are unique per type, name, and permits, so a lock that's
             // fully held doesn't block a task whose lock differs in any of them
-            async fn runs_while_another_lock_is_held(other: TaskOptionLock) {
-                let container = TaskRunnerContainer::new_os("runner", "with-lock-semaphore").await;
+            async fn runs_while_another_lock_is_held(task_id: &str, other: TaskOptionLock) {
+                let container = TaskRunnerContainer::new_os("runner", task_id).await;
                 container.sandbox.enable_git();
 
                 let mut runner = container.create_runner();
@@ -2270,6 +2461,8 @@ mod task_runner {
                     };
                 }
 
+                assert!(!guards.is_empty());
+
                 tokio::time::timeout(
                     std::time::Duration::from_secs(60),
                     runner.execute(&context, &node),
@@ -2287,23 +2480,40 @@ mod task_runner {
 
             #[tokio::test(flavor = "multi_thread")]
             async fn doesnt_share_with_another_type() {
-                runs_while_another_lock_is_held(TaskOptionLock::Mutex {
-                    name: "lock".into(),
-                })
+                runs_while_another_lock_is_held(
+                    "with-lock-semaphore",
+                    TaskOptionLock::Mutex {
+                        name: "lock".into(),
+                    },
+                )
                 .await;
             }
 
             #[tokio::test(flavor = "multi_thread")]
             async fn doesnt_share_with_other_permits() {
-                runs_while_another_lock_is_held(semaphore(5)).await;
+                runs_while_another_lock_is_held("with-lock-semaphore", semaphore(5)).await;
             }
 
             #[tokio::test(flavor = "multi_thread")]
             async fn doesnt_share_with_another_name() {
-                runs_while_another_lock_is_held(TaskOptionLock::Semaphore {
-                    name: "other".into(),
-                    permits: 2,
-                })
+                runs_while_another_lock_is_held(
+                    "with-lock-semaphore",
+                    TaskOptionLock::Semaphore {
+                        name: "other".into(),
+                        permits: 2,
+                    },
+                )
+                .await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn doesnt_share_a_file_with_a_global_file() {
+                runs_while_another_lock_is_held(
+                    "with-lock-file",
+                    TaskOptionLock::GlobalFile {
+                        name: "lock".into(),
+                    },
+                )
                 .await;
             }
         }

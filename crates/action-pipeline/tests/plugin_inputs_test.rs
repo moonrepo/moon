@@ -241,8 +241,8 @@ mod plugin_inputs {
             );
         }
 
-        // Changed manifests are parsed for the install with the root's
-        // config, which is the root project's, not their project's
+        // Manifests are parsed for the install with the root's config,
+        // which is the root project's, not their project's
         #[tokio::test(flavor = "multi_thread")]
         async fn parses_changed_manifests_with_the_roots_config() {
             let sandbox = create_sandbox("shared-root");
@@ -258,11 +258,13 @@ mod plugin_inputs {
             )
             .await;
 
-            let input = get_single_input(&sandbox, "parse_manifest");
+            for path in ["/workspace/packages/b/tc.cfg", "/workspace/tc.root.cfg"] {
+                let input =
+                    find_single_input(&sandbox, "parse_manifest", |input| input["path"] == path);
 
-            assert_eq!(input["path"], "/workspace/packages/b/tc.cfg");
-            assert_eq!(input["root"], "/workspace");
-            assert_eq!(input["toolchain_config"]["customKey"], ".");
+                assert_eq!(input["root"], "/workspace");
+                assert_eq!(input["toolchain_config"]["customKey"], ".");
+            }
         }
     }
 

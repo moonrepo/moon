@@ -218,11 +218,13 @@ impl MoonSession {
         if self.cache_engine.get().is_none() {
             let mut context = CacheContext {
                 cache_dir: self.config_dir.join("cache"),
+                cache_global_dir: self.moon_env.cache_dir.clone(),
                 cache_shared_dir: None,
                 cache_config: Arc::new(self.workspace_config.cache.clone()),
                 config_dir: self.config_dir.clone(),
                 remote_config: Arc::new(self.workspace_config.remote.clone()),
                 remote_debug: GlobalEnvBag::instance().should_debug_remote(),
+                repository_root: self.get_vcs_adapter()?.get_repository_root()?,
                 workspace_root: self.workspace_root.clone(),
             };
 

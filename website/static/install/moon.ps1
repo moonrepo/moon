@@ -16,9 +16,9 @@ if ($Args.Length -eq 1) {
 # If >= v2, use the cargo-dist installer instead!
 if ($Version -notmatch '^[01]\.') {
   $ScriptUrl = if ($Version -eq "latest") {
-    "https://github.com/moonrepo/moon/releases/latest/download/moon_cli-installer.ps1"
+    "https://github.com/titon/moon/releases/latest/download/moon_cli-installer.ps1"
   } else {
-    "https://github.com/moonrepo/moon/releases/download/v${Version}/moon_cli-installer.ps1"
+    "https://github.com/titon/moon/releases/download/v${Version}/moon_cli-installer.ps1"
   }
 
   powershell.exe -ExecutionPolicy Bypass -c "irm ${ScriptUrl} | iex"
@@ -26,9 +26,9 @@ if ($Version -notmatch '^[01]\.') {
 }
 
 $DownloadUrl = if ($Version -eq "latest") {
-  "https://github.com/moonrepo/moon/releases/latest/download/${Target}"
+  "https://github.com/titon/moon/releases/latest/download/${Target}"
 } else {
-  "https://github.com/moonrepo/moon/releases/download/v${Version}/${Target}"
+  "https://github.com/titon/moon/releases/download/v${Version}/${Target}"
 }
 
 $HomeDir = if ($env:MOON_HOME) {

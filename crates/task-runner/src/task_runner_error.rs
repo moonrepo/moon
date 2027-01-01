@@ -52,6 +52,14 @@ pub enum TaskRunnerError {
         error: Box<ProcessError>,
     },
 
+    #[diagnostic(code(task_runner::hash_check_timed_out))]
+    #[error(
+        "Task {} failed to run fingerprint check {} as it timed out.",
+        .target.style(Style::Label),
+        .script.style(Style::Shell),
+    )]
+    FingerprintCheckTimedOut { target: Target, script: String },
+
     #[diagnostic(code(task_runner::requirement_check_failed))]
     #[error(
         "Task {} is unable to run as the requirement check {} failed.",
@@ -64,6 +72,14 @@ pub enum TaskRunnerError {
         #[source]
         error: Box<ProcessError>,
     },
+
+    #[diagnostic(code(task_runner::requirement_check_timed_out))]
+    #[error(
+        "Task {} is unable to run as the requirement check {} timed out.",
+        .target.style(Style::Label),
+        .script.style(Style::Shell),
+    )]
+    RequirementCheckTimedOut { target: Target, script: String },
 
     #[diagnostic(code(task_runner::missing_dependency_hash))]
     #[error(

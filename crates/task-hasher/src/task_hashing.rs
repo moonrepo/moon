@@ -8,6 +8,7 @@ use moon_config::{
     DependencyScope, HasherOptimization, ProjectConfig, TaskDependencyCacheStrategy,
     UnresolvedVersionSpec, VersionSpec,
 };
+use moon_env_var::DotEnvVars;
 use moon_hash::{ContentHasher, fingerprint};
 use moon_layout_graph::LayoutGraph;
 use moon_pdk_api::{
@@ -26,6 +27,7 @@ use tokio::task::JoinSet;
 
 /// Hash the inputs shared by execution and cache queries. Execution can append
 /// fingerprint check results before generating the digest.
+/// The returned dotenv values let execution reuse the same values it hashed.
 pub async fn create_task_content_hasher(
     app_context: &Arc<AppContext>,
     layout_graph: &LayoutGraph,
@@ -33,12 +35,13 @@ pub async fn create_task_content_hasher(
     project: &Project,
     task: &Task,
     node: &ActionNode,
-) -> miette::Result<ContentHasher> {
+) -> miette::Result<(ContentHasher, Option<DotEnvVars>)> {
     let mut hasher = ContentHasher::new(&node.label());
-    hash_common_task_contents(app_context, context, project, task, node, &mut hasher).await?;
+    let env_files =
+        hash_common_task_contents(app_context, context, project, task, node, &mut hasher).await?;
     hash_toolchain_task_contents(app_context, layout_graph, project, task, &mut hasher).await?;
 
-    Ok(hasher)
+    Ok((hasher, env_files))
 }
 
 pub async fn hash_common_task_contents(
@@ -48,13 +51,19 @@ pub async fn hash_common_task_contents(
     task: &Task,
     node: &ActionNode,
     hasher: &mut ContentHasher,
-) -> miette::Result<()> {
+) -> miette::Result<Option<DotEnvVars>> {
     let mut task_hasher = TaskHasher::new(
         app_context,
         project,
         task,
         &app_context.workspace_config.hasher,
     );
+
+    // Hash args in the same order that they're passed to the command
+    if let ActionNode::RunTask(inner) = node {
+        task_hasher.hash_args(&inner.args);
+        task_hasher.hash_env(&inner.env);
+    }
 
     if task.script.is_none() && action_context.should_inherit_args(&task.target) {
         task_hasher.hash_args(&action_context.passthrough_args);
@@ -92,14 +101,11 @@ pub async fn hash_common_task_contents(
 
     task_hasher.hash_inputs().await?;
 
-    if let ActionNode::RunTask(inner) = node {
-        task_hasher.hash_args(&inner.args);
-        task_hasher.hash_env(&inner.env);
-    }
+    let env_files = task_hasher.env_files.take();
 
     hasher.hash_content(task_hasher.hash())?;
 
-    Ok(())
+    Ok(env_files)
 }
 
 /// Returns the value a dep contributes to the consumer task's hash, based on

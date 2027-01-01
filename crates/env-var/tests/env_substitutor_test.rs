@@ -143,6 +143,33 @@ mod env_substitutor {
         assert_eq!(sub.substitute("${KEY:default}"), "value");
         assert_eq!(sub.substitute("${KEY:-default}"), "value");
         assert_eq!(sub.substitute("${KEY-default}"), "value");
+
+        // Empty local variable is set: only colon forms fall back to default
+        let mut empty_local = FxHashMap::default();
+        empty_local.insert("KEY".to_owned(), Some(String::new()));
+        let mut sub = EnvSubstitutor::default().with_local_vars(&empty_local);
+
+        assert_eq!(sub.substitute("${KEY:default}"), "default");
+        assert_eq!(sub.substitute("${KEY:-default}"), "default");
+        assert_eq!(sub.substitute("${KEY-default}"), "");
+
+        // Empty global variable is set: only colon forms fall back to default
+        let global = GlobalEnvBag::default();
+        global.set("KEY", "");
+        let mut sub = EnvSubstitutor::default().with_global_vars(&global);
+
+        assert_eq!(sub.substitute("${KEY:default}"), "default");
+        assert_eq!(sub.substitute("${KEY:-default}"), "default");
+        assert_eq!(sub.substitute("${KEY-default}"), "");
+
+        // Self-reference ignores local map and reads global presence
+        let mut sub = EnvSubstitutor::default().with_local_vars(&empty_local);
+        assert_eq!(sub.substitute_with_key("KEY", "${KEY-default}"), "default");
+
+        let mut sub = EnvSubstitutor::default()
+            .with_local_vars(&empty_local)
+            .with_global_vars(&global);
+        assert_eq!(sub.substitute_with_key("KEY", "${KEY-default}"), "");
     }
 
     #[test]
@@ -158,6 +185,34 @@ mod env_substitutor {
 
         assert_eq!(sub.substitute("${KEY:+alternate}"), "alternate");
         assert_eq!(sub.substitute("${KEY+alternate}"), "alternate");
+
+        // Empty local variable is set: `+` uses alternate, `:+` returns empty
+        let mut empty_local = FxHashMap::default();
+        empty_local.insert("KEY".to_owned(), Some(String::new()));
+        let mut sub = EnvSubstitutor::default().with_local_vars(&empty_local);
+
+        assert_eq!(sub.substitute("${KEY:+alternate}"), "");
+        assert_eq!(sub.substitute("${KEY+alternate}"), "alternate");
+
+        // Empty global variable is set: `+` uses alternate, `:+` returns empty
+        let global = GlobalEnvBag::default();
+        global.set("KEY", "");
+        let mut sub = EnvSubstitutor::default().with_global_vars(&global);
+
+        assert_eq!(sub.substitute("${KEY:+alternate}"), "");
+        assert_eq!(sub.substitute("${KEY+alternate}"), "alternate");
+
+        // Self-reference ignores local map and reads global presence
+        let mut sub = EnvSubstitutor::default().with_local_vars(&empty_local);
+        assert_eq!(sub.substitute_with_key("KEY", "${KEY+alternate}"), "");
+
+        let mut sub = EnvSubstitutor::default()
+            .with_local_vars(&empty_local)
+            .with_global_vars(&global);
+        assert_eq!(
+            sub.substitute_with_key("KEY", "${KEY+alternate}"),
+            "alternate"
+        );
     }
 
     #[test]
@@ -210,7 +265,7 @@ mod env_substitutor {
     }
 
     // `$_` is set by Bash to the program it runs
-    // https://github.com/moonrepo/moon/issues/2818 (f4a2p6)
+    // https://github.com/titon/moon/issues/2818 (f4a2p6)
     #[test]
     fn requires_a_letter_or_number_in_names() {
         let global = GlobalEnvBag::default();
@@ -238,7 +293,7 @@ mod env_substitutor {
 mod env_scanner {
     use super::*;
 
-    // https://github.com/moonrepo/moon/issues/2818 (f4a2p6)
+    // https://github.com/titon/moon/issues/2818 (f4a2p6)
     #[test]
     fn requires_a_letter_or_number_in_names() {
         let mut scanner = EnvScanner::default();

@@ -1,8 +1,8 @@
 [package]
 name = "moon_cli"
-version = "3.0.0-alpha.3"
+version = "3.0.0-alpha.4"
 edition = "2024"
-repository = "https://github.com/moonrepo/moon"
+repository = "https://github.com/titon/moon"
 publish = false
 default-run = "moon"
 

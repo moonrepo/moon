@@ -8,11 +8,12 @@ use thiserror::Error;
 pub enum ProjectConstraintsError {
     #[diagnostic(code(project_constraints::invalid_layer_relationship))]
     #[error(
-        "Layering violation: Project {} with layer {source_layer} cannot depend on project {} with layer {dep_layer}; can only depend on {allowed}.\n\nThis can be customized with the {} and {} settings.",
+        "Layering violation: Project {} with layer {source_layer} cannot depend on project {} with layer {dep_layer}; can only depend on {allowed}.\n\nThis can be customized with the {} and {} settings. Note that layer relationships are only enforced within the same {}: setting different (non-unknown) stacks skips this check.",
         .source_id.style(Style::Id),
         .dep_id.style(Style::Id),
         "stack".style(Style::Property),
         "layer".style(Style::Property),
+        "stack".style(Style::Property),
     )]
     InvalidLayerRelationship {
         source_id: String,

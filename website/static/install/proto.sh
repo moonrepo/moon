@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+
+{
+# The rest of this script is one group in braces. bash reads a group up to its
+# closing brace before it runs any of it. Piped in from curl, a download that
+# stops early is then a syntax error and nothing runs. Read line by line, bash
+# would run the part that arrived and could exit 0 with proto not installed.
+
 # Copyright 2026 Titon Tech, LLC
 
 # Thanks to Deno for the original script:
@@ -83,9 +90,9 @@ else
 fi
 
 if [[ "$version" == "latest" ]]; then
-	download_url="https://github.com/moonrepo/proto/releases/latest/download/$target$ext"
+	download_url="https://github.com/titon/proto/releases/latest/download/$target$ext"
 else
-	download_url="https://github.com/moonrepo/proto/releases/download/v$version/$target$ext"
+	download_url="https://github.com/titon/proto/releases/download/v$version/$target$ext"
 fi
 
 if [[ -n "$PROTO_HOME" ]]; then
@@ -115,9 +122,9 @@ github_token="${PROTO_GITHUB_TOKEN:-$GITHUB_TOKEN}"
 # download the asset through the API to avoid unauthenticated rate limits.
 if [[ -n "$github_token" ]]; then
 	if [[ "$version" == "latest" ]]; then
-		release_url="https://api.github.com/repos/moonrepo/proto/releases/latest"
+		release_url="https://api.github.com/repos/titon/proto/releases/latest"
 	else
-		release_url="https://api.github.com/repos/moonrepo/proto/releases/tags/v$version"
+		release_url="https://api.github.com/repos/titon/proto/releases/tags/v$version"
 	fi
 
 	asset_url=$(
@@ -196,3 +203,4 @@ fi
 export STARBASE_FORCE_TTY=true
 
 exec "$bin_path" setup "${setup_args[@]}"
+}

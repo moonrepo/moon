@@ -5,7 +5,7 @@ use moon_cache_item::*;
 use moon_cache_storage::{ActionsStorage, CacheContext, ObjectsStorage};
 use moon_common::path::{WorkspaceRelativePathBuf, encode_component};
 use moon_env_var::GlobalEnvBag;
-use moon_hash::{ContentHasher, Digest};
+use moon_hash::{ContentHash, ContentHasher, Digest};
 use moon_time::parse_duration;
 use serde::Serialize;
 use starbase_utils::fs::{FileLock, RemoveDirContentsResult};
@@ -221,14 +221,37 @@ impl CacheEngine {
         Ok(guard)
     }
 
+    /// Like [`CacheEngine::create_lock_async`], but the lock is held across all
+    /// worktrees of the repository, instead of only in this workspace.
+    pub async fn create_global_lock_async<T: AsRef<str>>(
+        &self,
+        name: T,
+    ) -> miette::Result<FileLock> {
+        let mut guard = FileLock::new_async(self.get_global_lock_path(name.as_ref())?).await?;
+        guard.remove_on_unlock();
+
+        Ok(guard)
+    }
+
     pub fn get_lock_path(&self, name: &str) -> PathBuf {
-        let mut name = encode_component(name);
+        self.cache_dir.join("locks").join(encode_lock_name(name))
+    }
 
-        if !name.ends_with(".lock") {
-            name.push_str(".lock");
-        }
+    /// Return the path to a lock in the global cache directory. It's keyed by
+    /// the repository root, so that unrelated repositories don't share locks.
+    pub fn get_global_lock_path(&self, name: &str) -> miette::Result<PathBuf> {
+        // Worktrees may resolve the root through a different link than the
+        // base checkout, so compare the real path
+        let root = &self.context.repository_root;
+        let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
+        let hash = ContentHash::hash_bytes(root.to_string_lossy().as_bytes())?;
 
-        self.cache_dir.join("locks").join(name)
+        Ok(self
+            .context
+            .cache_global_dir
+            .join("locks")
+            .join(&hash[0..16])
+            .join(encode_lock_name(name)))
     }
 
     pub async fn hash_files(
@@ -318,4 +341,14 @@ impl CacheEngine {
 
         self.mode
     }
+}
+
+fn encode_lock_name(name: &str) -> String {
+    let mut name = encode_component(name);
+
+    if !name.ends_with(".lock") {
+        name.push_str(".lock");
+    }
+
+    name
 }

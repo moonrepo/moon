@@ -82,6 +82,14 @@
     still setup their environment in it (`SetupEnvironment`), like when installing is enabled.
   - HCL configuration files now fail to parse when a string contains a `\b`, `\f`, or `\/` escape,
     as they aren't valid HCL escape sequences.
+  - A task with only environment variable `inputs`, like `inputs: ['$STAGE']`, now keeps the default
+    `**/*` input, instead of no longer hashing any file, excluding root-level tasks in a monorepo. A
+    `**/*` input next to environment variables is also treated as the default, so changes to any
+    `moon.*` file within the project, nested ones included, don't invalidate the hash, unless the
+    file is also an explicit input. The default is added before implicit inputs, so an `@in` index
+    that references an implicit input shifts by one. For a task to depend on environment variables
+    without the default `**/*` input, reference them through a file group with the `@envs` token
+    instead. ([#2894](https://github.com/moonrepo/moon/issues/2894))
 - **Execution plans**
   - Replaced the `affected.includeRelations` field with `affected.depth`, the `graph.downstream`
     field with `graph.dependents`, and the `graph.upstream` field with the new
@@ -221,6 +229,15 @@
     version still run their tasks with the workspace's, which they set up on their own.
   - The `SetupProto` action now depends on the `SyncWorkspace` action, like the `SetupToolchain`
     action, instead of being a root of the graph.
+  - Partitioned CI runs (`--job`, `--job-total`) now balance jobs by the cost of the tasks that each
+    job runs, including dependencies, instead of giving each job an equal count of targets. Targets
+    that share dependencies are placed in the same job when that doesn't make the run finish later,
+    so shared dependencies run in fewer jobs. A job that's empty because other jobs have all the
+    targets passes. Weigh tasks with the new `pipeline.jobWeights` setting in execution plans, a map
+    of targets or `:task` IDs to whole numbers, such as durations recorded in previous runs. Keys
+    that don't match a task log a warning.
+  - `moon ci` now runs all tasks when passed an execution plan that doesn't define targets, instead
+    of prompting for them.
 - **Action pipeline**
   - The `InstallDependencies` action now decides whether dependencies were installed before moon ran
     (for a first install, which isn't deduped, and to skip installing in CI), and which lockfiles to
@@ -272,9 +289,9 @@
       its ancestor directories, instead of every project scanning every changed file.
     - Changed files that are matched by content (the `content` input setting) are now read once,
       instead of once for every task that matches against them.
-    - Changed files are now only matched against each distinct set of globs once, and the matches are
-      shared between all tasks with the same globs. Previously, every task compiled its own glob set,
-      which was the single largest cost of tracking. The compiled sets are not kept in memory.
+    - Changed files are now only matched against each distinct set of globs once, and the matches
+      are shared between all tasks with the same globs. Previously, every task compiled its own glob
+      set, which was the single largest cost of tracking. The compiled sets are not kept in memory.
 - **Cache**
   - The `cache.unstable_sharedWorktreeCache` setting no longer requires the `casOutputsCache`
     experiment, as task outputs are now always stored in the local content-addressable store.
@@ -336,6 +353,10 @@
     task outputs or code owners. Token functions that return globs as-is, like `@globs` and
     `@group`, error for them outside of task inputs.
     [Learn more](https://moonrepo.dev/docs/concepts/file-pattern#parent-traversal).
+  - Added a `global-file` task lock type, like `lock: { type: 'global-file', name: 'db' }`. It's a
+    `file` lock that's shared by all moon processes running in the repository, including its other
+    worktrees, while a `file` lock is only shared by the moon processes running in the workspace.
+    ([#2802](https://github.com/moonrepo/moon/issues/2802))
   - Stabilized the `cache.unstable_sharedWorktreeCache` setting in `.moon/workspace.config`. Use
     `cache.sharedWorktreeCache` instead.
   - Stabilized the `unstable_daemon` setting in `.moon/workspace.config`. Use `daemon` instead.
@@ -346,6 +367,9 @@
     reads, and its console no longer wakes up every 100ms while idle. Running `moon daemon server`
     directly still prints its logs.
 - **Docker**
+  - `moon docker scaffold` is faster, as it now compiles each set of globs once and reuses it across
+    projects. `lib/**/*` no longer copies `lib/node_modules` when no toolchain excludes it, and a
+    glob that uses a file as a folder, like `file.txt/*`, is now an error.
   - `moon docker prune` now places the focused projects of the scaffold into the layout graph, and
     prunes each dependencies root that they belong to, instead of locating roots itself. Unfocused
     projects are still matched against each root's members.
@@ -522,6 +546,19 @@
 
 #### 🐞 Fixes
 
+- Fixed an issue where environment variables substituted inside `.env` files were not included in
+  task hashes. ([#2818](https://github.com/moonrepo/moon/issues/2818))
+- Fixed an issue where timed-out task requirement and fingerprint checks succeeded instead of
+  failing. ([#2818](https://github.com/moonrepo/moon/issues/2818))
+- Fixed an issue where environment variables in `envFile` paths were substituted before joining the
+  project source path. ([#2818](https://github.com/moonrepo/moon/issues/2818))
+- Fixed an issue where a `moon.*` file wasn't hashed for a task with the default `**/*` input, when
+  the file is also an explicit input, like through `implicitInputs`, or is outside of the project.
+- Fixed an issue where environment variables in file group glob patterns were not expanded during
+  task expansion. ([#2818](https://github.com/moonrepo/moon/issues/2818))
+- Fixed an issue where environment variable substitution treated empty variables as unset for
+  `${VAR-default}` and `${VAR+alt}` expressions.
+  ([#2818](https://github.com/moonrepo/moon/issues/2818))
 - Fixed an issue where a `.env` file saved with a UTF-8 byte order mark would fail to parse on its
   first line.
 - Fixed an issue where toolchain globals directories came before tool executables in a task's
@@ -706,6 +743,9 @@
   not define them. The first defined value is now preserved, like `args`.
 - Fixed an issue where a comment in a `.env` file that followed a tab became part of the value,
   including the quotes of a quoted value.
+- Fixed an issue where the order of a task's arguments was ignored when hashing, so reordering them
+  (in `args`, a dependency's `args`, or passed after `--`) would incorrectly hit the cache of the
+  previous order.
 
 #### 🧩 Plugins
 
@@ -1293,8 +1333,8 @@
 
 #### ⚙️ Internal
 
-- Updated proto to [v0.65.0](https://github.com/moonrepo/proto/releases/tag/v0.65.0).
-- Updated Rust to v1.100.0.
+- Updated proto to [v0.65.3](https://github.com/moonrepo/proto/releases/tag/v0.65.0).
+- Updated Rust to v1.101.0.
 - Updated `starbase_process` to v0.4, which reworks how running processes are tracked, and shut down
   when moon receives a signal.
 - Updated dependencies.

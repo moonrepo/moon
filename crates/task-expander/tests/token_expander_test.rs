@@ -7,7 +7,7 @@ use moon_config::{
     test_utils::*,
 };
 use moon_env_var::GlobalEnvBag;
-use moon_project::Project;
+use moon_project::{FileGroup, Project};
 use moon_task::{TaskFileInput, TaskGlobInput};
 use moon_task_expander::{ExpandedResult, TokenExpander};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -416,7 +416,7 @@ mod token_expander {
                 expander
                     .replace_variable(&task, Cow::Borrowed("$vcsRepository"))
                     .unwrap(),
-                "moonrepo/moon"
+                "titon/moon"
             );
             assert_eq!(
                 expander
@@ -772,7 +772,7 @@ mod token_expander {
         }
 
         // The project's path is escaped in globs, but not in arguments
-        // https://github.com/moonrepo/moon/issues/2818 (rqk8s7)
+        // https://github.com/titon/moon/issues/2818 (rqk8s7)
         #[test]
         fn doesnt_escape_project_source_in_paths() {
             let sandbox = create_empty_sandbox();
@@ -1624,6 +1624,67 @@ mod token_expander {
             );
         }
 
+        // https://github.com/titon/moon/issues/2818
+        #[test]
+        fn expands_env_var_globs_in_file_group_envs_and_group_funcs() {
+            let sandbox = create_sandbox("file-group");
+            let project_graph = create_project_graph([]);
+            let mut project = create_project(sandbox.path());
+
+            let mut group = FileGroup::new("env_globs").unwrap();
+            group
+                .add(&Input::EnvVar("FG_GLOB_EXACT".into()), "")
+                .unwrap();
+            group
+                .add(&Input::EnvVarGlob("FG_GLOB_TEST_*".into()), "")
+                .unwrap();
+            project.file_groups.insert(Id::raw("env_globs"), group);
+
+            let bag = GlobalEnvBag::instance();
+            bag.set("FG_GLOB_TEST_ONE", "1");
+            bag.set("FG_GLOB_TEST_TWO", "2");
+            bag.set("FG_GLOB_OTHER", "3");
+
+            let context = create_context(sandbox.path());
+            let mut expander = TokenExpander::new(&project_graph, &project, &context);
+
+            let mut envs_task = create_task();
+            envs_task.inputs = vec![Input::TokenFunc("@envs(env_globs)".into())];
+            let mut envs_result = expander.expand_inputs(&envs_task).unwrap();
+            envs_result.env.sort();
+
+            let mut group_task = create_task();
+            group_task.inputs = vec![Input::TokenFunc("@group(env_globs)".into())];
+            let mut group_result = expander.expand_inputs(&group_task).unwrap();
+            group_result.env.sort();
+
+            let mut input_task = create_task();
+            input_task.inputs = vec![Input::FileGroup(FileGroupInput {
+                group: Id::raw("env_globs"),
+                format: FileGroupInputFormat::Envs,
+                affected_only: false,
+            })];
+            let mut input_result = expander.expand_inputs(&input_task).unwrap();
+            input_result.env.sort();
+
+            bag.remove("FG_GLOB_TEST_ONE");
+            bag.remove("FG_GLOB_TEST_TWO");
+            bag.remove("FG_GLOB_OTHER");
+
+            let expected = ExpandedResult {
+                env: vec![
+                    "FG_GLOB_EXACT".into(),
+                    "FG_GLOB_TEST_ONE".into(),
+                    "FG_GLOB_TEST_TWO".into(),
+                ],
+                ..ExpandedResult::default()
+            };
+
+            assert_eq!(envs_result, expected);
+            assert_eq!(group_result, expected);
+            assert_eq!(input_result, expected);
+        }
+
         #[test]
         #[should_panic(
             expected = "Token @in(0) in task project:task cannot be used within task inputs."
@@ -1736,6 +1797,119 @@ mod token_expander {
                     ]),
                     ..ExpandedResult::default()
                 }
+            );
+        }
+
+        // https://github.com/moonrepo/moon/issues/2818 (rqk8s7)
+        #[test]
+        fn doesnt_substitute_vars_in_project_source() {
+            let sandbox = create_empty_sandbox();
+            let mut other = create_project(sandbox.path());
+            other.id = Id::raw("other");
+            other.source = WorkspaceRelativePathBuf::from("packages/$X");
+            other.root = sandbox.path().join("packages/$X");
+            let project_graph = create_project_graph([other]);
+
+            let mut project = create_project(sandbox.path());
+            project.source = WorkspaceRelativePathBuf::from("packages/$X");
+            project.root = sandbox.path().join("packages/$X");
+
+            let mut task = create_task();
+            task.env.insert("X".into(), Some("replaced".into()));
+            task.env.insert("FOO".into(), Some("bar".into()));
+            task.inputs = vec![
+                Input::parse("src/$FOO.txt").unwrap(),
+                Input::parse("src/$FOO/**/*").unwrap(),
+                Input::parse("!src/$FOO/*.test.js").unwrap(),
+                Input::parse("project://other").unwrap(),
+                Input::parse("project://other?filter=lib/$FOO/**/*").unwrap(),
+            ];
+            task.outputs = vec![
+                Output::File(stub_file_output("dist/$FOO.js")),
+                Output::Glob(stub_glob_output("dist/$FOO/**/*")),
+            ];
+
+            let context = create_context(sandbox.path());
+            let mut expander = TokenExpander::new(&project_graph, &project, &context);
+
+            let inputs = expander.expand_inputs(&task).unwrap();
+            assert_eq!(
+                inputs.files_for_input,
+                create_file_input_map(vec!["packages/$X/src/bar.txt"])
+            );
+            assert_eq!(
+                inputs.globs_for_input,
+                FxHashMap::from_iter([
+                    (
+                        WorkspaceRelativePathBuf::from("packages/$X/src/bar/**/*"),
+                        TaskGlobInput {
+                            escaped: Some(WorkspaceRelativePathBuf::from(
+                                "packages/\\$X/src/bar/**/*"
+                            )),
+                            ..TaskGlobInput::default()
+                        },
+                    ),
+                    (
+                        WorkspaceRelativePathBuf::from("!packages/$X/src/bar/*.test.js"),
+                        TaskGlobInput {
+                            escaped: Some(WorkspaceRelativePathBuf::from(
+                                "!packages/\\$X/src/bar/*.test.js"
+                            )),
+                            ..TaskGlobInput::default()
+                        },
+                    ),
+                    (
+                        WorkspaceRelativePathBuf::from("packages/$X/**/*"),
+                        TaskGlobInput {
+                            escaped: Some(WorkspaceRelativePathBuf::from("packages/\\$X/**/*")),
+                            ..TaskGlobInput::default()
+                        },
+                    ),
+                    (
+                        WorkspaceRelativePathBuf::from("packages/$X/lib/bar/**/*"),
+                        TaskGlobInput {
+                            escaped: Some(WorkspaceRelativePathBuf::from(
+                                "packages/\\$X/lib/bar/**/*"
+                            )),
+                            ..TaskGlobInput::default()
+                        },
+                    ),
+                ])
+            );
+
+            let outputs = expander.expand_outputs(&task).unwrap();
+            assert_eq!(
+                outputs.files_for_output,
+                create_file_output_map(vec!["packages/$X/dist/bar.js"])
+            );
+            assert_eq!(
+                outputs.globs_for_output,
+                FxHashMap::from_iter([(
+                    WorkspaceRelativePathBuf::from("packages/$X/dist/bar/**/*"),
+                    moon_task::TaskGlobOutput {
+                        escaped: Some(WorkspaceRelativePathBuf::from(
+                            "packages/\\$X/dist/bar/**/*",
+                        )),
+                    },
+                )])
+            );
+
+            // Also verify `@in` and `@out` tokens don't substitute inside project source
+            expander.scope = moon_task_expander::TokenScope::Args;
+            let in_res = expander.replace_function(&task, "@in(0)").unwrap();
+            assert_eq!(
+                in_res.files,
+                vec![WorkspaceRelativePathBuf::from("packages/$X/src/bar.txt")]
+            );
+            let out_res = expander.replace_function(&task, "@out(1)").unwrap();
+            assert_eq!(
+                out_res.globs,
+                vec![WorkspaceRelativeGlob {
+                    path: WorkspaceRelativePathBuf::from("packages/$X/dist/bar/**/*"),
+                    escaped: Some(WorkspaceRelativePathBuf::from(
+                        "packages/\\$X/dist/bar/**/*"
+                    )),
+                }]
             );
         }
     }
@@ -2013,7 +2187,7 @@ mod token_expander {
             );
         }
 
-        // https://github.com/moonrepo/moon/issues/2818 (f4a2p6)
+        // https://github.com/titon/moon/issues/2818 (f4a2p6)
         #[test]
         fn doesnt_convert_env_variables_of_only_underscores() {
             let sandbox = create_sandbox("file-group");

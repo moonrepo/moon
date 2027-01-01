@@ -1895,6 +1895,19 @@ options:
             }
 
             #[test]
+            fn supports_global_file() {
+                let config = test_parse_config(
+                    "options:\n  lock:\n    type: global-file\n    name: db",
+                    load_config_from_code,
+                );
+
+                assert_eq!(
+                    config.options.lock,
+                    Some(TaskOptionLock::GlobalFile { name: "db".into() })
+                );
+            }
+
+            #[test]
             fn supports_mutex() {
                 let config = test_parse_config(
                     "options:\n  lock:\n    type: mutex\n    name: db",
@@ -1999,6 +2012,10 @@ options:
             fn returns_name_and_type() {
                 for (lock, kind) in [
                     (TaskOptionLock::File { name: "a".into() }, "file"),
+                    (
+                        TaskOptionLock::GlobalFile { name: "a".into() },
+                        "global-file",
+                    ),
                     (TaskOptionLock::Mutex { name: "a".into() }, "mutex"),
                     (
                         TaskOptionLock::Semaphore {
@@ -2031,7 +2048,7 @@ options:
             }
         }
 
-        // https://github.com/moonrepo/moon/issues/2818 (zqwwd3)
+        // https://github.com/titon/moon/issues/2818 (zqwwd3)
         mod timeout {
             use super::*;
 

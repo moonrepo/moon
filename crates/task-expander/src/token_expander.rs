@@ -97,6 +97,17 @@ pub(crate) fn merge_glob_input(
     globs.insert(glob, params);
 }
 
+fn relative_from<'a>(
+    is_workspace_relative: bool,
+    source: &'a WorkspaceRelativePathBuf,
+) -> RelativeFrom<'a> {
+    if is_workspace_relative {
+        RelativeFrom::Workspace
+    } else {
+        RelativeFrom::Project(source.as_str())
+    }
+}
+
 #[derive(PartialEq)]
 pub enum TokenScope {
     Command,
@@ -332,17 +343,7 @@ impl<'graph> TokenExpander<'graph> {
                     result.env.push(var.to_owned());
                 }
                 Input::EnvVarGlob(var_glob) => {
-                    let pattern =
-                        Regex::new(format!("^{}$", var_glob.replace('*', "[A-Z0-9_]+")).as_str())
-                            .unwrap();
-
-                    bag.list(|var_name, _| {
-                        if let Some(var_name) = var_name.to_str()
-                            && pattern.is_match(var_name)
-                        {
-                            result.env.push(var_name.to_owned());
-                        }
-                    });
+                    expand_env_var_glob(bag, var_glob, &mut result.env);
                 }
                 Input::TokenFunc(func) => {
                     let inner_result = self.replace_function(task, func)?;
@@ -363,7 +364,8 @@ impl<'graph> TokenExpander<'graph> {
                     result.add_file_input(
                         self.create_path_for_task(
                             task,
-                            inner.to_workspace_relative(&self.project.source),
+                            relative_from(inner.is_workspace_relative(), &self.project.source),
+                            &inner.get_path(),
                         )?,
                         TaskFileInput {
                             content: inner.content.clone(),
@@ -390,7 +392,8 @@ impl<'graph> TokenExpander<'graph> {
                     result.add_glob_input(
                         self.create_glob_for_task(
                             task,
-                            inner.to_workspace_relative_glob(&self.project.source),
+                            relative_from(inner.is_workspace_relative(), &self.project.source),
+                            &inner.get_path(),
                         )?,
                         TaskGlobInput {
                             cache: inner.cache,
@@ -423,20 +426,18 @@ impl<'graph> TokenExpander<'graph> {
                             result.add_glob_input(
                                 self.create_glob_for_task(
                                     task,
-                                    path::expand_to_workspace_relative_glob(
-                                        RelativeFrom::Project(project.source.as_str()),
-                                        glob,
-                                    ),
+                                    RelativeFrom::Project(project.source.as_str()),
+                                    glob,
                                 )?,
                                 params.clone(),
                             );
                         }
                     } else {
                         result.add_glob_input(
-                            self.create_glob_for_task(
-                                task,
-                                WorkspaceRelativeGlob::join(project.source.as_str(), "**/*"),
-                            )?,
+                            path::expand_to_workspace_relative_glob(
+                                RelativeFrom::Project(project.source.as_str()),
+                                "**/*",
+                            ),
                             params,
                         );
                     }
@@ -473,7 +474,8 @@ impl<'graph> TokenExpander<'graph> {
                     result.files_for_output.insert(
                         self.create_path_for_task(
                             task,
-                            inner.to_workspace_relative(&self.project.source),
+                            relative_from(inner.is_workspace_relative(), &self.project.source),
+                            &inner.get_path(),
                         )?,
                         TaskFileOutput {
                             optional: inner.optional.unwrap_or_default(),
@@ -483,7 +485,8 @@ impl<'graph> TokenExpander<'graph> {
                 Output::Glob(inner) => {
                     let glob = self.create_glob_for_task(
                         task,
-                        inner.to_workspace_relative_glob(&self.project.source),
+                        relative_from(inner.is_workspace_relative(), &self.project.source),
+                        &inner.get_path(),
                     )?;
 
                     let (glob, params) = TaskGlobOutput::from_glob(glob);
@@ -547,7 +550,8 @@ impl<'graph> TokenExpander<'graph> {
                     Input::File(inner) => {
                         result.files.push(self.create_path_for_task(
                             task,
-                            inner.to_workspace_relative(&self.project.source),
+                            relative_from(inner.is_workspace_relative(), &self.project.source),
+                            &inner.get_path(),
                         )?);
                     }
                     Input::FileGroup(inner) => {
@@ -560,7 +564,8 @@ impl<'graph> TokenExpander<'graph> {
                     Input::Glob(inner) => {
                         result.globs.push(self.create_glob_for_task(
                             task,
-                            inner.to_workspace_relative_glob(&self.project.source),
+                            relative_from(inner.is_workspace_relative(), &self.project.source),
+                            &inner.get_path(),
                         )?);
                     }
                     Input::TokenFunc(func) => {
@@ -594,13 +599,15 @@ impl<'graph> TokenExpander<'graph> {
                     Output::File(inner) => {
                         result.files.push(self.create_path_for_task(
                             task,
-                            inner.to_workspace_relative(&self.project.source),
+                            relative_from(inner.is_workspace_relative(), &self.project.source),
+                            &inner.get_path(),
                         )?);
                     }
                     Output::Glob(inner) => {
                         result.globs.push(self.create_glob_for_task(
                             task,
-                            inner.to_workspace_relative_glob(&self.project.source),
+                            relative_from(inner.is_workspace_relative(), &self.project.source),
+                            &inner.get_path(),
                         )?);
                     }
                     Output::TokenFunc(func) => {
@@ -819,7 +826,7 @@ impl<'graph> TokenExpander<'graph> {
                     .extend(group.dirs(&self.context.workspace_root, loose_check)?);
             }
             "envs" if self.scope == TokenScope::Inputs => {
-                result.env.extend(group.env.clone());
+                extend_env_inputs(GlobalEnvBag::instance(), &group.env, &mut result.env);
             }
             "files" => {
                 result
@@ -834,7 +841,7 @@ impl<'graph> TokenExpander<'graph> {
                 result.globs.extend(group.get_globs());
 
                 if self.scope == TokenScope::Inputs {
-                    result.env.extend(group.env.clone());
+                    extend_env_inputs(GlobalEnvBag::instance(), &group.env, &mut result.env);
                 }
             }
             _ => {}
@@ -846,19 +853,23 @@ impl<'graph> TokenExpander<'graph> {
     fn create_path_for_task(
         &self,
         task: &Task,
-        path: WorkspaceRelativePathBuf,
+        from: RelativeFrom<'_>,
+        raw_path: &str,
     ) -> miette::Result<WorkspaceRelativePathBuf> {
-        Ok(WorkspaceRelativePathBuf::from(
-            self.replace_variables_and_substitute(task, &task.env, path.as_str())?,
-        ))
+        let expanded = self.replace_variables_and_substitute(task, &task.env, raw_path)?;
+
+        Ok(path::expand_to_workspace_relative(from, expanded))
     }
 
     fn create_glob_for_task(
         &self,
         task: &Task,
-        glob: WorkspaceRelativeGlob,
+        from: RelativeFrom<'_>,
+        raw_glob: &str,
     ) -> miette::Result<WorkspaceRelativeGlob> {
-        glob.map(|path| self.create_path_for_task(task, path))
+        let expanded = self.replace_variables_and_substitute(task, &task.env, raw_glob)?;
+
+        Ok(path::expand_to_workspace_relative_glob(from, expanded))
     }
 
     pub(crate) fn replace_variables_and_substitute<T: AsRef<str>>(
@@ -1021,5 +1032,31 @@ impl<'graph> TokenExpander<'graph> {
         });
 
         task.input_env.extend(set);
+    }
+}
+
+fn expand_env_var_glob(bag: &GlobalEnvBag, var_glob: &str, out: &mut Vec<String>) {
+    let pattern = Regex::new(&format!(
+        "^{}$",
+        regex::escape(var_glob).replace(r"\*", "[A-Z0-9_]+")
+    ))
+    .unwrap();
+
+    bag.list(|var_name, _| {
+        if let Some(var_name) = var_name.to_str()
+            && pattern.is_match(var_name)
+        {
+            out.push(var_name.to_owned());
+        }
+    });
+}
+
+fn extend_env_inputs(bag: &GlobalEnvBag, vars: &[String], out: &mut Vec<String>) {
+    for var in vars {
+        if var.contains('*') {
+            expand_env_var_glob(bag, var, out);
+        } else {
+            out.push(var.to_owned());
+        }
     }
 }

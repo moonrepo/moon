@@ -31,7 +31,7 @@ export type ProtoToolType = 'built-in' | 'community' | 'third-party';
 
 export async function loadToolsData(type: ProtoToolType): Promise<ProtoTool[]> {
 	const res = await fetch(
-		`https://raw.githubusercontent.com/moonrepo/proto/master/registry/data/${type}.json`,
+		`https://raw.githubusercontent.com/titon/proto/master/registry/data/${type}.json`,
 		{ cache: 'default' },
 	);
 

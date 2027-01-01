@@ -198,7 +198,7 @@ async fn probe_task(
     let digest =
         match create_task_content_hasher(app_context, layout_graph, context, &project, task, &node)
             .await
-            .and_then(|mut hasher| Digest::from_hasher(&mut hasher))
+            .and_then(|(mut hasher, _)| Digest::from_hasher(&mut hasher))
         {
             Ok(digest) => digest,
             Err(error) => {

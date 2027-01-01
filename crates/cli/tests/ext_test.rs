@@ -94,7 +94,7 @@ mod ext_download {
                 cmd.arg("ext").arg("download").args([
                     "--",
                     "--url",
-                    "https://raw.githubusercontent.com/moonrepo/moon/master/README.md",
+                    "https://raw.githubusercontent.com/titon/moon/master/README.md",
                 ]);
             })
             .success()

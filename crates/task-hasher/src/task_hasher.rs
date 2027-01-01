@@ -54,8 +54,8 @@ impl<'task> TaskHasher<'task> {
     }
 
     pub fn hash(mut self) -> TaskFingerprint<'task> {
-        // Ensure hashing is deterministic
-        self.fingerprint.args.sort();
+        // Ensure hashing is deterministic, but don't sort args,
+        // as their order changes what the command does
         self.fingerprint.project_deps.sort();
 
         // The process receives these values instead of the system's,

@@ -1,6 +1,6 @@
 mod utils;
 
-use moon_action::{ActionNode, ActionStatus};
+use moon_action::{ActionNode, ActionStatus, RunTaskNode};
 use moon_action_context::*;
 use moon_cache::{CacheMode, TaskManifest, TaskManifestFile, TaskManifestSymlink};
 use moon_config::{
@@ -2007,6 +2007,66 @@ mod task_runner {
             let after_hash = runner.hash(&context, &node).await.unwrap();
 
             assert_ne!(before_hash, after_hash);
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn generates_a_different_hash_when_passthrough_args_are_reordered() {
+            let container = TaskRunnerContainer::new("runner", "base").await;
+            container.sandbox.enable_git();
+
+            let mut runner = container.create_runner();
+            let mut context = ActionContext::default();
+            let node = container.create_action_node();
+
+            context
+                .primary_targets
+                .insert(Target::new("project", "base").unwrap());
+            context.passthrough_args = vec!["a".into(), "b".into()];
+
+            let before_hash = runner.hash(&context, &node).await.unwrap();
+
+            context.passthrough_args.reverse();
+
+            let after_hash = runner.hash(&context, &node).await.unwrap();
+
+            assert_ne!(before_hash, after_hash);
+        }
+
+        // The command receives the args of a dependency config before the
+        // passthrough args, so `a` + `b` runs `a b`, while `b a` runs `b a`
+        #[tokio::test(flavor = "multi_thread")]
+        async fn hashes_dep_args_before_passthrough_args() {
+            let container = TaskRunnerContainer::new("runner", "base").await;
+            container.sandbox.enable_git();
+
+            let mut runner = container.create_runner();
+            let mut context = ActionContext::default();
+            let target = Target::new("project", "base").unwrap();
+
+            let create_node = |args: &[&str]| {
+                let mut node = RunTaskNode::new(target.clone());
+                node.args = args.iter().map(|arg| arg.to_string()).collect();
+                ActionNode::run_task(node)
+            };
+
+            context.primary_targets.insert(target.clone());
+            context.passthrough_args = vec!["b".into()];
+
+            let a_then_b = runner.hash(&context, &create_node(&["a"])).await.unwrap();
+
+            context.passthrough_args.clear();
+
+            let b_then_a = runner
+                .hash(&context, &create_node(&["b", "a"]))
+                .await
+                .unwrap();
+            let a_then_b_from_dep = runner
+                .hash(&context, &create_node(&["a", "b"]))
+                .await
+                .unwrap();
+
+            assert_ne!(a_then_b, b_then_a);
+            assert_eq!(a_then_b, a_then_b_from_dep);
         }
 
         // Dependencies that don't complete before the task (cleanup and wait)

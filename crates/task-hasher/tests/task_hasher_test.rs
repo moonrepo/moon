@@ -1245,6 +1245,32 @@ mod task_hasher {
         }
     }
 
+    mod args {
+        use super::*;
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn preserves_order() {
+            let sandbox = create_sandbox("inputs");
+            let (wg, app) = mock_workspace(sandbox.path()).await;
+            let (vcs_config, _) = create_hasher_configs();
+            let project = wg.get_project("root").unwrap();
+
+            let mut task = wg
+                .get_task_from_project("root", "envFile")
+                .unwrap()
+                .as_ref()
+                .clone();
+            task.args = vec!["b.txt".into(), "a.txt".into()];
+
+            let extra_args = ["--out".to_string(), "c.txt".to_string()];
+
+            let mut hasher = TaskHasher::new(&app, &project, &task, &vcs_config);
+            hasher.hash_args(&extra_args);
+
+            assert_eq!(hasher.hash().args, ["b.txt", "a.txt", "--out", "c.txt"]);
+        }
+    }
+
     mod env_override {
         use super::*;
         use moon_task::TaskOptionEnvOverride;

@@ -738,6 +738,9 @@
   not define them. The first defined value is now preserved, like `args`.
 - Fixed an issue where a comment in a `.env` file that followed a tab became part of the value,
   including the quotes of a quoted value.
+- Fixed an issue where the order of a task's arguments was ignored when hashing, so reordering them
+  (in `args`, a dependency's `args`, or passed after `--`) would incorrectly hit the cache of the
+  previous order.
 
 #### 🧩 Plugins
 

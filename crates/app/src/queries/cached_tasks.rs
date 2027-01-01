@@ -1,18 +1,21 @@
 use moon_action::{ActionNode, RunTaskNode};
 use moon_action_context::{ActionContext, TargetState};
 use moon_app_context::AppContext;
+use moon_async_utils::run_pooled_tasks_with_concurrency;
 use moon_common::is_ci;
 use moon_config::TaskDependencyCacheStrategy;
+use moon_hash::Digest;
 use moon_layout_graph::LayoutGraph;
-use moon_task::{Target, Task};
-use moon_task_runner::TaskRunner;
+use moon_task::{Target, Task, TaskCheckType};
+use moon_task_hasher::create_task_content_hasher;
+use moon_task_runner::output_archiver::OutputArchiver;
 use moon_task_runner::output_hydrater::HydrateFrom;
+use moon_task_runner::{TaskRunCacheState, TaskRunState, is_task_cache_enabled, lookup_task_cache};
 use moon_toolchain::get_toolchain_spec;
 use moon_workspace_graph::WorkspaceGraph;
 use rustc_hash::FxHashSet;
+use std::collections::VecDeque;
 use std::sync::Arc;
-use tokio::sync::{Mutex, Semaphore};
-use tokio::task::JoinSet;
 use tracing::debug;
 
 /// Drop tasks whose cache entry can be confirmed without running anything.
@@ -30,27 +33,21 @@ pub async fn exclude_cached_tasks(
         return Ok(tasks);
     }
 
-    app_context
-        .cache_engine
-        .actions_storage
-        .spawn_connect_backends();
-
     let ordered = dependency_closure(&workspace_graph, &tasks)?;
     resolve_toolchain_versions(app_context, &workspace_graph, &ordered).await;
 
     let context = Arc::new(ActionContext::default());
-    let state = Arc::new(Mutex::new(ProbeState::default()));
-    let semaphore = Arc::new(Semaphore::new(concurrency.max(1)));
+    let mut state = ProbeState::default();
     let mut finished = FxHashSet::default();
     let mut remaining = ordered;
 
     while !remaining.is_empty() {
-        let mut ready = vec![];
+        let mut ready = VecDeque::new();
         let mut blocked = vec![];
 
         for task in remaining {
             if required_deps_finished(&task, &finished) {
-                ready.push(task);
+                ready.push_back(task);
             } else {
                 blocked.push(task);
             }
@@ -61,79 +58,69 @@ pub async fn exclude_cached_tasks(
             break;
         }
 
-        let mut set = JoinSet::new();
-        // Dependencies finish in an earlier wave, so one snapshot covers the wave.
-        let reusable = {
-            let state = state.lock().await;
-            Arc::new(state.outputs_reusable.clone())
-        };
+        // Each wave sees only the outputs confirmed by earlier waves.
+        let reusable = Arc::new(state.outputs_reusable.clone());
 
-        for task in &ready {
-            finished.insert(task.target.clone());
+        run_pooled_tasks_with_concurrency(
+            ready,
+            concurrency,
+            |task| {
+                let app_context = Arc::clone(app_context);
+                let layout_graph = Arc::clone(&layout_graph);
+                let workspace_graph = Arc::clone(&workspace_graph);
+                let context = Arc::clone(&context);
+                let reusable = Arc::clone(&reusable);
 
-            let permit = Arc::clone(&semaphore);
-            let app_context = Arc::clone(app_context);
-            let layout_graph = Arc::clone(&layout_graph);
-            let workspace_graph = Arc::clone(&workspace_graph);
-            let context = Arc::clone(&context);
-            let reusable = Arc::clone(&reusable);
-            let task = Arc::clone(task);
+                Ok(async move {
+                    let probe = probe_task(
+                        &app_context,
+                        &layout_graph,
+                        &workspace_graph,
+                        &context,
+                        &task,
+                        &reusable,
+                    )
+                    .await;
 
-            set.spawn(async move {
-                let _permit = permit.acquire_owned().await.expect("semaphore is open");
-
-                let probe = probe_task(
-                    &app_context,
-                    &layout_graph,
-                    &workspace_graph,
-                    &context,
-                    &task,
-                    &reusable,
-                )
-                .await;
-
-                (task.target.clone(), probe)
-            });
-        }
-
-        while let Some(result) = set.join_next().await {
-            let (target, probe) = result.map_err(|error| miette::miette!("{error}"))?;
-
-            match probe {
-                Probe::Known {
-                    state: target_state,
-                    is_cached,
-                    outputs_reusable,
-                } => {
-                    let mut state = state.lock().await;
-
-                    if is_cached {
-                        state.cached.insert(target.clone());
+                    Ok((task.target.clone(), probe))
+                })
+            },
+            |(target, probe)| {
+                match probe {
+                    Probe::Known {
+                        state: target_state,
+                        is_cached,
+                        outputs_reusable,
+                    } => {
+                        if is_cached {
+                            state.cached.insert(target.clone());
+                        }
+                        if outputs_reusable {
+                            state.outputs_reusable.insert(target.clone());
+                        }
+                        context.set_target_state(&target, target_state);
                     }
-
-                    if outputs_reusable {
-                        state.outputs_reusable.insert(target.clone());
+                    Probe::Unknown => {
+                        debug!(
+                            task_target = target.as_str(),
+                            "Keeping task, its cache status cannot be determined before execution"
+                        );
                     }
+                }
 
-                    context.set_target_state(&target, target_state);
-                }
-                Probe::Unknown => {
-                    debug!(
-                        task_target = target.as_str(),
-                        "Keeping task, its cache status cannot be determined without running dependencies"
-                    );
-                }
-            }
-        }
+                finished.insert(target);
+
+                Ok(())
+            },
+        )
+        .await?;
 
         remaining = blocked;
     }
 
-    let cached = state.lock().await.cached.clone();
-
     Ok(tasks
         .into_iter()
-        .filter(|task| !cached.contains(&task.target))
+        .filter(|task| !state.cached.contains(&task.target))
         .collect())
 }
 
@@ -190,9 +177,14 @@ async fn probe_task(
         return Probe::Unknown;
     };
 
-    let Ok(mut runner) = TaskRunner::new(app_context, layout_graph, &project, task, None) else {
+    // A fingerprint check runs a script whose result is part of the run hash.
+    if task
+        .checks
+        .iter()
+        .any(|check| check.get_type() == TaskCheckType::Fingerprint)
+    {
         return Probe::Unknown;
-    };
+    }
 
     let node = ActionNode::run_task(RunTaskNode {
         interactive: task.is_interactive(),
@@ -203,30 +195,36 @@ async fn probe_task(
 
     // A run hashes even when caching is disabled, and dependents that use the
     // hash strategy mix that hash in. The task itself is never a cache hit.
-    let hash = match runner.hash(context, &node).await {
-        Ok(hash) => hash,
-        Err(error) => {
-            debug!(
-                task_target = task.target.as_str(),
-                error = error.to_string(),
-                "Keeping task, hashing failed while checking the cache"
-            );
+    let digest =
+        match create_task_content_hasher(app_context, layout_graph, context, &project, task, &node)
+            .await
+            .and_then(|mut hasher| Digest::from_hasher(&mut hasher))
+        {
+            Ok(digest) => digest,
+            Err(error) => {
+                debug!(
+                    task_target = task.target.as_str(),
+                    error = error.to_string(),
+                    "Keeping task, hashing failed while checking the cache"
+                );
 
-            return Probe::Unknown;
-        }
-    };
+                return Probe::Unknown;
+            }
+        };
 
-    if !runner.is_cache_enabled() {
+    let hash = digest.hash.to_string();
+
+    if !is_task_cache_enabled(app_context, task) {
         return Probe::Known {
-            state: TargetState::Passed(hash.to_string()),
+            state: TargetState::Passed(hash),
             is_cached: false,
             outputs_reusable: false,
         };
     }
 
-    match runner.is_cached(hash.as_str()).await {
+    match lookup_cache(app_context, task, digest, &hash).await {
         Ok(Some(from)) => Probe::Known {
-            state: TargetState::Passed(hash.to_string()),
+            state: TargetState::Passed(hash),
             is_cached: true,
             // A run reuses files already on disk only for PreviousOutput.
             // A storage hit restores outputs later, so dependents that hash
@@ -234,7 +232,7 @@ async fn probe_task(
             outputs_reusable: matches!(from, HydrateFrom::PreviousOutput),
         },
         Ok(None) => Probe::Known {
-            state: TargetState::Passed(hash.to_string()),
+            state: TargetState::Passed(hash),
             is_cached: false,
             outputs_reusable: false,
         },
@@ -246,12 +244,29 @@ async fn probe_task(
             );
 
             Probe::Known {
-                state: TargetState::Passed(hash.to_string()),
+                state: TargetState::Passed(hash),
                 is_cached: false,
                 outputs_reusable: false,
             }
         }
     }
+}
+
+async fn lookup_cache(
+    app_context: &Arc<AppContext>,
+    task: &Arc<Task>,
+    digest: Digest,
+    hash: &str,
+) -> miette::Result<Option<HydrateFrom>> {
+    let last_run = app_context
+        .cache_engine
+        .state
+        .load_target_last_run::<TaskRunCacheState>(&task.target)?;
+    let archiver = OutputArchiver::new(app_context, task, None)?;
+    let mut state = TaskRunState::new(app_context, task);
+    state.digest = digest;
+
+    lookup_task_cache(app_context, task, &state, &last_run.data, &archiver, hash).await
 }
 
 fn dependencies_are_determined(

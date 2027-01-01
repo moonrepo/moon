@@ -1,4 +1,5 @@
 // Public for tests
+mod cache_lookup;
 mod check_executor;
 mod checks_runner;
 pub mod command_builder;
@@ -10,6 +11,7 @@ mod task_runner;
 mod task_runner_error;
 pub mod timeout_monitor;
 
+pub use cache_lookup::*;
 pub use run_state::*;
 pub use task_runner::*;
 pub use task_runner_error::*;

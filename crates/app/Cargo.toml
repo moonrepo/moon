@@ -31,6 +31,7 @@ moon_exec_plan = { path = "../exec-plan" }
 moon_extension_plugin = { path = "../extension-plugin" }
 moon_feature_flags = { path = "../feature-flags" }
 moon_file_watcher = { path = "../file-watcher" }
+moon_hash = { path = "../hash" }
 moon_layout_graph = { path = "../layout-graph" }
 moon_mcp = { path = "../mcp" }
 moon_pdk_api = { path = "../pdk-api" }
@@ -42,6 +43,7 @@ moon_project_graph = { path = "../project-graph" }
 moon_query = { path = "../query" }
 moon_task = { path = "../task" }
 moon_task_graph = { path = "../task-graph" }
+moon_task_hasher = { path = "../task-hasher" }
 moon_task_runner = { path = "../task-runner" }
 moon_time = { path = "../time" }
 moon_toolchain = { path = "../toolchain" }

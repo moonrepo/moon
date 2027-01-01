@@ -68,10 +68,10 @@ pub struct QueryTasksArgs {
 
     #[arg(
         long,
-        help = "Exclude tasks that already have a cached result. Tasks whose cache status cannot be determined without running dependencies are kept",
+        help = "Exclude tasks that already have a cached result. Tasks whose cache status cannot be determined without executing checks or dependencies are kept",
         help_heading = HEADING_FILTERS
     )]
-    exclude_cached: bool,
+    pub(crate) exclude_cached: bool,
 }
 
 #[instrument(skip(session))]
@@ -135,7 +135,7 @@ pub async fn tasks(session: MoonSession, args: QueryTasksArgs) -> SessionResult 
         let concurrency = session
             .cli
             .concurrency
-            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |count| count.get()));
+            .unwrap_or_else(moon_async_utils::get_concurrency);
 
         tasks = crate::queries::cached_tasks::exclude_cached_tasks(
             &app_context,

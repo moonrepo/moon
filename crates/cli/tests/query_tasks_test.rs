@@ -487,6 +487,10 @@ mod query_tasks {
 
     mod exclude_cached {
         use super::*;
+        use httpmock::prelude::*;
+        use moon_cache::{CacheContext, CacheEngine};
+        use moon_task_runner::TaskRunCacheState;
+        use starbase_utils::json;
 
         fn create_cache_sandbox() -> MoonSandbox {
             let sandbox = create_query_sandbox();
@@ -542,6 +546,98 @@ mod query_tasks {
             }
 
             extract_targets(&json)
+        }
+
+        #[test]
+        fn excludes_a_task_cached_only_on_the_remote() {
+            let sandbox = create_cache_sandbox();
+            sandbox
+                .run_bin(|cmd| {
+                    cmd.arg("run").arg("cache:writes");
+                })
+                .success();
+
+            let engine = CacheEngine::new(CacheContext::new(sandbox.path())).unwrap();
+            let state: TaskRunCacheState =
+                json::read_file(engine.state.states_dir.join("cache/writes/lastRun.json")).unwrap();
+            assert!(!state.hash.is_empty());
+            let output = sandbox.path().join("cache/out.txt");
+            std::fs::remove_file(&output).unwrap();
+            std::fs::rename(
+                sandbox.path().join(".moon/cache"),
+                sandbox.path().join(".moon/previous-cache"),
+            )
+            .unwrap();
+
+            assert!(query_targets(&sandbox, true).contains(&"cache:writes".to_owned()));
+
+            let server = MockServer::start();
+            let status = server.mock(|when, then| {
+                when.method(GET).path("/status");
+                then.status(200);
+            });
+            let remote_hit = server.mock(|when, then| {
+                when.method(GET)
+                    .path(format!("/query-test/ac/{}", state.hash));
+                then.status(200)
+                    .header("content-type", "application/json")
+                    .body(r#"{"exitCode":0}"#);
+            });
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.args(["query", "tasks", "--project", "^cache$", "--id", "^writes$"])
+                    .arg("--exclude-cached")
+                    .env("MOON_REMOTE_API", "http")
+                    .env("MOON_REMOTE_HOST", server.base_url())
+                    .env("MOON_REMOTE_CACHE_INSTANCE_NAME", "query-test");
+            });
+            let result: QueryTasksResult = serde_json::from_str(assert.stdout().trim()).unwrap();
+
+            assert.success();
+            assert!(result.options.exclude_cached);
+            assert!(extract_targets(&result).is_empty());
+            assert!(!output.exists());
+            status.assert_calls(1);
+            remote_hit.assert_calls(1);
+        }
+
+        #[test]
+        fn retains_cached_tasks_with_fingerprint_checks_without_running_the_checks() {
+            let sandbox = create_cache_sandbox();
+            sandbox.create_file(
+                "fingerprint/moon.yml",
+                r#"tasks:
+  build:
+    command: 'noop'
+    inputs: ['src.txt']
+    checks:
+      - check: fingerprint
+        script: 'echo fingerprint > marker.txt'
+"#,
+            );
+            sandbox.create_file("fingerprint/src.txt", "source");
+            sandbox
+                .run_bin(|cmd| {
+                    cmd.arg("run").arg("fingerprint:build");
+                })
+                .success();
+            let marker = sandbox.path().join("fingerprint/marker.txt");
+            std::fs::remove_file(&marker).unwrap();
+
+            let assert = sandbox.run_bin(|cmd| {
+                cmd.args([
+                    "query",
+                    "tasks",
+                    "--project",
+                    "fingerprint",
+                    "--exclude-cached",
+                ]);
+            });
+            let result: QueryTasksResult = serde_json::from_str(assert.stdout().trim()).unwrap();
+
+            assert.success();
+            assert_eq!(extract_targets(&result), ["fingerprint:build"]);
+            assert!(!marker.exists());
         }
 
         #[test]

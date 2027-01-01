@@ -1,6 +1,7 @@
 use crate::app::{Cli, Commands};
 use crate::app_error::AppError;
 use crate::commands::daemon::DaemonCommands;
+use crate::commands::query::QueryCommands;
 use crate::systems::*;
 use async_trait::async_trait;
 use moon_action_graph::{ActionGraphBuilder, ActionGraphBuilderOptions};
@@ -530,7 +531,14 @@ impl AppSession for MoonSession {
             // Connect to the storage backends as early as possible, but only for
             // commands that will actually read/write to it. Reads and writes wait
             // for the connection to finish
-            if self.is_pipeline_command() || self.is_daemon_server_command() {
+            let queries_cache = matches!(
+                &self.cli.command,
+                Commands::Query {
+                    command: QueryCommands::Tasks(args)
+                } if args.exclude_cached
+            );
+
+            if self.is_pipeline_command() || self.is_daemon_server_command() || queries_cache {
                 cache_engine.actions_storage.spawn_connect_backends();
             }
         }

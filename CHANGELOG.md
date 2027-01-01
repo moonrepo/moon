@@ -1328,7 +1328,7 @@
 
 #### ⚙️ Internal
 
-- Updated proto to [v0.65.3](https://github.com/moonrepo/proto/releases/tag/v0.65.0).
+- Updated proto to [v0.66.0](https://github.com/moonrepo/proto/releases/tag/v0.66.0).
 - Updated Rust to v1.101.0.
 - Updated `starbase_process` to v0.4, which reworks how running processes are tracked, and shut down
   when moon receives a signal.

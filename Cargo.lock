@@ -183,9 +183,9 @@ dependencies = [
 
 [[package]]
 name = "anyhow"
-version = "1.0.105"
+version = "1.0.106"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
+checksum = "a5b13bfb3f64e9155c470b8d0b16e1dd2d18bb800d6733af3e0eb9815c32edc2"
 
 [[package]]
 name = "approx"
@@ -286,9 +286,9 @@ dependencies = [
 
 [[package]]
 name = "async-compression"
-version = "0.4.58"
+version = "0.4.59"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab8bb4a269271cc11658dd28c8f9910cac0fa23f57ac65c7bd256187850cea2e"
+checksum = "4f0f3facaaded2aa2a9b2104d6388578cfbe90fffe50f3f1f618ffdb1b5af800"
 dependencies = [
  "compression-codecs",
  "compression-core",
@@ -320,9 +320,9 @@ dependencies = [
 
 [[package]]
 name = "async-trait"
-version = "0.1.95"
+version = "0.1.96"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e479a42d1e9018dfd6bc42c7c719078ec5a9f697a53520cbdf076569af6fcf9"
+checksum = "6491e096401d419d2abba99a285e935e36e791093ff7cb9ce1fc2f45ee595ae6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -523,7 +523,7 @@ dependencies = [
  "strum 0.28.0",
  "strum_macros 0.28.0",
  "syn 3.0.15",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -774,9 +774,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.16.0"
+version = "1.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4"
+checksum = "355a626255fbe048b67062f9259b69c73477cf818a1e6a2d106bc5a02759bf6d"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
@@ -841,9 +841,9 @@ dependencies = [
 
 [[package]]
 name = "chunked_transfer"
-version = "1.6.0"
+version = "1.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca88cad621b9f8599c2654cdff6ac6b9bf737c51afbc9170b2c5be8665ba7658"
+checksum = "d610f154469c3cda045f655af8c39921860a2ec6bcc09d7c25ea14945ceeb241"
 
 [[package]]
 name = "ci_env"
@@ -993,7 +993,7 @@ version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fa961b519f0b462e3a3b4a34b64d119eeaca1d59af726fe450bbba07a9fc0a1"
 dependencies = [
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -1106,9 +1106,9 @@ dependencies = [
 
 [[package]]
 name = "compression-codecs"
-version = "0.4.52"
+version = "0.4.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ba363fec45cbd5944413bb1d1db2672c881e72b75a0a05961ed721a855bce97"
+checksum = "b6058d95b7d2e3a35ad97e6a57499a84238d4c53d5f33a57ef5eb14e53a68ccb"
 dependencies = [
  "compression-core",
  "flate2",
@@ -1808,7 +1808,7 @@ version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "71958f69fb2de856c5dd51ac9377e986ca1aa5919f931bf5395a807277f889a0"
 dependencies = [
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -2405,9 +2405,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.18"
+version = "0.1.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
+checksum = "0d1b9ec354a411fa7d951de8ee54c378126d56a67bb89840242de8472ee9322c"
 
 [[package]]
 name = "fixedbitset"
@@ -3915,7 +3915,7 @@ dependencies = [
  "serde",
  "serde_json",
  "similar 3.3.0",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
 ]
@@ -4425,9 +4425,9 @@ dependencies = [
 
 [[package]]
 name = "jiff"
-version = "1.1.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
+checksum = "a0555a5f2ac759c253a55f129e234c771e6fc23d9c904f4ac86b58a6628f1318"
 dependencies = [
  "jiff-core",
  "jiff-static",
@@ -4441,18 +4441,18 @@ dependencies = [
 
 [[package]]
 name = "jiff-core"
-version = "1.1.1"
+version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
+checksum = "5696afae4d60b0c721d361e00360451209d2319fcf23867ad0563e6931f04726"
 dependencies = [
  "log",
 ]
 
 [[package]]
 name = "jiff-static"
-version = "1.1.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
+checksum = "d9a9558b2642928ea592329a003faa905f360fd458e4abf7d5e9b801c67d300b"
 dependencies = [
  "jiff-core",
  "proc-macro2",
@@ -4462,9 +4462,9 @@ dependencies = [
 
 [[package]]
 name = "jiff-tzdb"
-version = "1.0.0"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+checksum = "888d6a9739e031c3a0e4ee8626f186744a8dde82dd0d4904fe8a7cf748ddf40f"
 
 [[package]]
 name = "jiff-tzdb-platform"
@@ -4487,7 +4487,7 @@ dependencies = [
  "jni-sys",
  "log",
  "simd_cesu8",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "windows-link 0.100.0",
 ]
 
@@ -5124,7 +5124,7 @@ dependencies = [
  "serde_json",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "warpgate_api",
@@ -5210,7 +5210,7 @@ dependencies = [
  "serial_test",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
 ]
@@ -5337,7 +5337,7 @@ dependencies = [
  "starbase_styles",
  "starbase_utils",
  "tera",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tiny_http",
  "tokio",
  "tracing",
@@ -5483,7 +5483,7 @@ dependencies = [
  "serde_json",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tokio-util",
  "tonic",
@@ -5531,7 +5531,7 @@ dependencies = [
  "serde",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
 ]
@@ -5593,7 +5593,7 @@ dependencies = [
  "starbase_utils",
  "tera",
  "tera-contrib",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "url",
@@ -5624,7 +5624,7 @@ dependencies = [
  "serde",
  "starbase_id",
  "starbase_styles",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -5709,7 +5709,7 @@ dependencies = [
  "moon_test_utils",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
 ]
@@ -5725,7 +5725,7 @@ dependencies = [
  "moon_daemon_utils",
  "moon_hash",
  "moon_manifest",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tonic",
  "tower",
@@ -5769,7 +5769,7 @@ dependencies = [
  "rustc-hash",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tokio-util",
  "tonic",
@@ -5828,7 +5828,7 @@ dependencies = [
  "rustc-hash",
  "scc",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -5879,7 +5879,7 @@ dependencies = [
  "serde_json",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -5904,7 +5904,7 @@ dependencies = [
  "rustc-hash",
  "serde",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -5919,7 +5919,7 @@ dependencies = [
  "serde",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -5970,7 +5970,7 @@ dependencies = [
  "serde",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -5997,7 +5997,7 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -6091,7 +6091,7 @@ dependencies = [
  "starbase_sandbox",
  "starbase_styles",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "warpgate",
@@ -6141,7 +6141,7 @@ dependencies = [
  "moon_task",
  "serde",
  "serde_json",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -6174,7 +6174,7 @@ dependencies = [
  "moon_common",
  "moon_config",
  "moon_project",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -6188,7 +6188,7 @@ dependencies = [
  "rustc-hash",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -6212,7 +6212,7 @@ dependencies = [
  "scc",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
 ]
@@ -6227,7 +6227,7 @@ dependencies = [
  "pest",
  "pest_derive",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -6241,7 +6241,7 @@ dependencies = [
  "regex",
  "schematic",
  "serde",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -6281,7 +6281,7 @@ dependencies = [
  "starbase_args",
  "starbase_sandbox",
  "system_env",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
 ]
@@ -6307,7 +6307,7 @@ dependencies = [
  "rustc-hash",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -6328,7 +6328,7 @@ dependencies = [
  "petgraph 0.8.3",
  "rustc-hash",
  "scc",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -6356,7 +6356,7 @@ dependencies = [
  "serde",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
 ]
@@ -6394,7 +6394,7 @@ dependencies = [
  "serde",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tokio-util",
  "tracing",
@@ -6518,7 +6518,7 @@ dependencies = [
  "serde",
  "soft-canonicalize",
  "starbase_sandbox",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "version_spec",
@@ -6581,7 +6581,7 @@ dependencies = [
  "serde",
  "starbase_sandbox",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
 ]
@@ -6930,7 +6930,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tower",
  "tracing",
@@ -6955,7 +6955,7 @@ dependencies = [
  "serde_json",
  "strum 0.27.2",
  "strum_macros 0.27.2",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -7060,7 +7060,7 @@ dependencies = [
  "futures-sink",
  "js-sys",
  "pin-project-lite",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -7102,7 +7102,7 @@ dependencies = [
  "opentelemetry_sdk",
  "prost",
  "reqwest",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tonic",
  "tonic-types",
@@ -7134,7 +7134,7 @@ dependencies = [
  "percent-encoding",
  "portable-atomic",
  "rand 0.9.5",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tokio-stream",
 ]
@@ -7835,9 +7835,9 @@ dependencies = [
 
 [[package]]
 name = "proto_core"
-version = "0.65.3"
+version = "0.66.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "813698d37341155d7471640084a070c4b1853a77e50bef14dbfbc2e5fc8d90dc"
+checksum = "65fcd547112d261ba51b0efc336d315aeda951f0162f6a981a550b7f7a684d2a"
 dependencies = [
  "ai_env",
  "convert_case 0.12.0",
@@ -7847,6 +7847,7 @@ dependencies = [
  "indexmap",
  "iocraft",
  "libc",
+ "md-5",
  "miette 7.6.0",
  "minisign-verify",
  "oci-client",
@@ -7861,6 +7862,7 @@ dependencies = [
  "schematic",
  "serde",
  "serde_json",
+ "sha1 0.11.0",
  "shell-words",
  "starbase_archive",
  "starbase_console",
@@ -7869,7 +7871,7 @@ dependencies = [
  "starbase_styles",
  "starbase_utils",
  "system_env",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "toml_edit",
  "tracing",
@@ -7881,9 +7883,9 @@ dependencies = [
 
 [[package]]
 name = "proto_pdk_api"
-version = "0.37.2"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ccb7c10978db1c8bd4717c6d6972c06bc728ef5d9f6fbc27cee04a3b58a1735"
+checksum = "ccada07379ab616556643175e28a3e05f59e6771fb2c475685ebf5d1cb93df6a"
 dependencies = [
  "derive_setters",
  "rustc-hash",
@@ -7891,16 +7893,16 @@ dependencies = [
  "serde",
  "serde_json",
  "system_env",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "version_spec",
  "warpgate_api",
 ]
 
 [[package]]
 name = "proto_pdk_test_utils"
-version = "0.53.1"
+version = "0.54.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "592d484a9012d7d632b5460b366f8b09109b0c1cdb2298ff3396343e363fd2c8"
+checksum = "9cd0309927679280788de784915430474a7b75680269792ad9f4b5199e75d4ad"
 dependencies = [
  "extism",
  "proto_core",
@@ -7994,7 +7996,7 @@ dependencies = [
  "rustc-hash",
  "rustls",
  "socket2",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "web-time",
@@ -8017,7 +8019,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "slab",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tinyvec",
  "tracing",
  "web-time",
@@ -8187,7 +8189,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -8355,7 +8357,7 @@ dependencies = [
  "http",
  "reqwest",
  "serde",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tower-service",
 ]
 
@@ -8374,7 +8376,7 @@ dependencies = [
  "reqwest",
  "reqwest-middleware",
  "retry-policies",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "wasmtimer",
@@ -8495,9 +8497,9 @@ dependencies = [
 
 [[package]]
 name = "rust-mcp-schema"
-version = "2.1.0"
+version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7f1b5ea8c24112db6941948e61ff26d997189ffb5fe579f8ad915a1055c5cd9"
+checksum = "93b469fd13418973333161bd8c067e830fa3b2c7f567a7b5bddeb17b58dd36ab"
 dependencies = [
  "serde",
  "serde_json",
@@ -8521,7 +8523,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "uuid",
@@ -8541,7 +8543,7 @@ dependencies = [
  "rust-mcp-schema",
  "serde",
  "serde_json",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -8757,7 +8759,7 @@ dependencies = [
  "serde_norway",
  "serde_path_to_error",
  "starbase_styles",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "ureq",
@@ -9371,7 +9373,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "starbase_styles",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "tracing-chrome",
@@ -9393,7 +9395,7 @@ dependencies = [
  "rustc-hash",
  "starbase_styles",
  "starbase_utils",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tracing",
  "zip",
  "zstd 0.14.6",
@@ -9424,7 +9426,7 @@ dependencies = [
  "serde_json",
  "starbase_styles",
  "supports-unicode",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
 ]
@@ -9440,7 +9442,7 @@ dependencies = [
  "regex",
  "schematic",
  "serde",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -9461,7 +9463,7 @@ dependencies = [
  "starbase_shell",
  "starbase_styles",
  "system_env",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "windows-sys 0.101.0",
@@ -9483,16 +9485,16 @@ dependencies = [
 
 [[package]]
 name = "starbase_shell"
-version = "0.14.10"
+version = "0.14.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f55abc1075c39907c4bcb6cb0e07f51800f46515fc474c0d8eabd8550ae5b58d"
+checksum = "66c2666a6eb36f2357dee41065aeea2e27a825fd7bbc39ad092fa1b8936528b1"
 dependencies = [
  "base64 0.23.1",
  "miette 7.6.0",
  "regex",
  "shell-quote",
  "sysinfo",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -9531,7 +9533,7 @@ dependencies = [
  "serde_norway",
  "sha2 0.11.3",
  "starbase_styles",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
@@ -9694,7 +9696,7 @@ dependencies = [
  "schematic",
  "serde",
  "serde_json",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -9722,7 +9724,7 @@ version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f37a6c354fd28fc9e322ed9bd47e3959576dad28c9d58ea1cf888cce1c7ccb36"
 dependencies = [
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "windows 0.62.2",
  "windows-version",
 ]
@@ -9809,11 +9811,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.28"
+version = "2.0.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4dc5c747d4823c24c0773989248e657999da4f3e6eba09d54d797c5f3f74dced"
+checksum = "57fbff919f794f6ba95147b59dae8081ef492bc1074df2c8b37ce353e448a76c"
 dependencies = [
- "thiserror-impl 2.0.28",
+ "thiserror-impl 2.0.31",
 ]
 
 [[package]]
@@ -9829,9 +9831,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.28"
+version = "2.0.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "285a655135c72c8fd80c76908cedb9aeff76faef0b3dc113efee16578a50aa0d"
+checksum = "297f3dfdf5dc109245ee931890ac18b1c6f7402c64f9d30f011c9130f85afe1e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -10572,7 +10574,7 @@ dependencies = [
  "regex",
  "schematic",
  "serde",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -10641,7 +10643,7 @@ dependencies = [
  "starbase_styles",
  "starbase_utils",
  "system_env",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "ureq",
@@ -10663,7 +10665,7 @@ dependencies = [
  "serde_json",
  "starbase_id",
  "system_env",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -10996,7 +10998,7 @@ dependencies = [
  "pulley-interpreter",
  "smallvec",
  "target-lexicon",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "wasmparser 0.261.0",
  "wasmtime-environ",
  "wasmtime-internal-core",
@@ -11091,7 +11093,7 @@ dependencies = [
  "rand 0.10.5",
  "rustix",
  "rustix-linux-procfs",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "url",
@@ -11170,7 +11172,7 @@ dependencies = [
  "nom 7.1.3",
  "pori",
  "regex",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "walkdir",
 ]
 
@@ -11219,7 +11221,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a5180b30f6a119935489574d7967b50a4bd1833985dc447d9f37a7c30c3ec46a"
 dependencies = [
  "bitflags 2.13.4",
- "thiserror 2.0.28",
+ "thiserror 2.0.31",
  "tracing",
  "wasmtime",
  "wasmtime-environ",

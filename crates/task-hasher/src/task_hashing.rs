@@ -40,6 +40,12 @@ pub async fn hash_common_task_contents(
         &app_context.workspace_config.hasher,
     );
 
+    // Hash args in the same order that they're passed to the command
+    if let ActionNode::RunTask(inner) = node {
+        task_hasher.hash_args(&inner.args);
+        task_hasher.hash_env(&inner.env);
+    }
+
     if task.script.is_none() && action_context.should_inherit_args(&task.target) {
         task_hasher.hash_args(&action_context.passthrough_args);
     }
@@ -75,11 +81,6 @@ pub async fn hash_common_task_contents(
     });
 
     task_hasher.hash_inputs().await?;
-
-    if let ActionNode::RunTask(inner) = node {
-        task_hasher.hash_args(&inner.args);
-        task_hasher.hash_env(&inner.env);
-    }
 
     let env_files = task_hasher.env_files.take();
 

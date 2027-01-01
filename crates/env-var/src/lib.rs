@@ -48,5 +48,5 @@ pub fn contains_env_var(value: impl AsRef<str>) -> bool {
 //      - Can substitute with globals/self
 //      - Cannot access dotenv vars
 //  3) Dotenv vars
-//      - Can substitute with globals/task/self
+//      - Can substitute with globals/task/moon/self
 //      - Can access previous dotenv vars

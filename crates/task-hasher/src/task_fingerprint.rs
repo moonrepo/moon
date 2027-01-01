@@ -29,6 +29,17 @@ fingerprint!(
         #[serde(skip_serializing_if = "Vec::is_empty")]
         pub env_override: Vec<&'task str>,
 
+        // Environment variables substituted inside `envFile` entries, mapped to
+        // a hash of their value (`None` when unset). Values are hashed as they
+        // may be secrets and the fingerprint is persisted and uploaded.
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        pub env_file_vars: BTreeMap<String, Option<String>>,
+
+        // Environment variables of the task that a dependent overrides, only when
+        // using `envFile`, as the files reference the task's values
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        pub env_file_override: BTreeMap<&'task str, Option<&'task str>>,
+
         // Input files and globs mapped to a unique hash
         pub inputs: BTreeMap<WorkspaceRelativePathBuf, String>,
 
@@ -37,12 +48,6 @@ fingerprint!(
         // empty string). Values are hashed as they may be secrets and
         // the fingerprint is persisted and uploaded to remote caches.
         pub input_env: BTreeMap<&'task str, Option<String>>,
-
-        // Environment variables substituted inside `envFile` entries, mapped to
-        // a hash of their value (`None` when unset). Values are hashed as they
-        // may be secrets and the fingerprint is persisted and uploaded.
-        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-        pub env_file_vars: BTreeMap<String, Option<String>>,
 
         // Relative output paths
         pub outputs: Vec<&'task Output>,
@@ -78,6 +83,7 @@ impl<'task> TaskFingerprint<'task> {
                 .map(|(k, v)| (k.as_str(), v.as_deref()))
                 .collect(),
             env_override: vec![],
+            env_file_override: BTreeMap::new(),
             inputs: BTreeMap::new(),
             input_env: BTreeMap::new(),
             env_file_vars: BTreeMap::new(),

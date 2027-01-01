@@ -738,9 +738,18 @@
   not define them. The first defined value is now preserved, like `args`.
 - Fixed an issue where a comment in a `.env` file that followed a tab became part of the value,
   including the quotes of a quoted value.
+- Fixed an issue where VCS hooks were not updated or removed when `vcs.hooks` changed back to a
+  previous value, like when switching between branches, as they were only generated for hooks that
+  were never generated before. They're now compared with the last generated hooks, and are generated
+  once more after upgrading.
 - Fixed an issue where the order of a task's arguments was ignored when hashing, so reordering them
   (in `args`, a dependency's `args`, or passed after `--`) would incorrectly hit the cache of the
   previous order.
+- Fixed an issue where variables in a `.env` file (the `envFile` task option) couldn't reference the
+  task's `env`, variables that moon sets (like `$MOON_TASK_ID`), or variables from `.env` files
+  loaded before it, and were substituted with the system's value, or an empty string. When a
+  variable is defined in multiple places, moon's variables are used first, then the task's `env`,
+  the same file, and lastly previous files.
 
 #### 🧩 Plugins
 

@@ -1481,4 +1481,141 @@ mod task_hasher {
             );
         }
     }
+    mod env_file_vars {
+        use super::*;
+        use moon_config::Input;
+        use moon_env_var::{DotEnvVars, GlobalEnvBag};
+        use moon_hash::ContentHasher;
+
+        struct Hashed {
+            content: String,
+            external_vars: Vec<String>,
+            env_files: Option<DotEnvVars>,
+        }
+
+        async fn hash_env_files(
+            files: &[&str],
+            task_env: &[(&str, Option<&str>)],
+            dep_env: &[(String, Option<String>)],
+        ) -> Hashed {
+            let sandbox = create_sandbox("inputs");
+            let names = (1..=files.len())
+                .map(|index| format!(".env.{index}"))
+                .collect::<Vec<_>>();
+
+            for (name, content) in names.iter().zip(files) {
+                sandbox.create_file(name, content);
+            }
+
+            let (wg, app) = mock_workspace(sandbox.path()).await;
+            let (vcs_config, _) = create_hasher_configs();
+            let project = wg.get_project("root").unwrap();
+
+            let mut task = wg
+                .get_task_from_project("root", "envFile")
+                .unwrap()
+                .as_ref()
+                .clone();
+            task.env = task_env
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.map(String::from)))
+                .collect();
+            task.options.env_files = Some(
+                names
+                    .iter()
+                    .map(|name| Input::parse(name).unwrap())
+                    .collect(),
+            );
+
+            let mut hasher = TaskHasher::new(&app, &project, &task, &vcs_config);
+            hasher.hash_env(dep_env.iter().map(|(key, value)| (key, value)));
+            hasher.hash_inputs().await.unwrap();
+
+            let env_files = hasher.env_files.take();
+            let fingerprint = hasher.hash();
+            let external_vars = fingerprint.env_file_vars.keys().cloned().collect();
+
+            let mut content_hasher = ContentHasher::new("test");
+            content_hasher.hash_content(&fingerprint).unwrap();
+
+            Hashed {
+                content: content_hasher.serialize().unwrap().to_owned(),
+                external_vars,
+                env_files,
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn excludes_vars_from_task_env_and_previous_files() {
+            let bag = GlobalEnvBag::instance();
+            bag.set("HASHER_REF_TASK", "system");
+            bag.set("HASHER_REF_PREV", "system");
+
+            let hashed = hash_env_files(
+                &[
+                    "HASHER_REF_PREV=prev",
+                    "A=$HASHER_REF_TASK\nB=$HASHER_REF_PREV\nC=$HASHER_REF_SYSTEM",
+                ],
+                &[("HASHER_REF_TASK", Some("task"))],
+                &[],
+            )
+            .await;
+
+            bag.remove("HASHER_REF_TASK");
+            bag.remove("HASHER_REF_PREV");
+
+            assert_eq!(hashed.external_vars, ["HASHER_REF_SYSTEM"]);
+
+            let env_files = hashed.env_files.unwrap();
+
+            assert_eq!(env_files["A"].as_deref(), Some("task"));
+            assert_eq!(env_files["B"].as_deref(), Some("prev"));
+            assert_eq!(env_files["C"].as_deref(), Some(""));
+        }
+
+        // Their values are only known by the command builder,
+        // regardless of what else defines them
+        #[tokio::test(flavor = "multi_thread")]
+        async fn doesnt_reuse_when_referencing_moon_vars() {
+            for name in ["MOON_TASK_ID", "PWD"] {
+                let reference = format!("REF=${name}");
+                let definition = format!("{name}=fake");
+                let both = format!("{definition}\n{reference}");
+
+                for (files, env) in [
+                    (vec![reference.as_str()], vec![]),
+                    (vec![reference.as_str()], vec![(name, Some("fake"))]),
+                    (vec![reference.as_str()], vec![(name, None)]),
+                    (vec![both.as_str()], vec![]),
+                    (vec![definition.as_str(), reference.as_str()], vec![]),
+                ] {
+                    assert!(
+                        hash_env_files(&files, &env, &[]).await.env_files.is_none(),
+                        "{files:?} {env:?}"
+                    );
+                }
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn changes_when_referenced_task_env_changes() {
+            let files = ["URL=https://$HOST"];
+            let a = hash_env_files(&files, &[("HOST", Some("a"))], &[]).await;
+            let b = hash_env_files(&files, &[("HOST", Some("b"))], &[]).await;
+
+            assert_ne!(a.content, b.content);
+        }
+
+        // The process receives the dependent's value, but the file still
+        // references the task's value
+        #[tokio::test(flavor = "multi_thread")]
+        async fn changes_when_referenced_task_env_is_overridden_by_dep_env() {
+            let files = ["URL=https://$HOST"];
+            let dep_env = [("HOST".into(), Some("dep".into()))];
+            let a = hash_env_files(&files, &[("HOST", Some("a"))], &dep_env).await;
+            let b = hash_env_files(&files, &[("HOST", Some("b"))], &dep_env).await;
+
+            assert_ne!(a.content, b.content);
+        }
+    }
 }

@@ -1,5 +1,5 @@
 use indexmap::IndexMap;
-use moon_env_var::{DotEnv, GlobalEnvBag, QuoteStyle};
+use moon_env_var::{DotEnv, DotEnvVars, GlobalEnvBag, QuoteStyle};
 use std::path::Path;
 
 mod dotenv {
@@ -471,5 +471,193 @@ DOUBLE=\"$DOUBLE_VAR\"
         external.sort();
 
         assert_eq!(external, vec!["DOUBLE_VAR", "MODE", "NULL_VAR", "SELF"]);
+    }
+
+    mod local_vars {
+        use super::*;
+
+        fn create_vars(vars: &[(&str, Option<&str>)]) -> DotEnvVars {
+            vars.iter()
+                .map(|(key, value)| (key.to_string(), value.map(String::from)))
+                .collect()
+        }
+
+        fn load(dot: DotEnv, content: &str) -> (DotEnvVars, Vec<String>) {
+            let (vars, external_vars) = dot
+                .load_with_external_vars(content, Path::new("/dev/null"))
+                .unwrap();
+
+            let mut external = external_vars.into_iter().collect::<Vec<_>>();
+            external.sort();
+
+            (vars, external)
+        }
+
+        fn get<'a>(vars: &'a DotEnvVars, key: &str) -> Option<&'a str> {
+            vars.get(key).unwrap().as_deref()
+        }
+
+        #[test]
+        fn substitutes_and_arent_external() {
+            let local = create_vars(&[("HOST", Some("local"))]);
+            let global = GlobalEnvBag::default();
+            global.set("HOST", "global");
+
+            let (vars, external) = load(
+                DotEnv::default()
+                    .with_global_vars(&global)
+                    .with_local_vars(&local),
+                "A=$HOST\nB=\"https://${HOST}\"\nC='${HOST}'",
+            );
+
+            assert_eq!(get(&vars, "A"), Some("local"));
+            assert_eq!(get(&vars, "B"), Some("https://local"));
+            assert_eq!(get(&vars, "C"), Some("${HOST}"));
+            assert!(!vars.contains_key("HOST"));
+            assert!(external.is_empty());
+        }
+
+        #[test]
+        fn take_precedence_over_the_file() {
+            let local = create_vars(&[("HOST", Some("local"))]);
+
+            let (vars, external) = load(
+                DotEnv::default().with_local_vars(&local),
+                "HOST=file\nURL=$HOST",
+            );
+
+            assert_eq!(get(&vars, "HOST"), Some("file"));
+            assert_eq!(get(&vars, "URL"), Some("local"));
+            assert!(external.is_empty());
+        }
+
+        #[test]
+        fn later_vars_take_precedence() {
+            let first = create_vars(&[("A", Some("1")), ("B", Some("1"))]);
+            let second = create_vars(&[("B", Some("2"))]);
+
+            let (vars, _) = load(
+                DotEnv::default()
+                    .with_local_vars(&first)
+                    .with_local_vars(&second),
+                "VALUE=$A$B",
+            );
+
+            assert_eq!(get(&vars, "VALUE"), Some("12"));
+        }
+
+        #[test]
+        fn previous_vars_have_the_lowest_precedence() {
+            let previous = create_vars(&[
+                ("LOCAL", Some("previous")),
+                ("FILE", Some("previous")),
+                ("NULL", Some("previous")),
+                ("PREV", Some("previous")),
+                ("GLOBAL", None),
+            ]);
+            let local = create_vars(&[("LOCAL", Some("local")), ("PREV", None)]);
+            let global = GlobalEnvBag::default();
+            global.set("PREV", "global");
+            global.set("GLOBAL", "global");
+
+            let (vars, external) = load(
+                DotEnv::default()
+                    .with_global_vars(&global)
+                    .with_local_vars(&local)
+                    .with_previous_vars(&previous),
+                "LOCAL=file\nFILE=file\nNULL=null\nVALUE=$LOCAL:$FILE:${NULL-unset}:$PREV:$GLOBAL",
+            );
+
+            assert_eq!(
+                get(&vars, "VALUE"),
+                Some("local:file:unset:previous:global")
+            );
+            assert!(!vars.contains_key("PREV"));
+            assert_eq!(external, ["GLOBAL", "NULL"]);
+        }
+
+        #[test]
+        fn null_doesnt_hide_the_file() {
+            let local = create_vars(&[("HOST", None)]);
+
+            let (vars, external) = load(
+                DotEnv::default().with_local_vars(&local),
+                "HOST=file\nURL=$HOST",
+            );
+
+            assert_eq!(get(&vars, "URL"), Some("file"));
+            assert!(external.is_empty());
+        }
+
+        #[test]
+        fn null_ignores_global_vars() {
+            let local = create_vars(&[("HOST", None)]);
+            let global = GlobalEnvBag::default();
+            global.set("HOST", "global");
+
+            let (vars, external) = load(
+                DotEnv::default()
+                    .with_global_vars(&global)
+                    .with_local_vars(&local),
+                "A=${HOST-unset}\nB=${HOST+set}\nHOST=x:${HOST}",
+            );
+
+            assert_eq!(get(&vars, "A"), Some("unset"));
+            assert_eq!(get(&vars, "B"), Some(""));
+            assert_eq!(get(&vars, "HOST"), Some("x:"));
+            assert!(external.is_empty());
+        }
+
+        #[test]
+        fn are_skipped_by_self_references() {
+            let local = create_vars(&[("MYPATH", Some("local"))]);
+            let global = GlobalEnvBag::default();
+            global.set("MYPATH", "global");
+
+            let (vars, external) = load(
+                DotEnv::default()
+                    .with_global_vars(&global)
+                    .with_local_vars(&local),
+                "MYPATH=/path:${MYPATH}",
+            );
+
+            assert_eq!(get(&vars, "MYPATH"), Some("/path:global"));
+            assert_eq!(external, ["MYPATH"]);
+
+            let (vars, external) = load(
+                DotEnv::default().with_local_vars(&local),
+                "MYPATH=/path:${MYPATH}",
+            );
+
+            assert_eq!(get(&vars, "MYPATH"), Some("/path:"));
+            assert_eq!(external, ["MYPATH"]);
+        }
+
+        #[test]
+        fn support_flags_and_fallbacks() {
+            let local = create_vars(&[("SET", Some("value")), ("EMPTY", Some(""))]);
+            let dot = DotEnv::default().with_local_vars(&local);
+            let env = DotEnvVars::default();
+
+            for (value, expected) in [
+                ("${SET!}", "$SET"),
+                ("${SET?}", "value"),
+                ("${EMPTY?}", "$EMPTY"),
+                ("${SET-default}", "value"),
+                ("${SET:-default}", "value"),
+                ("${EMPTY-default}", ""),
+                ("${EMPTY:-default}", "default"),
+                ("${SET+alt}", "alt"),
+                ("${SET:+alt}", "alt"),
+                ("${EMPTY+alt}", "alt"),
+                ("${EMPTY:+alt}", ""),
+            ] {
+                assert_eq!(
+                    dot.substitute_value("KEY", value, &env),
+                    expected,
+                    "{value}"
+                );
+            }
+        }
     }
 }

@@ -19,6 +19,7 @@ pub enum QuoteStyle {
 pub struct DotEnv<'a> {
     global_vars: Option<&'a GlobalEnvBag>,
     local_vars: FxHashMap<&'a String, &'a Option<String>>,
+    previous_vars: Option<&'a DotEnvVars>,
 }
 
 impl<'a> DotEnv<'a> {
@@ -27,11 +28,21 @@ impl<'a> DotEnv<'a> {
         self
     }
 
+    /// Variables that can be referenced, and take precedence over those in the
+    /// file. A `null` value doesn't hide the file's value, and only ignores the
+    /// global value.
     pub fn with_local_vars<I>(mut self, vars: I) -> Self
     where
         I: IntoIterator<Item = (&'a String, &'a Option<String>)>,
     {
         self.local_vars.extend(vars);
+        self
+    }
+
+    /// Variables from previously loaded files that can be referenced, unless
+    /// the file (or a local variable) overrides them.
+    pub fn with_previous_vars(mut self, vars: &'a DotEnvVars) -> Self {
+        self.previous_vars = Some(vars);
         self
     }
 
@@ -46,7 +57,8 @@ impl<'a> DotEnv<'a> {
 
     /// Parse a `.env` file and also return the names of variables referenced
     /// via substitution that were not satisfied by a prior assignment in the
-    /// same file (and therefore resolve from the environment).
+    /// same file, a local variable, or a previous file (and therefore resolve
+    /// from the environment).
     pub fn load_with_external_vars(
         &self,
         content: impl AsRef<str>,
@@ -77,14 +89,12 @@ impl<'a> DotEnv<'a> {
             } else if quote == QuoteStyle::Single {
                 Some(value)
             } else {
-                let (substituted, replaced) =
-                    self.substitute_value_with_replaced(&key, &value, &vars);
+                let mut substitutor = self.create_substitutor(&vars);
+                let substituted = substitutor.substitute_with_key(&key, &value);
 
-                for var in replaced {
-                    // Self-references bypass local vars in EnvSubstitutor, and
-                    // `null` assignments fall through to global vars.
-                    if var == key || !matches!(vars.get(&var), Some(Some(_))) {
-                        external_vars.insert(var);
+                for var in &substitutor.replaced {
+                    if substitutor.is_external(var, Some(&key)) {
+                        external_vars.insert(var.to_owned());
                     }
                 }
 
@@ -192,24 +202,31 @@ impl<'a> DotEnv<'a> {
         value: &str,
         env: &IndexMap<String, Option<String>>,
     ) -> String {
-        self.substitute_value_with_replaced(key, value, env).0
+        self.create_substitutor(env).substitute_with_key(key, value)
     }
 
-    fn substitute_value_with_replaced(
-        &self,
-        key: &str,
-        value: &str,
-        env: &IndexMap<String, Option<String>>,
-    ) -> (String, FxHashSet<String>) {
-        let mut substitutor = EnvSubstitutor::default().with_local_vars(env);
+    fn create_substitutor<'b>(&'b self, env: &'b DotEnvVars) -> EnvSubstitutor<'b> {
+        let mut substitutor = EnvSubstitutor::default();
 
-        if let Some(vars) = &self.global_vars {
+        if let Some(vars) = self.global_vars {
             substitutor = substitutor.with_global_vars(vars);
         }
 
-        let value = substitutor.substitute_with_key(key, value);
+        // From lowest to highest precedence
+        if let Some(vars) = self.previous_vars {
+            substitutor = substitutor.with_local_vars(vars);
+        }
 
-        (value, substitutor.replaced)
+        let (set_vars, null_vars): (Vec<_>, Vec<_>) = self
+            .local_vars
+            .iter()
+            .map(|(key, value)| (*key, *value))
+            .partition(|(_, value)| value.is_some());
+
+        substitutor
+            .with_local_vars(env)
+            .with_local_vars(set_vars)
+            .without_global_vars(null_vars.into_iter().map(|(key, _)| key))
     }
 
     fn unescape(&self, value: &str) -> String {

@@ -887,7 +887,7 @@ mod query_tasks {
                 "ciskip/moon.yml",
                 r#"tasks:
   dep:
-    command: cp dep.txt out.txt
+    script: 'echo dep > out.txt'
     inputs: ['dep.txt']
     outputs: ['out.txt']
     options:
@@ -899,9 +899,18 @@ mod query_tasks {
 "#,
             );
 
-            sandbox.run_bin(|cmd| {
-                cmd.arg("run").arg("ciskip:parent");
-            });
+            // Seed the cache with the dependency enabled, even on a CI runner.
+            sandbox
+                .run_bin(|cmd| {
+                    cmd.arg("run")
+                        .arg("ciskip:parent")
+                        .env_remove("CI")
+                        .env_remove("CI_NAME")
+                        .env_remove("AZURE_PIPELINES")
+                        .env_remove("GITHUB_ACTIONS");
+                })
+                .success();
+            assert!(sandbox.path().join("ciskip/out.txt").is_file());
 
             let assert = sandbox.run_bin(|cmd| {
                 cmd.arg("query")
@@ -913,6 +922,7 @@ mod query_tasks {
             let json: QueryTasksResult = serde_json::from_str(assert.stdout().trim()).unwrap();
             let targets = extract_targets(&json);
 
+            assert.success();
             assert!(targets.contains(&"ciskip:parent".to_string()));
         }
     }

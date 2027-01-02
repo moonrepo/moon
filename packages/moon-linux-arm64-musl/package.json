@@ -1,6 +1,6 @@
 {
   "name": "@titontech/moon-linux-arm64-musl",
-  "version": "3.0.0-alpha.4",
+  "version": "3.0.0-rc.0",
   "description": "Linux arm64 musl binary for moon.",
   "keywords": [
     "moon",

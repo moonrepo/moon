@@ -1,3 +1,4 @@
+use crate::cache_lookup::{is_task_cache_enabled, lookup_task_cache};
 use crate::checks_runner::ChecksRunner;
 use crate::command_builder::CommandBuilder;
 use crate::output_archiver::OutputArchiver;
@@ -8,8 +9,7 @@ use crate::task_runner_error::TaskRunnerError;
 use moon_action::{ActionNode, ActionStatus, Operation, OperationList, OperationMeta};
 use moon_action_context::{ActionContext, TargetState};
 use moon_app_context::AppContext;
-use moon_cache::{CacheItem, StorageOptions};
-use moon_common::format_error_chain;
+use moon_cache::CacheItem;
 use moon_config::TaskDependencyType;
 use moon_console::TaskReportItem;
 use moon_daemon_client::DaemonClient;
@@ -19,11 +19,11 @@ use moon_process::ProcessError;
 use moon_project::Project;
 use moon_task::{Task, TaskCheck, TaskCheckFingerprint, TaskCheckType, TaskExpectedFailure};
 use moon_task_hasher::*;
-use moon_time::{is_stale, now_millis};
+use moon_time::now_millis;
 use starbase_utils::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tracing::{debug, instrument, warn};
+use tracing::{debug, instrument};
 
 #[derive(Debug)]
 pub struct TaskRunResult {
@@ -281,134 +281,19 @@ impl<'task> TaskRunner<'task> {
 
     #[instrument(skip(self))]
     pub async fn is_cached(&mut self, hash: &str) -> miette::Result<Option<HydrateFrom>> {
-        let cache_engine = &self.app_context.cache_engine;
-
-        debug!(
-            task_target = self.task.target.as_str(),
-            hash, "Checking if task has been cached using hash"
-        );
-
-        // If a lifetime has been configured, we need to check the last run and the archive
-        // for staleness, and return a cache miss/skip
-        let cache_lifetime = match &self.task.options.cache_lifetime {
-            Some(lifetime) => Some(self.app_context.cache_engine.parse_lifetime(lifetime)?),
-            None => None,
-        };
-
-        let is_cache_stale = || {
-            if let Some(duration) = cache_lifetime
-                && self.cache.data.last_run_time > 0
-                && is_stale(self.cache.data.last_run_time, duration)
-            {
-                debug!(
-                    task_target = self.task.target.as_str(),
-                    hash,
-                    "Cache skip, a lifetime has been configured and the last run is stale, continuing run"
-                );
-
-                return true;
-            }
-
-            false
-        };
-
-        // If hash is the same as the previous build, we can simply abort!
-        // However, ensure the outputs also exist, otherwise we should hydrate
-        if self.cache.data.exit_code == 0
-            && self.cache.data.hash == hash
-            && self
-                .archiver
-                .has_previous_outputs_been_created(&self.cache.data.output_globs_hash)?
-        {
-            if is_cache_stale() {
-                return Ok(None);
-            }
-
-            debug!(
-                task_target = self.task.target.as_str(),
-                hash, "Hash matches previous run, reusing existing outputs"
-            );
-
-            return Ok(Some(HydrateFrom::PreviousOutput));
-        }
-
-        if !cache_engine.is_readable() {
-            debug!(
-                task_target = self.task.target.as_str(),
-                hash, "Cache is not readable, continuing run"
-            );
-
-            return Ok(None);
-        }
-
-        // A previous run that failed doesn't prevent hydration, as failed runs
-        // are never archived, so a manifest for this hash is always from a run
-        // that passed. The previous run may have also been for a different hash!
-
-        // Check if last run is stale
-        if is_cache_stale() {
-            return Ok(None);
-        }
-
-        // Then check the storage backends, but don't bubble up errors,
-        // just treat them as cache misses
-        if self.state.digest.is_valid() {
-            match self
-                .app_context
-                .cache_engine
-                .actions_storage
-                .with_options(StorageOptions {
-                    include_local: self.state.local_cache_readable,
-                    include_remote: self.state.remote_cache_readable,
-                    ..Default::default()
-                })
-                .load_task_manifest(&self.state.digest)
-                .await
-            {
-                Ok(Some(source)) => {
-                    // Like the last run, a stored manifest is checked against
-                    // the lifetime by its own age, as the last run may be for
-                    // another hash, or may have failed. Without a timestamp, or
-                    // with one in the future, the age is unknown, so it's fresh
-                    if let Some(duration) = cache_lifetime
-                        && let Some(stored_at) = source.manifest.upload_completed_at
-                        && stored_at.elapsed().is_ok_and(|elapsed| elapsed >= duration)
-                    {
-                        debug!(
-                            task_target = self.task.target.as_str(),
-                            hash,
-                            "Cache skip, a lifetime has been configured and the cached manifest is stale, continuing run"
-                        );
-
-                        return Ok(None);
-                    }
-
-                    return Ok(Some(HydrateFrom::Storage(Box::new(source))));
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    warn!(
-                        task_target = self.task.target.as_str(),
-                        hash,
-                        error = format_error_chain(&error),
-                        "Failed to check storage backends for a cached manifest, treating as a cache miss"
-                    );
-                }
-            }
-        }
-
-        debug!(
-            task_target = self.task.target.as_str(),
-            hash, "Cache miss, continuing run"
-        );
-
-        Ok(None)
+        lookup_task_cache(
+            self.app_context,
+            self.task,
+            &self.state,
+            &self.cache.data,
+            &self.archiver,
+            hash,
+        )
+        .await
     }
 
     pub fn is_cache_enabled(&self) -> bool {
-        // If the VCS root does not exist (like in a Docker container),
-        // we should avoid failing and simply disable caching
-        self.task.options.cache.is_enabled() && self.app_context.vcs.is_enabled()
+        is_task_cache_enabled(self.app_context, self.task)
     }
 
     #[instrument(skip_all)]
@@ -428,29 +313,17 @@ impl<'task> TaskRunner<'task> {
         );
 
         let cache_engine = &self.app_context.cache_engine;
-        let mut hasher = ContentHasher::new(&node.label());
         let mut operation = Operation::hash_generation();
-
-        // Hash common fields
-        self.state.env_files = hash_common_task_contents(
+        let (mut hasher, env_files) = create_task_content_hasher(
             self.app_context,
+            self.layout_graph,
             context,
             self.project,
             self.task,
             node,
-            &mut hasher,
         )
         .await?;
-
-        // Hash toolchain fields
-        hash_toolchain_task_contents(
-            self.app_context,
-            self.layout_graph,
-            self.project,
-            self.task,
-            &mut hasher,
-        )
-        .await?;
+        self.state.env_files = env_files;
 
         // Hash task checks
         self.hash_checks(&mut hasher).await?;

@@ -27,6 +27,14 @@ pub struct QueryTasksOptions {
     pub toolchain: Option<String>,
     #[serde(rename = "type")]
     pub type_of: Option<String>,
+
+    /// Whether tasks with a confirmed cache hit were removed from the result.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exclude_cached: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Deserialize, Serialize)]

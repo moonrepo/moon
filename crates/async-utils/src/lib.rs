@@ -11,7 +11,22 @@ pub fn get_concurrency() -> usize {
 }
 
 pub async fn run_pooled_tasks<I, O, In, Fut, Out>(
+    queue: VecDeque<I>,
+    on_input: In,
+    on_output: Out,
+) -> miette::Result<()>
+where
+    O: Send + 'static,
+    In: FnMut(I) -> miette::Result<Fut>,
+    Fut: Future<Output = miette::Result<O>> + Send + 'static,
+    Out: FnMut(O) -> miette::Result<()>,
+{
+    run_pooled_tasks_with_concurrency(queue, get_concurrency(), on_input, on_output).await
+}
+
+pub async fn run_pooled_tasks_with_concurrency<I, O, In, Fut, Out>(
     mut queue: VecDeque<I>,
+    concurrency: usize,
     mut on_input: In,
     mut on_output: Out,
 ) -> miette::Result<()>
@@ -21,7 +36,7 @@ where
     Fut: Future<Output = miette::Result<O>> + Send + 'static,
     Out: FnMut(O) -> miette::Result<()>,
 {
-    let concurrency = get_concurrency();
+    let concurrency = concurrency.max(1);
     let mut set = JoinSet::new();
 
     // While tasks run concurrently and complete in any order, outputs are

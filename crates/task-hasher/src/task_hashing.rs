@@ -25,6 +25,25 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::task::JoinSet;
 
+/// Hash the inputs shared by execution and cache queries. Execution can append
+/// fingerprint check results before generating the digest.
+/// The returned dotenv values let execution reuse the same values it hashed.
+pub async fn create_task_content_hasher(
+    app_context: &Arc<AppContext>,
+    layout_graph: &LayoutGraph,
+    context: &ActionContext,
+    project: &Project,
+    task: &Task,
+    node: &ActionNode,
+) -> miette::Result<(ContentHasher, Option<DotEnvVars>)> {
+    let mut hasher = ContentHasher::new(&node.label());
+    let env_files =
+        hash_common_task_contents(app_context, context, project, task, node, &mut hasher).await?;
+    hash_toolchain_task_contents(app_context, layout_graph, project, task, &mut hasher).await?;
+
+    Ok((hasher, env_files))
+}
+
 pub async fn hash_common_task_contents(
     app_context: &AppContext,
     action_context: &ActionContext,

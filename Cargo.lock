@@ -5615,7 +5615,7 @@ dependencies = [
 
 [[package]]
 name = "moon_common"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "miette 7.6.0",
  "relative-path",
@@ -5629,7 +5629,7 @@ dependencies = [
 
 [[package]]
 name = "moon_config"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "httpmock",
  "indexmap",
@@ -5865,11 +5865,11 @@ dependencies = [
 
 [[package]]
 name = "moon_feature_flags"
-version = "3.0.0"
+version = "3.0.1"
 
 [[package]]
 name = "moon_file_group"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "common-path",
  "miette 7.6.0",
@@ -6021,7 +6021,7 @@ dependencies = [
 
 [[package]]
 name = "moon_pdk"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "clap",
  "extism-pdk",
@@ -6037,7 +6037,7 @@ dependencies = [
 
 [[package]]
 name = "moon_pdk_api"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "bitflags 2.13.4",
  "derive_setters",
@@ -6055,7 +6055,7 @@ dependencies = [
 
 [[package]]
 name = "moon_pdk_test_utils"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "extism",
  "moon_pdk_api",
@@ -6132,7 +6132,7 @@ dependencies = [
 
 [[package]]
 name = "moon_project"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "miette 7.6.0",
  "moon_common",
@@ -6233,7 +6233,7 @@ dependencies = [
 
 [[package]]
 name = "moon_target"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "compact_str 0.10.0",
  "miette 7.6.0",
@@ -6247,7 +6247,7 @@ dependencies = [
 
 [[package]]
 name = "moon_task"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "miette 7.6.0",
  "moon_common",

@@ -10,12 +10,22 @@ pub struct EnvSubstitutor<'bag> {
     pub replaced: FxHashSet<String>,
 
     global_vars: Option<&'bag GlobalEnvBag>,
+    ignored_global_vars: FxHashSet<&'bag String>,
     local_vars: IndexMap<&'bag String, &'bag Option<String>>,
 }
 
 impl<'bag> EnvSubstitutor<'bag> {
     pub fn with_global_vars(mut self, vars: &'bag GlobalEnvBag) -> Self {
         self.global_vars = Some(vars);
+        self
+    }
+
+    /// Never pull these variables from the globals.
+    pub fn without_global_vars<I>(mut self, keys: I) -> Self
+    where
+        I: IntoIterator<Item = &'bag String>,
+    {
+        self.ignored_global_vars.extend(keys);
         self
     }
 
@@ -155,6 +165,12 @@ impl<'bag> EnvSubstitutor<'bag> {
         }
     }
 
+    /// Whether the variable can only come from the globals,
+    /// even when it's not defined there.
+    pub fn is_external(&self, key: &str, parent_key: Option<&str>) -> bool {
+        self.find_local_value(key, parent_key).is_none() && !self.is_global_ignored(key)
+    }
+
     // If the variable is referencing itself, don't pull
     // from the local map, and instead only pull from the
     // globals. Otherwise we hit recursion!
@@ -164,20 +180,31 @@ impl<'bag> EnvSubstitutor<'bag> {
     }
 
     fn find_replacement_value(&self, key: &str, parent_key: Option<&str>) -> Option<Cow<'_, str>> {
-        let is_self = parent_key.is_some_and(|k| k == key);
-
-        // Then check the locals
-        if !is_self && let Some(Some(val)) = self.local_vars.get(&String::from(key)) {
+        // Check the locals
+        if let Some(val) = self.find_local_value(key, parent_key) {
             return Some(Cow::Borrowed(val));
         }
 
         // Otherwise the globals
         if let Some(bag) = &self.global_vars
+            && !self.is_global_ignored(key)
             && let Some(val) = bag.get(key)
         {
             return Some(Cow::Owned(val));
         }
 
         None
+    }
+
+    fn find_local_value(&self, key: &str, parent_key: Option<&str>) -> Option<&'bag String> {
+        if parent_key.is_some_and(|k| k == key) {
+            return None;
+        }
+
+        self.local_vars.get(&String::from(key))?.as_ref()
+    }
+
+    fn is_global_ignored(&self, key: &str) -> bool {
+        self.ignored_global_vars.contains(&String::from(key))
     }
 }

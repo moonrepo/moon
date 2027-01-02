@@ -9,8 +9,8 @@ default-members = ["crates/cli"]
 async-stream = "0.3.6"
 bazel-remote-apis = { version = "0.31.0", features = ["serde"] }
 bytes = "1.12.2"
-async-trait = "0.1.95"
-bitflags = "2.13.3"
+async-trait = "0.1.96"
+bitflags = "2.13.4"
 chrono = { version = "0.4.46", features = ["serde"] }
 cd_env = "0.4.2"
 ci_env = "0.5.3"
@@ -79,7 +79,7 @@ starbase_console = { version = "0.7.6", features = ["miette"] }
 starbase_id = { version = "0.5.3", features = ["miette", "schematic"] }
 starbase_process = "0.4.6"
 starbase_sandbox = "0.12.3"
-starbase_shell = "0.14.10"
+starbase_shell = "0.14.11"
 starbase_styles = { version = "0.6.12", features = ["relative-path"] }
 starbase_utils = { version = "0.14.17", default-features = false, features = [
   "editor-config",
@@ -87,7 +87,7 @@ starbase_utils = { version = "0.14.17", default-features = false, features = [
   "miette",
 ] }
 tera = { version = "2.4.0", features = ["fast", "preserve_order"] }
-thiserror = "2.0.21"
+thiserror = "2.0.31"
 tokio = { version = "1.54.2", default-features = false, features = [
   "macros",
   "process",
@@ -110,9 +110,9 @@ windows-sys = { version = "0.101.0", default-features = false }
 # proto/plugin related
 extism = "=1.42.0"
 extism-pdk = "1.4.1"
-proto_core = "0.65.3"
-proto_pdk_api = "0.37.2"
-proto_pdk_test_utils = "0.53.1"
+proto_core = "0.66.0"
+proto_pdk_api = "0.38.0"
+proto_pdk_test_utils = "0.54.0"
 proto_shim = "0.11.1"
 system_env = "0.12.3"
 version_spec = "0.13.3"

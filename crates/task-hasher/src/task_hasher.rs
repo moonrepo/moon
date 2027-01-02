@@ -89,6 +89,17 @@ impl<'task> TaskHasher<'task> {
         env: impl IntoIterator<Item = (&'task String, &'task Option<String>)>,
     ) {
         for (key, value) in env {
+            // `.env` files can't reference the overriding value, only the
+            // task's value, so changing it must still invalidate the cache
+            if self.task.options.env_files.is_some()
+                && let Some((task_key, task_value)) = self.task.env.get_key_value(key)
+                && task_value != value
+            {
+                self.fingerprint
+                    .env_file_override
+                    .insert(task_key, task_value.as_deref());
+            }
+
             self.fingerprint.env.insert(key.as_ref(), value.as_deref());
         }
     }
@@ -153,7 +164,7 @@ impl<'task> TaskHasher<'task> {
 
             let (vars_map, vars) = DotEnv::default()
                 .with_global_vars(bag)
-                .with_local_vars(&dot_env)
+                .with_previous_vars(&dot_env)
                 .with_local_vars(&self.task.env)
                 .load_file_with_external_vars(&env_path)?;
 
@@ -162,9 +173,13 @@ impl<'task> TaskHasher<'task> {
         }
 
         // Reuse the parsed env file entries in CommandBuilder unless the file
-        // referenced dynamic moon/PWD vars that are only populated there.
+        // referenced dynamic moon/PWD vars that are only populated there. When
+        // the task or a file also defines one, references to it aren't external,
+        // but would still use moon's value, so assume that it's referenced.
         let uses_moon_env = external_vars
             .iter()
+            .chain(self.task.env.keys())
+            .chain(dot_env.keys())
             .any(|var| var == "PWD" || var.starts_with("MOON_"));
 
         if !uses_moon_env {

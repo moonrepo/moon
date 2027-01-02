@@ -269,12 +269,14 @@ impl<'task> CommandBuilder<'task> {
                     dot_env.extend(
                         DotEnv::default()
                             .with_global_vars(self.env_bag)
-                            // Can reference vars from previous dotenv files
-                            .with_local_vars(&dot_env)
+                            // Can reference vars from previous dotenv files,
+                            // but the current file takes higher precedence
+                            .with_previous_vars(&dot_env)
                             // Can reference task vars, but they take higher
                             // precedence than dotenv vars
                             .with_local_vars(&self.task.env)
-                            // Can also reference moon vars
+                            // Can also reference moon vars, which take the
+                            // highest precedence
                             .with_local_vars(&moon_env)
                             .load_file(&env_path)?,
                     );

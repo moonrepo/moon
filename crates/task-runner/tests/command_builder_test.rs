@@ -10,6 +10,8 @@ use moon_config::*;
 use moon_env_var::GlobalEnvBag;
 use moon_process::{Command, Env, Executable, StdinMode};
 use moon_task::{Target, TargetLocator, TaskOptionAffectedFiles};
+use moon_task_hasher::TaskHasher;
+use moon_task_runner::command_builder::CommandBuilder;
 use std::env;
 use std::ffi::OsString;
 use utils::*;
@@ -651,6 +653,265 @@ mod command_builder {
                 TaskRunnerContainer::new_for_project("builder", "dotenv", "invalid").await;
 
             container.create_command(ActionContext::default()).await;
+        }
+
+        mod env_file_references {
+            use super::*;
+
+            /// Create the command twice: with the files parsed by the command builder,
+            /// and with the files parsed by the task hasher, like the task runner does.
+            async fn create_commands(
+                files: &[&str],
+                env: &[(&str, Option<&str>)],
+            ) -> [(&'static str, Command); 2] {
+                let names = (1..=files.len())
+                    .map(|index| format!(".env.{index}"))
+                    .collect::<Vec<_>>();
+
+                let container = TaskRunnerContainer::new_with_setup(
+                    "builder",
+                    "dotenv",
+                    "project",
+                    |sandbox| {
+                        for (name, content) in names.iter().zip(files) {
+                            sandbox.create_file(format!("dotenv/{name}"), content);
+                        }
+                    },
+                )
+                .await;
+
+                let mut task = container.task.as_ref().to_owned();
+                task.env = env
+                    .iter()
+                    .map(|(key, value)| (key.to_string(), value.map(String::from)))
+                    .collect();
+                task.options.env_files = Some(
+                    names
+                        .iter()
+                        .map(|name| Input::parse(name).unwrap())
+                        .collect(),
+                );
+
+                let mut hasher = TaskHasher::new(
+                    &container.app_context,
+                    &container.project,
+                    &task,
+                    &container.app_context.workspace_config.hasher,
+                );
+                hasher.hash_inputs().await.unwrap();
+
+                let node = create_node(&task);
+                let create_builder =
+                    || CommandBuilder::new(&container.app_context, &container.project, &task);
+
+                let parsed = create_builder()
+                    .build(&ActionContext::default(), &node, "abc123")
+                    .await
+                    .unwrap();
+
+                let mut builder = create_builder();
+
+                if let Some(env_files) = &hasher.env_files {
+                    builder.set_env_files(env_files);
+                }
+
+                let preloaded = builder
+                    .build(&ActionContext::default(), &node, "abc123")
+                    .await
+                    .unwrap();
+
+                [("parsed", parsed), ("preloaded", preloaded)]
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn substitutes_task_env_moon_env_and_previous_files() {
+                for (label, command) in create_commands(
+                    &[
+                        "URL=https://${HOST}\nFIRST=one",
+                        "PREV=${FIRST}\nID=${MOON_TASK_ID}\nHASH=$MOON_TASK_HASH",
+                    ],
+                    &[("HOST", Some("taskhost"))],
+                )
+                .await
+                {
+                    assert_eq!(
+                        get_env(&command, "URL"),
+                        Some("https://taskhost"),
+                        "{label}"
+                    );
+                    assert_eq!(get_env(&command, "PREV"), Some("one"), "{label}");
+                    assert_eq!(get_env(&command, "ID"), Some("project"), "{label}");
+                    assert_eq!(get_env(&command, "HASH"), Some("abc123"), "{label}");
+                }
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn substitutes_pwd_with_working_dir() {
+                for (label, command) in create_commands(&["DIR=$PWD"], &[]).await {
+                    assert_eq!(
+                        get_env(&command, "DIR"),
+                        get_env(&command, "PWD"),
+                        "{label}"
+                    );
+                }
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn follows_precedence() {
+                for (label, command) in create_commands(
+                    &[
+                        "TASK=first\nFILE=first\nFIRST=first",
+                        "TASK=second\nFILE=second\nREFS=$TASK:$FILE:$FIRST",
+                    ],
+                    &[("TASK", Some("task"))],
+                )
+                .await
+                {
+                    assert_eq!(
+                        get_env(&command, "REFS"),
+                        Some("task:second:first"),
+                        "{label}"
+                    );
+                    // And matches what the process receives
+                    assert_eq!(get_env(&command, "TASK"), Some("task"), "{label}");
+                    assert_eq!(get_env(&command, "FILE"), Some("second"), "{label}");
+                    assert_eq!(get_env(&command, "FIRST"), Some("first"), "{label}");
+                }
+            }
+
+            // Only the command builder knows the values of these
+            #[tokio::test(flavor = "multi_thread")]
+            async fn moon_env_takes_precedence_over_task_env_and_files() {
+                for (files, env) in [
+                    (
+                        vec!["ID=$MOON_TASK_ID\nDIR=$PWD"],
+                        vec![("MOON_TASK_ID", Some("fake")), ("PWD", Some("fake"))],
+                    ),
+                    (
+                        vec!["ID=$MOON_TASK_ID\nDIR=$PWD"],
+                        vec![("MOON_TASK_ID", None), ("PWD", None)],
+                    ),
+                    (
+                        vec!["MOON_TASK_ID=fake\nPWD=fake\nID=$MOON_TASK_ID\nDIR=$PWD"],
+                        vec![],
+                    ),
+                    (
+                        vec!["MOON_TASK_ID=fake\nPWD=fake", "ID=$MOON_TASK_ID\nDIR=$PWD"],
+                        vec![],
+                    ),
+                ] {
+                    for (label, command) in create_commands(&files, &env).await {
+                        assert_eq!(
+                            get_env(&command, "ID"),
+                            Some("project"),
+                            "{label} {files:?} {env:?}"
+                        );
+                        assert_eq!(
+                            get_env(&command, "DIR"),
+                            get_env(&command, "PWD"),
+                            "{label} {files:?} {env:?}"
+                        );
+                    }
+                }
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn null_task_env_only_ignores_system() {
+                let bag = GlobalEnvBag::instance();
+                bag.set("REF_NULL_FILE", "system");
+                bag.set("REF_NULL_PREV", "system");
+                bag.set("REF_NULL_UNSET", "system");
+
+                let commands = create_commands(
+                    &[
+                        "REF_NULL_PREV=first",
+                        "REF_NULL_FILE=second\nREFS=$REF_NULL_PREV:$REF_NULL_FILE:${REF_NULL_UNSET-none}",
+                    ],
+                    &[
+                        ("REF_NULL_FILE", None),
+                        ("REF_NULL_PREV", None),
+                        ("REF_NULL_UNSET", None),
+                    ],
+                )
+                .await;
+
+                bag.remove("REF_NULL_FILE");
+                bag.remove("REF_NULL_PREV");
+                bag.remove("REF_NULL_UNSET");
+
+                for (label, command) in commands {
+                    assert_eq!(
+                        get_env(&command, "REFS"),
+                        Some("first:second:none"),
+                        "{label}"
+                    );
+                }
+            }
+
+            // The last file that defines a variable wins, even when it's null
+            #[tokio::test(flavor = "multi_thread")]
+            async fn null_in_file_hides_previous_file() {
+                for (label, command) in
+                    create_commands(&["KEY=one", "KEY=null\nREF=${KEY-none}"], &[]).await
+                {
+                    assert_eq!(get_env(&command, "REF"), Some("none"), "{label}");
+                    assert_eq!(
+                        command.env.get(&OsString::from("KEY")).unwrap(),
+                        &Env::Unset,
+                        "{label}"
+                    );
+                }
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn self_references_skip_previous_files() {
+                let bag = GlobalEnvBag::instance();
+                bag.set("REF_SELF_SYSTEM", "system");
+
+                let commands = create_commands(
+                    &[
+                        "MYPATH=first",
+                        "MYPATH=/path:${MYPATH}\nREF=$MYPATH\nREF_SELF_SYSTEM=/path:$REF_SELF_SYSTEM\nSYSTEM=$REF_SELF_SYSTEM",
+                    ],
+                    &[],
+                )
+                .await;
+
+                bag.remove("REF_SELF_SYSTEM");
+
+                for (label, command) in commands {
+                    assert_eq!(get_env(&command, "MYPATH"), Some("/path:"), "{label}");
+                    assert_eq!(get_env(&command, "REF"), Some("/path:"), "{label}");
+                    assert_eq!(get_env(&command, "SYSTEM"), Some("/path:system"), "{label}");
+                }
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn supports_operators_with_empty_values() {
+                for (label, command) in create_commands(
+                    &[
+                        "PREV=",
+                        "A=${TASK-default}\nB=${TASK:-default}\nC=${TASK+alt}\nD=${TASK:+alt}\n\
+                         E=${PREV-default}\nF=${PREV:-default}\nG=${PREV+alt}\nH=${PREV:+alt}",
+                    ],
+                    &[("TASK", Some(""))],
+                )
+                .await
+                {
+                    for (key, expected) in [
+                        ("A", ""),
+                        ("B", "default"),
+                        ("C", "alt"),
+                        ("D", ""),
+                        ("E", ""),
+                        ("F", "default"),
+                        ("G", "alt"),
+                        ("H", ""),
+                    ] {
+                        assert_eq!(get_env(&command, key), Some(expected), "{label} {key}");
+                    }
+                }
+            }
         }
 
         mod toolchain {

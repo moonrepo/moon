@@ -164,6 +164,7 @@ mod vcs_hooks {
                 &HooksState {
                     hook_names: vec!["pre-commit".into()],
                     relative_hooks_dir: Some(WorkspaceRelativePathBuf::from(".husky")),
+                    ..HooksState::default()
                 },
             )
             .await
@@ -207,6 +208,39 @@ mod vcs_hooks {
 
         assert!(!pre_commit.exists());
         assert!(post_push.exists());
+    }
+
+    #[tokio::test]
+    async fn tracks_last_hash() {
+        let sandbox = create_empty_sandbox();
+        sandbox.enable_git();
+
+        let mock = WorkspaceMocker::new(sandbox.path());
+        let app_context = mock.mock_app_context();
+        let config = create_config();
+        let load_state = async || {
+            app_context
+                .cache_engine
+                .objects_storage
+                .load_state::<HooksState>(STATE_KEY)
+                .await
+                .unwrap()
+        };
+
+        let generator = HooksGenerator::new(&app_context, &config);
+
+        assert!(generator.has_hooks_changed().await.unwrap());
+
+        generator.generate().await.unwrap();
+
+        let generator = HooksGenerator::new(&app_context, &config);
+
+        assert!(!load_state().await.last_hash.is_empty());
+        assert!(!generator.has_hooks_changed().await.unwrap());
+
+        generator.cleanup().await.unwrap();
+
+        assert_eq!(load_state().await, HooksState::default());
     }
 
     #[tokio::test]

@@ -6,7 +6,7 @@ use moon_config_loader::ConfigLoader;
 use moon_env::MoonEnvironment;
 use moon_env_var::GlobalEnvBag;
 use moon_feature_flags::FeatureFlags;
-use proto_core::ProtoEnvironment;
+use proto_core::{ConfigMode, ProtoEnvironment};
 use starbase_styles::color;
 use starbase_utils::dirs;
 use std::path::{Path, PathBuf};
@@ -100,6 +100,7 @@ pub fn detect_moon_environment(
 #[instrument]
 pub fn detect_proto_environment(workspace_root: &Path) -> miette::Result<Arc<ProtoEnvironment>> {
     let mut env = ProtoEnvironment::new()?;
+    env.config_mode = ConfigMode::Upwards;
     // Not the cwd: proto mounts its working dir into plugins as `/cwd`, which hides
     // the workspace above it, and it reads `.prototools` from there.
     env.working_dir = workspace_root.to_path_buf();
@@ -147,10 +148,7 @@ pub async fn load_toolchains_config(
 
     let root = workspace_root.to_owned();
     let config = load_config_blocking(move || {
-        config_loader.load_toolchains_config(
-            &root,
-            proto_env.load_file_manager()?.get_local_config(&root)?,
-        )
+        config_loader.load_toolchains_config(&root, proto_env.load_config()?)
     })
     .await
     .into_diagnostic()??;
